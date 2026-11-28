@@ -1067,7 +1067,11 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
 
         binding.btnMic.setOnClickListener(v -> {
             RoomDtos.SeatDto mySeat = findMySeat(currentSeats);
-            if (!micOn && mySeat != null && mySeat.isModeratorMuted) {
+            if (mySeat == null) {
+                Toast.makeText(this, "اصعد على مقعد قبل تشغيل المايك", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (!micOn && mySeat.isModeratorMuted) {
                 Toast.makeText(this,
                         "الميكروفون مكتوم من المشرف حتى يسمح لك",
                         Toast.LENGTH_SHORT).show();
@@ -1497,6 +1501,12 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 }
             }
             if (seats == null) seats = new ArrayList<>();
+            // A valid room always has its host/seat-map rows. An empty roster from a
+            // transient refresh is not proof that this user left the mic; keep the
+            // last confirmed roster until an explicit room:seat_left event arrives.
+            if (seats.isEmpty() && currentSeats != null && !currentSeats.isEmpty()) {
+                seats = new ArrayList<>(currentSeats);
+            }
             seats = reconcilePendingSelfSeat(seats);
             boolean wasOnSeat = isOnSeat(currentSeats);
             // Room snapshots can briefly omit a self seat while the room API and realtime
@@ -17692,6 +17702,24 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             boolean forced = payload.has("forced")
                     && !payload.get("forced").isJsonNull()
                     && payload.get("forced").getAsBoolean();
+            if (leftId != null && currentSeats != null && !currentSeats.isEmpty()) {
+                List<RoomDtos.SeatDto> retainedSeats = new ArrayList<>();
+                for (RoomDtos.SeatDto existingSeat : currentSeats) {
+                    if (existingSeat == null || !sameUser(leftId, seatUserId(existingSeat))) {
+                        retainedSeats.add(existingSeat);
+                    }
+                }
+                currentSeats = retainedSeats;
+                if (restoreSeatSnapshot != null) {
+                    List<RoomDtos.SeatDto> retainedSnapshot = new ArrayList<>();
+                    for (RoomDtos.SeatDto existingSeat : restoreSeatSnapshot) {
+                        if (existingSeat == null || !sameUser(leftId, seatUserId(existingSeat))) {
+                            retainedSnapshot.add(existingSeat);
+                        }
+                    }
+                    restoreSeatSnapshot = retainedSnapshot;
+                }
+            }
             if (myUserId != null && sameUser(myUserId, leftId)) {
                 // This is an explicit server seat-left event, unlike an empty refresh snapshot.
                 restoreSeatSnapshot = null;
@@ -19060,8 +19088,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             optimisticSelf.isMuted = !micOn;
             optimisticSelf.isModeratorMuted = previousModeratorMuted;
         }
-        if (!previousModeratorMuted && roomId != null) {
-            // Persist the confirmed engine state, not the pre-RTC optimistic request.
+        if (previousSelfSeat != null && !previousModeratorMuted && roomId != null) {
+            // Only persist a mic toggle when a seat already exists. On a first climb,
+            // takeSeat creates the authoritative row; a preceding setMic is invalid.
             viewModel.setMic(roomId, !micOn);
         }
         micStateInitializedForRoom = true;
