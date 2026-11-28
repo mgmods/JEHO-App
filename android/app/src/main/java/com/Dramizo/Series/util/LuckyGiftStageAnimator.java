@@ -150,6 +150,33 @@ public final class LuckyGiftStageAnimator {
         hero.setScaleX(1f);
         hero.setScaleY(1f);
 
+        // With one selected recipient, the large center hero itself flies to that
+        // exact mic and shrinks on arrival. Do not leave a large hero behind and
+        // spawn a separate side copy for a single-target gift.
+        if (seats.size() == 1) {
+            PointF target = seats.get(0);
+            AnimatorSet singleFlight = new AnimatorSet();
+            singleFlight.playTogether(
+                    android.animation.ObjectAnimator.ofFloat(hero, View.X,
+                            fromX - hero.getLayoutParams().width / 2f,
+                            target.x - hero.getLayoutParams().width / 2f),
+                    android.animation.ObjectAnimator.ofFloat(hero, View.Y,
+                            fromY - hero.getLayoutParams().height / 2f,
+                            target.y - hero.getLayoutParams().height / 2f),
+                    android.animation.ObjectAnimator.ofFloat(hero, View.SCALE_X, 1f, 0.72f, 0.46f),
+                    android.animation.ObjectAnimator.ofFloat(hero, View.SCALE_Y, 1f, 0.72f, 0.46f),
+                    android.animation.ObjectAnimator.ofFloat(hero, View.ALPHA, 1f, 1f, 0.18f));
+            singleFlight.setDuration(760L);
+            singleFlight.setInterpolator(new DecelerateInterpolator(1.45f));
+            singleFlight.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animation) {
+                    fadeAndRemove(stage, onEnd);
+                }
+            });
+            singleFlight.start();
+            return;
+        }
+
         // Cannon visuals are emitted as balanced waves: every wave reaches each selected mic.
         int waves = cannonMode
                 ? Math.max(1, Math.min(5, (Math.max(1, quantity) + seats.size() - 1) / seats.size()))
