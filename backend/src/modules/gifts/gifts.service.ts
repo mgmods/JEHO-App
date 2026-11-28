@@ -3534,8 +3534,10 @@ export class GiftsService implements OnModuleInit, OnModuleDestroy {
   async sendAllMic(senderId: string, dto: SendAllMicGiftDto) {
     const room = await this.roomsRepo.findOne({ where: { id: dto.roomId } });
     if (!room) throw new NotFoundException('Room not found');
-    // activeHostId is the current stage host; otherwise use the room owner.
-    const roomHostId = String(room.activeHostId || room.hostId || '').trim();
+    // The room owner is the canonical recipient for the host portion of an
+    // all-mic gift. activeHostId is a stage/publishing role and must not redirect
+    // the owner's gift share to another account.
+    const roomHostId = String(room.hostId || room.activeHostId || '').trim();
     if (!roomHostId) throw new BadRequestException('Room has no host');
 
     // For "all mics", the database is the source of truth: include every currently
@@ -3999,8 +4001,10 @@ export class GiftsService implements OnModuleInit, OnModuleDestroy {
         senderVipLevel: vipLevel,
         senderUserLevel: Math.max(1, Number(sender?.level || 1)),
         allMic: true,
-        // Keep receiver IDs for seat animation/accounting, but do not designate one
-        // recipient as the public-facing receiver of a group gift.
+        // Keep the room owner's identity explicit for the top host-card target,
+        // even when that owner also occupies a numbered guest seat.
+        roomOwnerId: room.hostId,
+        activeHostId: room.activeHostId || null,
         receiverIds,
         recipientDisplayMode: 'group',
         recipientCount: personCount,

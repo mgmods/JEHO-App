@@ -2305,7 +2305,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     // This keeps agency owners and platform staff controls visible and aligned with
     // the same authorization rules enforced by the mutation endpoints.
     const [payload, viewerPermissions] = await Promise.all([
-      this.getRoom(id),
+      // Viewers need the complete room/seat payload without the expensive
+      // per-seat cosmetic decoration pass on every room refresh.
+      this.getRoom(id, { fast: true }),
       this.getViewerRoomPermissions(room, userId),
     ]);
     return { ...payload, viewerPermissions };
@@ -2452,24 +2454,14 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         }
         await this.assertEligibleAgencyHost(room.agencyId, userId);
       }
-      const hostSeat = await this.seatsRepo.findOne({ where: { roomId, seatIndex: 0 } });
-      if (hostSeat) {
-        if (hostSeat.userId && hostSeat.userId !== userId) {
-          hostSeat.userId = null;
-          hostSeat.status = SeatStatus.EMPTY;
-          await this.seatsRepo.save(hostSeat);
-        }
-        const other = await this.seatsRepo.findOne({ where: { roomId, userId } });
-        if (other && other.seatIndex !== 0) {
-          other.userId = null;
-          other.status = SeatStatus.EMPTY;
-          await this.seatsRepo.save(other);
-        }
-        hostSeat.userId = userId;
-        hostSeat.status = SeatStatus.OCCUPIED;
-        hostSeat.isHostSeat = true;
-        await this.seatsRepo.save(hostSeat);
-      }
+      // Use the same room-wide seat-map transaction as seat hops and resize.
+      // The former direct writes could race with a guest moving seats and clear
+      // another user's row or publish a stale seat map during host re-entry.
+      await this.occupyHostSeat(
+        roomId,
+        userId,
+        Math.max(room.seatCount || 0, DEFAULT_ROOM_SEAT_COUNT),
+      );
       room.activeHostId = userId;
       room.status = RoomStatus.OPEN;
       room.emptySince = null;
