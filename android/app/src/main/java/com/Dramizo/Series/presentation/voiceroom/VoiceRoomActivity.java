@@ -13057,14 +13057,14 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                             binding.recyclerSeats.findViewHolderForAdapterPosition(adapterPos);
                     if (holder != null) resolved = holder.itemView;
                 }
-                startGiftFly(resolved, iconUrl, onArrive);
+                startGiftFly(receiverId, resolved, iconUrl, onArrive);
             });
             return;
         }
-        startGiftFly(seatView, iconUrl, onArrive);
+        startGiftFly(receiverId, seatView, iconUrl, onArrive);
     }
 
-    private void startGiftFly(@Nullable View seatView, @Nullable String iconUrl,
+    private void startGiftFly(@Nullable String receiverId, @Nullable View seatView, @Nullable String iconUrl,
                               @Nullable Runnable onArrive) {
         if (binding == null || binding.giftOverlay == null || seatView == null) {
             if (onArrive != null) onArrive.run();
