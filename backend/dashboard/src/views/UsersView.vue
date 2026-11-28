@@ -22,7 +22,7 @@
       <div class="row g-2 align-items-end">
         <div class="col-md-6 col-lg-4">
           <label class="form-label">{{ t('common.search') }}</label>
-          <input v-model="search" class="form-control" :placeholder="t('users.searchPlaceholder')" @keyup.enter="page = 1; load()" />
+          <input v-model="search" class="form-control" :placeholder="'ابحث بالاسم أو اسم المستخدم أو ID العام أو UUID'" @keyup.enter="page = 1; load()" />
         </div>
         <div class="col-md-3 col-lg-2">
           <label class="form-label">{{ t('common.status') }}</label>
