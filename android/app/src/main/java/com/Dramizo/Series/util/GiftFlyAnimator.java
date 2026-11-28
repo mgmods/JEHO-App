@@ -828,10 +828,6 @@ public final class GiftFlyAnimator {
                                     remove(stage);
                                     if (onEnd != null) onEnd.run();
                                 }
-                                @Override public void onAnimationCancel(Animator a) {
-                                    remove(stage);
-                                    if (onEnd != null) onEnd.run();
-                                }
                             });
                             flight.start();
                             return;
@@ -868,14 +864,6 @@ public final class GiftFlyAnimator {
                             });
                             path.addListener(new AnimatorListenerAdapter() {
                                 @Override public void onAnimationEnd(Animator a) {
-                                    remove(copy);
-                                    remaining[0]--;
-                                    if (remaining[0] == 0) {
-                                        remove(stage);
-                                        if (onEnd != null) onEnd.run();
-                                    }
-                                }
-                                @Override public void onAnimationCancel(Animator a) {
                                     remove(copy);
                                     remaining[0]--;
                                     if (remaining[0] == 0) {
