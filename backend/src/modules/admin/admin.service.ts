@@ -3556,7 +3556,7 @@ export class AdminService {
     // so every existing FK, message, gift, room membership and login token remains valid.
     if (body.publicId !== undefined) {
       const nextPublicId = String(body.publicId ?? '').trim();
-      if (!/^\\d{3,12}$/.test(nextPublicId)) {
+      if (!/^\d{3,12}$/.test(nextPublicId)) {
         throw new BadRequestException('معرّف المستخدم يجب أن يتكون من 3 إلى 12 رقماً');
       }
       if (nextPublicId !== String(user.publicId || '')) {
