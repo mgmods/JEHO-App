@@ -75,6 +75,8 @@
 
             <dt class="col-4 text-muted">{{ t('common.id') }}</dt><dd class="col-8 text-break">{{ user.id }}</dd>
 
+            <dt class="col-4 text-muted">ID العام</dt><dd class="col-8 text-break fw-semibold">{{ user.publicId || '—' }}</dd>
+
             <dt class="col-4 text-muted">{{ t('common.email') }}</dt><dd class="col-8">{{ user.email || '—' }}</dd>
 
             <dt class="col-4 text-muted">{{ t('common.phone') }}</dt><dd class="col-8">{{ user.phone || '—' }}</dd>
