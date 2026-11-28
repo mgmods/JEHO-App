@@ -12225,25 +12225,6 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         return null;
     }
 
-    /**
-     * Pulse only the same real, visible, occupied mic targets accepted by
-     * resolveMicCenters. A recipient who left or changed seats before landing
-     * must not make an unrelated/recycled seat animate.
-     */
-    private void pulseVerifiedGiftRecipientMics(@Nullable List<String> userIds) {
-        if (binding == null || userIds == null || userIds.isEmpty()) return;
-        Set<String> occupiedNow = new HashSet<>(collectOccupiedMicUserIds());
-        Set<String> pulsed = new HashSet<>();
-        for (String userId : userIds) {
-            if (userId == null || userId.isEmpty()
-                    || !occupiedNow.contains(userId) || !pulsed.add(userId)) continue;
-            View seat = findSeatViewForUser(userId);
-            if (seat == null || !seat.isShown()
-                    || seat.getWidth() <= 0 || seat.getHeight() <= 0) continue;
-            GiftFlyAnimator.pulseTarget(seat);
-        }
-    }
-
     /** Same order as SeatAdapter grid (guest seats only). */
     private int guestSeatAdapterIndex(@Nullable String userId) {
         if (userId == null || userId.isEmpty()) return -1;
@@ -12839,11 +12820,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             // One large center reveal, then one shrinking flight to each verified
             // recipient mic. No side scatter or unselected/empty seat destinations.
             GiftFlyAnimator.centerToRecipients(
-                    binding.giftOverlay, giftIconUrl, destinations, 520L, () -> {
-                        // A subtle landing pulse confirms only the mics that actually
-                        // received a flight; no neighboring or empty seat is animated.
-                        pulseVerifiedGiftRecipientMics(ids);
-                    });
+                    binding.giftOverlay, giftIconUrl, destinations, 520L, null);
         };
         if (binding.giftOverlay.getWidth() <= 0 || binding.giftOverlay.getHeight() <= 0) {
             binding.giftOverlay.post(launch);
@@ -13098,7 +13075,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         GiftFlyAnimator.centerToRecipients(
                 binding.giftOverlay, iconUrl,
                 java.util.Collections.singletonList(to), 420L, () -> {
-                    GiftFlyAnimator.pulseTarget(pulseTarget);
+                    // Do not pulse a recycled seat if the recipient moved during flight.
+                    if (findSeatViewForUser(receiverId) == pulseTarget && pulseTarget.isShown()) {
+                        GiftFlyAnimator.pulseTarget(pulseTarget);
+                    }
                     if (onArrive != null) onArrive.run();
                 });
     }
