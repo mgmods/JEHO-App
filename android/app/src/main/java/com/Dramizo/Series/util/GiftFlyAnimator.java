@@ -842,7 +842,8 @@ public final class GiftFlyAnimator {
                         glow.animate().alpha(0f).setDuration(180L).start();
                         final int[] remaining = {targets.size()};
                         for (int i = 0; i < targets.size(); i++) {
-                            final PointF target = targets.get(i);
+                            final int targetIndex = i;
+                            final PointF target = targets.get(targetIndex);
                             final ImageView copy = newImage(overlay, iconUrl, flightSize);
                             stage.addView(copy, new FrameLayout.LayoutParams(flightSize, flightSize));
                             copy.setX(centerX - flightSize / 2f);
@@ -852,7 +853,7 @@ public final class GiftFlyAnimator {
                             copy.setScaleY(0.96f);
                             copy.setElevation(55f * density);
                             ValueAnimator path = ValueAnimator.ofFloat(0f, 1f);
-                            path.setStartDelay(i * 28L);
+                            path.setStartDelay(targetIndex * 28L);
                             path.setDuration(700L);
                             path.setInterpolator(new PathInterpolator(0.22f, 0.72f, 0.28f, 1f));
                             path.addUpdateListener(a -> {
@@ -863,7 +864,7 @@ public final class GiftFlyAnimator {
                                 copy.setScaleX(scale);
                                 copy.setScaleY(scale);
                                 copy.setAlpha(t < 0.82f ? 1f : Math.max(0.12f, 1f - (t - 0.82f) * 4.2f));
-                                copy.setRotation((i % 2 == 0 ? 1f : -1f) * 8f * t);
+                                copy.setRotation((targetIndex % 2 == 0 ? 1f : -1f) * 8f * t);
                             });
                             path.addListener(new AnimatorListenerAdapter() {
                                 @Override public void onAnimationEnd(Animator a) {
