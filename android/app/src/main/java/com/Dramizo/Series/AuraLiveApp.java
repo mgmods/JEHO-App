@@ -149,15 +149,31 @@ public class AuraLiveApp extends Application {
 
         boolean anotherAppRecording = snapshotExternalCaptureActive();
         externalRecorderActive = anotherAppRecording;
+        Handler handler = externalCaptureHandler;
         if (anotherAppRecording) {
-            Handler handler = externalCaptureHandler;
+            // Keep polling while another app owns capture. Some OEM builds omit
+            // the stop callback too, so a one-shot probe can leave JEHO muted forever.
             if (handler != null) handler.removeCallbacks(externalCaptureRestoreCheck);
             suspendRoomAudioForExternalApp();
+            if (handler != null) {
+                handler.removeCallbacks(externalCaptureBackgroundProbe);
+                handler.postDelayed(externalCaptureBackgroundProbe, 500L);
+            }
             return;
         }
 
-        Handler handler = externalCaptureHandler;
-        if (handler != null && !roomAudioSuspendedForExternalApp) {
+        if (roomAudioSuspendedForExternalApp) {
+            // The recorder has stopped according to the live snapshot. Run the
+            // same guarded restore path used by the recording callback; it takes
+            // a second synchronous snapshot before reclaiming the mic.
+            if (handler != null) {
+                handler.removeCallbacks(externalCaptureRestoreCheck);
+                handler.post(externalCaptureRestoreCheck);
+            }
+            return;
+        }
+
+        if (handler != null) {
             handler.removeCallbacks(externalCaptureBackgroundProbe);
             handler.postDelayed(externalCaptureBackgroundProbe, 250L);
         }
