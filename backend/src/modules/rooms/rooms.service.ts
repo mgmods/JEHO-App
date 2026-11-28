@@ -2140,6 +2140,16 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       relations: ['host', 'host.profile'],
     });
     if (!room) throw new NotFoundException('Room not found');
+    // Fast join responses bypass decorateRoom(), so legacy rooms without a
+    // previously allocated public ID must be assigned one here as well.
+    if (!room.publicId) {
+      try {
+        room.publicId = await this.allocateRoomPublicId();
+        await this.roomsRepo.update({ id: room.id }, { publicId: room.publicId });
+      } catch {
+        // Keep room entry available; the ID can be repaired on the next read.
+      }
+    }
     const [loadedSeats, loadedModerators] = await Promise.all([
       this.seatsRepo.find({
         where: { roomId: id },
@@ -2268,6 +2278,10 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         host: fastHost,
         seats: fastSeats,
         seatCount: desiredSeatCount,
+        // The Android room header reads displayRoomId (not the raw DB publicId).
+        // Include it on the first fast payload instead of waiting for a later
+        // decorated refresh to make the room ID appear.
+        displayRoomId: room.publicId || null,
         roomLevel: this.computeRoomLevel(
           giftCoins.get(id) || 0,
           room.viewerCount || 0,
