@@ -80,6 +80,21 @@ import {
 
 const DEFAULT_ROOM_SEAT_COUNT = 11; // host stage + numbered seats 1..10
 
+/**
+ * Room seat presets are expressed in the UI as guest mics: 10/15/20/30.
+ * The persisted room count includes the fixed host seat at index 0, so the
+ * authoritative totals are 11/16/21/31. Accept legacy persisted/API values
+ * 10/15/20/30 by upgrading them once to the corresponding guest-mic total.
+ */
+function normalizeRoomSeatCount(value: unknown): number {
+  const n = Math.floor(Number(value) || DEFAULT_ROOM_SEAT_COUNT);
+  if (n === 10) return 11;
+  if (n === 15) return 16;
+  if (n === 20) return 21;
+  if (n === 30) return 31;
+  return Math.min(31, Math.max(2, n));
+}
+
 /** Visual guild banner tier 1–6 from lifetime agency diamonds (matches users/agencies). */
 function agencyVisualBannerTier(totalDiamonds: number): number {
   const d = Math.max(0, Number(totalDiamonds) || 0);
@@ -814,12 +829,12 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       await this.occupyHostSeat(
         existing.id,
         hostId,
-        Math.max(existing.seatCount || 0, DEFAULT_ROOM_SEAT_COUNT),
+        normalizeRoomSeatCount(existing.seatCount),
       );
       return this.buildHostJoinPayload(hostId, existing.id);
     }
 
-    const seatCount = dto.seatCount || DEFAULT_ROOM_SEAT_COUNT;
+    const seatCount = normalizeRoomSeatCount(dto.seatCount);
     const hostCard =
       (host.profile as { roomCardUrl?: string | null } | undefined)?.roomCardUrl || null;
     const room = this.roomsRepo.create({
@@ -2204,10 +2219,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     for (const seat of loadedSeats as any[]) if (seat.user) seat.user.agencyClub = clubBadgeMap.get(seat.userId) || null;
     await this.assertAgencyRoomActive(room);
     // Respect host-configured size (guest mics + host seat). Never force back to default 11.
-    const desiredSeatCount = Math.max(
-      2,
-      Math.min(31, Number(room.seatCount) || DEFAULT_ROOM_SEAT_COUNT),
-    );
+    const desiredSeatCount = normalizeRoomSeatCount(room.seatCount);
     if (room.seatCount !== desiredSeatCount) {
       room.seatCount = desiredSeatCount;
       await this.roomsRepo.save(room);
@@ -2902,10 +2914,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     // The seat index is a permanent position, not a display rank. Never compact or
     // renumber occupants when a room is resized: that made users appear to jump
     // seats and made a 30-seat room look like 29/19/9 after a hop.
-    const target = Math.min(
-      31,
-      Math.max(2, Math.floor(Number(seatCount) || DEFAULT_ROOM_SEAT_COUNT)),
-    );
+    const target = normalizeRoomSeatCount(seatCount);
 
     await this.dataSource.transaction(async (manager) => {
       // Serialize resize against take/leave/approve/mute and reopen repair.
