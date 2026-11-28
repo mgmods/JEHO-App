@@ -18869,17 +18869,26 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             try {
                 roomPkLatestGridSeats = new java.util.ArrayList<>(gridSeats);
                 java.util.List<RoomDtos.SeatDto> visibleSeats = gridSeats;
+                // The configured capacity is authoritative. Never derive the normal
+                // grid height from the number of rows that happened to arrive in one
+                // refresh: a transient/missing row used to shrink the grid and push
+                // the final seat (especially 20/30) outside the room surface.
+                int expectedGuestCount = room.seatCount > 0
+                        ? Math.max(0, room.seatCount - 1)
+                        : gridSeats.size();
                 if (roomPkSeatSplitApplied) {
                     visibleSeats = new java.util.ArrayList<>();
                     for (RoomDtos.SeatDto seat : gridSeats) {
                         String occupant = seatUserId(seat);
                         if (occupant != null && !occupant.trim().isEmpty()) visibleSeats.add(seat);
                     }
+                } else {
+                    visibleSeats = ensureGuestSeatGridCapacity(gridSeats, expectedGuestCount);
                 }
-                // Keep the adapter scale selected by applyMikooSeatGrid. Overriding it
-                // to NORMAL here made 15/20-seat cells taller than the measured grid,
-                // clipping the final row and placing relationship effects over seats.
-                applyMikooSeatGrid(visibleSeats.size());
+                // Keep the adapter scale selected by applyMikooSeatGrid. In normal
+                // rooms use configured capacity, not current occupied-row count.
+                applyMikooSeatGrid(roomPkSeatSplitApplied
+                        ? visibleSeats.size() : expectedGuestCount);
                 if (seatAdapter != null) {
                     seatAdapter.submit(visibleSeats);
                 }
@@ -18895,6 +18904,30 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         } else {
             bind.run();
         }
+    }
+
+    /** Ensure every configured guest seat has a stable local grid row during
+     * partial/transient refreshes. The placeholders are visual only. */
+    private java.util.List<RoomDtos.SeatDto> ensureGuestSeatGridCapacity(
+            @NonNull java.util.List<RoomDtos.SeatDto> source, int expectedGuestCount) {
+        int count = Math.max(0, expectedGuestCount);
+        java.util.Map<Integer, RoomDtos.SeatDto> byIndex = new java.util.TreeMap<>();
+        for (RoomDtos.SeatDto seat : source) {
+            if (seat != null && seat.seatIndex > 0) byIndex.put(seat.seatIndex, seat);
+        }
+        java.util.List<RoomDtos.SeatDto> out = new java.util.ArrayList<>(count);
+        for (int seatIndex = 1; seatIndex <= count; seatIndex++) {
+            RoomDtos.SeatDto seat = byIndex.get(seatIndex);
+            if (seat == null) {
+                seat = new RoomDtos.SeatDto();
+                seat.seatIndex = seatIndex;
+                seat.status = "empty";
+                seat.isLocked = false;
+                seat.userId = null;
+            }
+            out.add(seat);
+        }
+        return out;
     }
 
     /**
