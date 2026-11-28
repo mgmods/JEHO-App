@@ -12820,7 +12820,13 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             // One large center reveal, then one shrinking flight to each verified
             // recipient mic. No side scatter or unselected/empty seat destinations.
             GiftFlyAnimator.centerToRecipients(
-                    binding.giftOverlay, giftIconUrl, destinations, 520L, null);
+                    binding.giftOverlay, giftIconUrl, destinations, 520L, () -> {
+                        // A subtle landing pulse confirms only the mics that actually
+                        // received a flight; no neighboring or empty seat is animated.
+                        for (String recipientId : ids) {
+                            GiftFlyAnimator.pulseTarget(findSeatViewForUser(recipientId));
+                        }
+                    });
         };
         if (binding.giftOverlay.getWidth() <= 0 || binding.giftOverlay.getHeight() <= 0) {
             binding.giftOverlay.post(launch);
