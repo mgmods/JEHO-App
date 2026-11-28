@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { RoomSeat, SeatStatus } from '../../database/entities/room-seat.entity';
+import { SeatStatus } from '../../database/entities/room-seat.entity';
 import { RoomsService } from './rooms.service';
 
 function serviceWithSeats(seats: any[]) {
