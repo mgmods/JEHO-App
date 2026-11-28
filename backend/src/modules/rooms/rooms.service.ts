@@ -3347,22 +3347,31 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         order: { seatIndex: 'ASC' },
         lock: { mode: 'pessimistic_write' },
       });
-      if (currentSeats.length === 0) return null;
+      if (currentSeats.length === 0) {
+        // Never report a successful mic toggle for an audience member. The Android
+        // client can otherwise show "mic on" while no authoritative seat exists.
+        if (moderatingOther) {
+          throw new BadRequestException('المستخدم ليس على المايك حالياً');
+        }
+        throw new BadRequestException('يجب الصعود على مقعد قبل فتح أو كتم المايك');
+      }
       if (!moderatingOther && !muted
           && currentSeats.some((currentSeat) => currentSeat.isModeratorMuted)) {
         throw new ForbiddenException('يحتاج المضيف أو المشرف لفك كتم المايك أولاً');
       }
-      // Repair any duplicate stale seat rows left by older racing requests too.
-      // Every row for this user receives the same mute decision before a later hop
-      // clears the old rows and assigns exactly one target seat.
+      // Repair duplicate stale rows and keep both persisted state fields aligned.
+      // The client uses status as well as isMuted when drawing occupied/muted seats.
       for (const currentSeat of currentSeats) {
         if (moderatingOther) {
-          // A moderator mute is distinct from a user's own mute. Mark it explicitly
-          // so the client cannot reopen the mic until the moderator restriction ends.
           currentSeat.isMuted = true;
           currentSeat.isModeratorMuted = true;
         } else {
           currentSeat.isMuted = !!muted;
+        }
+        if (currentSeat.status !== SeatStatus.LOCKED) {
+          currentSeat.status = currentSeat.isMuted || currentSeat.isModeratorMuted
+            ? SeatStatus.MUTED
+            : SeatStatus.OCCUPIED;
         }
       }
       const savedSeats = await manager.save(RoomSeat, currentSeats);
