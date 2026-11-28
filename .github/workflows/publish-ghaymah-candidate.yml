@@ -183,3 +183,5 @@ jobs:
 
 # 2026-11-28: force candidate rebuild from the merged MG-JEHO head.
 # Explicit rebuild trigger: publish the latest MG-JEHO backend and admin dashboard without deploying.
+
+# 2026-11-29: run integrated JEHO release validation on current MG-JEHO head.
