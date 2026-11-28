@@ -3552,6 +3552,46 @@ export class AdminService {
           : null;
     if (displayName != null) user.displayName = displayName.trim();
 
+    // Admin-managed public numeric ID. Keep the immutable UUID primary key intact
+    // so every existing FK, message, gift, room membership and login token remains valid.
+    if (body.publicId !== undefined) {
+      const nextPublicId = String(body.publicId ?? '').trim();
+      if (!/^\\d{3,12}$/.test(nextPublicId)) {
+        throw new BadRequestException('معرّف المستخدم يجب أن يتكون من 3 إلى 12 رقماً');
+      }
+      if (nextPublicId !== String(user.publicId || '')) {
+        const collision = await this.usersRepo.findOne({ where: { publicId: nextPublicId } });
+        if (collision && collision.id !== id) {
+          throw new ConflictException('هذا الـ ID مستخدم بالفعل في حساب آخر');
+        }
+        const vanityRows = await this.dataSource.query(
+          'SELECT "status", "ownerUserId", "targetType", "targetId" FROM vanity_ids WHERE "publicId" = $1 LIMIT 1',
+          [nextPublicId],
+        );
+        const vanity = vanityRows?.[0];
+        if (vanity && (vanity.status === 'disabled'
+          || ((vanity.status === 'owned' || vanity.status === 'reserved') && vanity.ownerUserId !== id)
+          || (vanity.targetType && vanity.targetType !== 'account')
+          || (vanity.targetId && vanity.targetId !== id))) {
+          throw new ConflictException('هذا الـ ID محجوز أو مرتبط بحساب/وكالة/غرفة أخرى');
+        }
+        // Detach the previous account vanity lease so expiry cannot restore a stale ID.
+        if (user.publicId) {
+          await this.dataSource.query(
+            'UPDATE vanity_ids SET "targetType" = NULL, "targetId" = NULL, "previousPublicId" = NULL WHERE "publicId" = $1 AND "ownerUserId" = $2 AND "targetType" = \'account\' AND "targetId" = $2',
+            [user.publicId, id],
+          );
+        }
+        if (vanity) {
+          await this.dataSource.query(
+            'UPDATE vanity_ids SET status = \'owned\', "ownerUserId" = $2, "expiresAt" = NULL, "previousPublicId" = $3, "targetType" = \'account\', "targetId" = $2, "reservedUntil" = NULL, "purchasedAt" = NOW() WHERE "publicId" = $1',
+            [nextPublicId, id, user.publicId || null],
+          );
+        }
+        user.publicId = nextPublicId;
+      }
+    }
+
     if (typeof body.email === 'string') user.email = body.email.trim() || null;
     if (typeof body.phone === 'string') user.phone = body.phone.trim() || null;
     if (typeof body.username === 'string' && body.username.trim()) {
