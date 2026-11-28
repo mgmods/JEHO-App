@@ -12768,11 +12768,12 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             // Lucky gifts must first appear as one hero exactly at the room center.
             // The old flyTogether path immediately created seat-bound copies, making
             // the gift look as if it spawned at the edge when a target seat was there.
-            PointF source = resolveLuckyGiftSource(senderId);
+            // Gift reveal now begins at the screen center; it does not launch from
+            // the sender's mic. The only destinations are the verified recipient mics.
             com.Dramizo.Series.util.LuckyGiftStageAnimator.play(
                     binding.giftOverlay, giftIconUrl, destinations, coinsSpent,
                     Math.max(1, quantity), Math.max(1, personCount),
-                    from, source, false, onScatterStart, null);
+                    from, null, false, onScatterStart, null);
         };
         if (binding.giftOverlay.getWidth() <= 0 || binding.giftOverlay.getHeight() <= 0) {
             binding.giftOverlay.post(launch);
@@ -12816,10 +12817,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             if (binding == null || binding.giftOverlay == null) return;
             List<PointF> destinations = resolveMicCenters(ids);
             if (destinations.isEmpty()) return;
-            int w = Math.max(binding.giftOverlay.getWidth(), 1);
-            int h = Math.max(binding.giftOverlay.getHeight(), 1);
-            PointF from = new PointF(w / 2f, Math.max(h * 0.72f, h - luckyCannonDp(110)));
-            GiftFlyAnimator.flyTogether(binding.giftOverlay, giftIconUrl, from, destinations, 620L, Math.max(1, quantity));
+            // One large center reveal, then one shrinking flight to each verified
+            // recipient mic. No side scatter or unselected/empty seat destinations.
+            GiftFlyAnimator.centerToRecipients(
+                    binding.giftOverlay, giftIconUrl, destinations, 520L, null);
         };
         if (binding.giftOverlay.getWidth() <= 0 || binding.giftOverlay.getHeight() <= 0) {
             binding.giftOverlay.post(launch);
@@ -13069,14 +13070,14 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             if (onArrive != null) onArrive.run();
             return;
         }
-        View fromView = binding.webVisualEffects != null ? binding.webVisualEffects : binding.giftOverlay;
-        PointF from = GiftFlyAnimator.centerInOverlay(binding.giftOverlay, fromView);
         PointF to = GiftFlyAnimator.centerInOverlay(binding.giftOverlay, seatView);
         final View pulseTarget = seatView;
-        GiftFlyAnimator.fly(binding.giftOverlay, iconUrl, from, to, () -> {
-            GiftFlyAnimator.pulseTarget(pulseTarget);
-            if (onArrive != null) onArrive.run();
-        });
+        GiftFlyAnimator.centerToRecipients(
+                binding.giftOverlay, iconUrl,
+                java.util.Collections.singletonList(to), 420L, () -> {
+                    GiftFlyAnimator.pulseTarget(pulseTarget);
+                    if (onArrive != null) onArrive.run();
+                });
     }
 
     public void playGiftAnimation(String giftName) {
