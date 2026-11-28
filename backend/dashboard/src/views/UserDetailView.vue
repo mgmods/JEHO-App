@@ -234,6 +234,16 @@
 
             <div class="col-md-4">
 
+              <label class="form-label">معرّف المستخدم العام (ID)</label>
+
+              <input v-model="form.publicId" class="form-control" inputmode="numeric" pattern="[0-9]{3,12}" maxlength="12" placeholder="3–12 رقمًا" />
+
+              <div class="form-text">هذا هو الرقم الظاهر داخل التطبيق ويُستخدم للبحث والإهداء والمراسلة؛ لا يغيّر معرّف قاعدة البيانات الداخلي.</div>
+
+            </div>
+
+            <div class="col-md-4">
+
               <label class="form-label">{{ t('common.username') }}</label>
 
               <input v-model="form.username" class="form-control" />
@@ -464,6 +474,7 @@ const form = reactive({
   email: '',
   phone: '',
   username: '',
+  publicId: '',
   gender: 'unspecified',
   country: '',
   status: 'active',
@@ -527,6 +538,7 @@ watch(user, (u) => {
   form.phone = u.phone || ''
 
   form.username = u.username || ''
+  form.publicId = u.publicId || ''
 
   form.gender = u.gender || 'unspecified'
 
