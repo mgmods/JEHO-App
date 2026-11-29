@@ -984,7 +984,7 @@ export class PaymentsService {
 
     const [admins, applicant] = await Promise.all([
       this.usersRepo.find({
-        where: [{ staffRole: 'super' }, { isSuperAdmin: true }],
+        where: { staffRole: 'super' },
         select: ['id'],
       }),
       this.usersRepo.findOne({
