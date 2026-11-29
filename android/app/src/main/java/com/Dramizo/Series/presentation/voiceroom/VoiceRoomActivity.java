@@ -13657,7 +13657,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             RoomDtos.SeatDto selfSeat = findMySeat(currentSeats);
             boolean moderatorMuted = selfSeat != null && selfSeat.isModeratorMuted;
             if (moderatorMuted) micOn = false;
-            RoomRtcEngine.getInstance().setMicEnabled(isOnSeat(currentSeats) && micOn && !moderatorMuted);
+            // An empty roster during restore is not proof that the user left their seat.
+            // Re-apply off when explicitly muted; re-apply on only after the seat is present.
+            if (!micOn) RoomRtcEngine.getInstance().setMicEnabled(false);
+            else if (isOnSeat(currentSeats)) RoomRtcEngine.getInstance().setMicEnabled(true);
             syncMicUi();
         } catch (Exception ignored) {
         }
