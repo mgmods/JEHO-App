@@ -26,6 +26,7 @@ import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.Dramizo.Series.R;
+import com.Dramizo.Series.data.remote.dto.AuthDtos;
 import com.Dramizo.Series.data.remote.dto.RoomDtos;
 import com.Dramizo.Series.databinding.ItemSeatBinding;
 import com.Dramizo.Series.util.AvatarCosmetics;
@@ -1512,7 +1513,8 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
                 ? (ViewGroup) holder.b.tvStaffSeatBadge.getParent() : null;
         ImageView roleImage = parent != null ? parent.findViewWithTag("jeho_staff_role_badge_image") : null;
         final ImageView[] roleImageRef = new ImageView[]{roleImage};
-        if (user == null || !StaffRoleHelper.isStaff(user)) {
+        String role = resolveSeatIdentityRole(user);
+        if (user == null || role.isEmpty() || StaffRoleHelper.NONE.equals(role)) {
             holder.b.tvStaffSeatBadge.setVisibility(View.GONE);
             holder.b.tvStaffSeatBadge.setTag(null);
             holder.b.tvStaffSeatBadge.setText("");
@@ -1522,9 +1524,10 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
             }
             return;
         }
-        String role = StaffRoleHelper.normalize(user);
         StaffIdentityConfigCache.RoleIdentity identity = StaffIdentityConfigCache.get(role);
         String fallbackLabel = StaffRoleHelper.badgeAr(user);
+        if ("agencyLeader".equals(role)) fallbackLabel = "قائد وكالة";
+        else if ("host".equals(role)) fallbackLabel = "مضيف";
         holder.b.tvStaffSeatBadge.setTag(role);
         holder.b.tvStaffSeatBadge.setText(identity.label.isEmpty() ? fallbackLabel : identity.label);
         holder.b.tvStaffSeatBadge.setBackgroundResource(
@@ -1535,7 +1538,7 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
             StaffIdentityConfigCache.RoleIdentity latest = StaffIdentityConfigCache.get(role);
             String label = latest.label.isEmpty() ? fallbackLabel : latest.label;
             if (latest.badgeUrl != null && !latest.badgeUrl.trim().isEmpty() && parent != null) {
-                holder.b.tvStaffSeatBadge.setVisibility(View.GONE);
+                holder.b.tvStaffSeatBadge.setVisibility(View.VISIBLE);
                 ImageView target = roleImageRef[0];
                 if (target == null) {
                     target = new ImageView(holder.itemView.getContext());
@@ -1544,7 +1547,7 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
                     int size = Math.round(16 * holder.itemView.getResources().getDisplayMetrics().density);
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
                     lp.topMargin = Math.round(2 * holder.itemView.getResources().getDisplayMetrics().density);
-                    int index = Math.min(parent.indexOfChild(holder.b.tvStaffSeatBadge) + 1, parent.getChildCount());
+                    int index = Math.max(0, parent.indexOfChild(holder.b.tvStaffSeatBadge));
                     parent.addView(target, index, lp);
                     roleImageRef[0] = target;
                 }
@@ -1567,6 +1570,21 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
                 } catch (Exception ignored) { }
             }
         });
+    }
+
+    /** Resolve the configured visual identity for the room owner and agency leader as well as platform staff. */
+    private String resolveSeatIdentityRole(@Nullable AuthDtos.UserDto user) {
+        if (user == null) return StaffRoleHelper.NONE;
+        String staffRole = StaffRoleHelper.normalize(user);
+        if (!StaffRoleHelper.NONE.equals(staffRole)) return staffRole;
+        if (user.agency != null && "owner".equalsIgnoreCase(
+                user.agency.role == null ? "" : user.agency.role.trim())) {
+            return "agencyLeader";
+        }
+        if (hostUserId != null && user.id != null && hostUserId.equals(user.id)) {
+            return "host";
+        }
+        return StaffRoleHelper.NONE;
     }
 
     private void bindSpeaking(VH holder, boolean speaking) {
