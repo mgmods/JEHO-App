@@ -525,6 +525,71 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
     return order;
   }
 
+  async completeShamCashRecharge(
+    orderId: string,
+    providerPaymentId: string,
+    note?: string,
+    adminId?: string,
+  ) {
+    const completed = await this.dataSource.transaction(async (manager) => {
+      const order = await manager.findOne(RechargeOrder, {
+        where: { id: orderId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!order || order.provider !== PaymentProvider.SHAM_CASH) {
+        throw new NotFoundException('طلب شام كاش غير موجود');
+      }
+      if (order.status !== RechargeStatus.PENDING) {
+        throw new BadRequestException('تمت معالجة طلب الشحن مسبقاً');
+      }
+      const payload = (order.providerPayload || {}) as Record<string, any>;
+      if (!payload.receiptSubmittedAt || payload.receiptStatus !== 'pending_review') {
+        throw new BadRequestException('لا يمكن اعتماد الطلب قبل استلام إيصال قيد المراجعة');
+      }
+      const wallet = await manager.findOne(Wallet, {
+        where: { userId: order.userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!wallet) throw new NotFoundException('Wallet not found');
+      const creditCoins = Number(order.coins || 0) + Math.max(0, Number(order.bonusCoins || 0));
+      if (!Number.isSafeInteger(creditCoins) || creditCoins <= 0) {
+        throw new BadRequestException('قيمة الكوينز للطلب غير صالحة');
+      }
+      wallet.coins = Number(wallet.coins) + creditCoins;
+      wallet.totalRecharged = Number(wallet.totalRecharged) + creditCoins;
+      await manager.save(wallet);
+      await manager.save(manager.create(WalletTransaction, {
+        userId: order.userId,
+        type: TransactionType.RECHARGE,
+        currency: CurrencyType.COINS,
+        amount: creditCoins,
+        balanceAfter: Number(wallet.coins),
+        referenceType: 'recharge_order',
+        referenceId: order.id,
+        description: `Sham Cash approved recharge ${creditCoins} coins`,
+      }));
+      order.status = RechargeStatus.COMPLETED;
+      order.completedAt = new Date();
+      order.providerPaymentId = providerPaymentId;
+      order.providerPayload = {
+        ...payload,
+        receiptStatus: 'approved',
+        adminNote: String(note || '').trim().slice(0, 300),
+        confirmedAt: new Date().toISOString(),
+        ...(adminId ? { confirmedBy: adminId } : {}),
+      };
+      return manager.save(order);
+    });
+    void this.tasksService.recordProgress(completed.userId, 'recharge', 1).catch(() => undefined);
+    const usd = Number(completed.amountFiat) || 0;
+    if (usd > 0 && this.promotions) {
+      void this.promotions.onUserRechargeCompleted(completed.userId, usd).catch((err) =>
+        this.logger.warn(`promo after Sham Cash recharge: ${(err as Error).message}`),
+      );
+    }
+    return completed;
+  }
+
   async completeRecharge(orderId: string, providerPaymentId?: string) {
     return this.dataSource.transaction(async (manager) => {
       const order = await manager.findOne(RechargeOrder, {
