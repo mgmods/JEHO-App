@@ -12298,7 +12298,6 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         // falls back to "no occupied seat" merely because the owner has no guest row.
         if (roomHostId != null && sameUser(userId, roomHostId)) {
             if (binding.hostStage != null) return binding.hostStage;
-        }
             if (binding.hostCard != null) return binding.hostCard;
             if (binding.headerHostAvatarWrap != null) return binding.headerHostAvatarWrap;
         }
