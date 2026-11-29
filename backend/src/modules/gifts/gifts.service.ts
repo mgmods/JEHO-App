@@ -3534,8 +3534,10 @@ export class GiftsService implements OnModuleInit, OnModuleDestroy {
   async sendAllMic(senderId: string, dto: SendAllMicGiftDto) {
     const room = await this.roomsRepo.findOne({ where: { id: dto.roomId } });
     if (!room) throw new NotFoundException('Room not found');
-    // activeHostId is the current stage host; otherwise use the room owner.
-    const roomHostId = String(room.activeHostId || room.hostId || '').trim();
+    // The room owner is the canonical recipient for the host portion of an
+    // all-mic gift. activeHostId is a stage/publishing role and must not redirect
+    // the owner's gift share to another account.
+    const roomHostId = String(room.hostId || room.activeHostId || '').trim();
     if (!roomHostId) throw new BadRequestException('Room has no host');
 
     // For "all mics", the database is the source of truth: include every currently
@@ -3544,10 +3546,20 @@ export class GiftsService implements OnModuleInit, OnModuleDestroy {
     let receiverIds: string[];
     if (dto.includeHost === true) {
       const occupiedSeats = await this.seatsRepo.find({ where: { roomId: dto.roomId } });
+      const explicitlySelectedIds = Array.isArray(dto.receiverIds) ? dto.receiverIds : [];
       receiverIds = [
-        ...new Set(occupiedSeats.map((seat) => String(seat.userId || '').trim()).filter(Boolean)),
+        ...new Set([
+          ...occupiedSeats.map((seat) => String(seat.userId || '').trim()),
+          ...explicitlySelectedIds.map((id) => String(id || '').trim()),
+        ].filter(Boolean)),
       ];
+      // Always deliver the all-mic host share to the persistent room owner, even
+      // when the owner is shown on the fixed upper stage and has no numbered seat.
       if (!receiverIds.includes(roomHostId)) receiverIds.push(roomHostId);
+      // The active broadcaster may differ from the persistent room owner and
+      // may be on the fixed host stage rather than a numbered seat. Include both.
+      const activeHostId = String(room.activeHostId || '').trim();
+      if (activeHostId && !receiverIds.includes(activeHostId)) receiverIds.push(activeHostId);
     } else {
       receiverIds = [
         ...new Set((Array.isArray(dto.receiverIds) ? dto.receiverIds : [])
@@ -3555,10 +3567,19 @@ export class GiftsService implements OnModuleInit, OnModuleDestroy {
       ];
       if (receiverIds.length === 0) receiverIds.push(roomHostId);
     }
-    if (receiverIds.length > 31) throw new BadRequestException('Too many gift recipients');
+    if (receiverIds.length > 32) throw new BadRequestException('Too many gift recipients');
 
     const selfGiftBlocked = await this.isSelfGiftBlocked();
-    if (selfGiftBlocked && receiverIds.some((id) => id === String(senderId))) {
+    if (selfGiftBlocked && dto.includeHost === true) {
+      // The server expands "all mics" from authoritative occupied seats, so the
+      // sender may also be present in that list. Match the Android recipient strip:
+      // when self-gifting is disabled, omit only the sender and still deliver to
+      // every other selected/occupied recipient (including a seated room owner).
+      receiverIds = receiverIds.filter((id) => id !== String(senderId));
+      if (receiverIds.length === 0) {
+        throw new BadRequestException('لا يوجد مستلم آخر على المايك لإرسال الهدية إليه');
+      }
+    } else if (selfGiftBlocked && receiverIds.some((id) => id === String(senderId))) {
       throw new BadRequestException('إرسال الهدية للنفس غير مسموح حاليًا من إعدادات المنصة');
     }
     if (dto.requestId) {
@@ -3990,8 +4011,10 @@ export class GiftsService implements OnModuleInit, OnModuleDestroy {
         senderVipLevel: vipLevel,
         senderUserLevel: Math.max(1, Number(sender?.level || 1)),
         allMic: true,
-        // Keep receiver IDs for seat animation/accounting, but do not designate one
-        // recipient as the public-facing receiver of a group gift.
+        // Keep the room owner's identity explicit for the top host-card target,
+        // even when that owner also occupies a numbered guest seat.
+        roomOwnerId: room.hostId,
+        activeHostId: room.activeHostId || null,
         receiverIds,
         recipientDisplayMode: 'group',
         recipientCount: personCount,

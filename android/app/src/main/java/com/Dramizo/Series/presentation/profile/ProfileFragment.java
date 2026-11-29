@@ -693,22 +693,72 @@ public class ProfileFragment extends Fragment {
 
     private void loadAgencyAction() {
         if (!isAdded()) return;
-        com.Dramizo.Series.di.AppContainer c = ContainerProvider.from(requireActivity());
+        AppContainer c = ContainerProvider.from(requireActivity());
         c.getIoExecutor().execute(() -> {
-            Result<MiscDtos.AgencyMineDto> result = c.getAgencyRepository().mine();
+            Result<MiscDtos.AgencyMineDto> agencyResult = c.getAgencyRepository().mine();
+            Result<MiscDtos.FeaturesDto> featureResult = com.Dramizo.Series.util.ApiCall.execute(
+                    c.getConfigApi().features());
+            Result<java.util.Map<String, Object>> agentResult = com.Dramizo.Series.util.ApiCall.execute(
+                    c.getWalletApi().rechargeAgentMe());
+
+            MiscDtos.AgencyMineDto mine = agencyResult.success ? agencyResult.data : null;
+            String membershipStatus = mine == null || mine.membershipStatus == null
+                    ? "active" : mine.membershipStatus.trim().toLowerCase(java.util.Locale.ROOT);
+            String agencyStatus = mine == null || mine.agencyStatus == null
+                    ? (mine == null || mine.agency == null || mine.agency.status == null
+                        ? "active" : mine.agency.status.trim().toLowerCase(java.util.Locale.ROOT))
+                    : mine.agencyStatus.trim().toLowerCase(java.util.Locale.ROOT);
+            boolean activeMembership = "active".equals(membershipStatus)
+                    || "approved".equals(membershipStatus);
+            boolean activeAgency = "active".equals(agencyStatus)
+                    || "approved".equals(agencyStatus);
+            boolean hasAgencyRole = mine != null && mine.agency != null
+                    && mine.agency.id != null && !mine.agency.id.trim().isEmpty()
+                    && activeMembership && activeAgency;
+
+            boolean hasRechargeAgentRole = false;
+            if (agentResult.success && agentResult.data != null) {
+                Object rawAgent = agentResult.data.get("agent");
+                if (rawAgent instanceof java.util.Map) {
+                    Object status = ((java.util.Map<?, ?>) rawAgent).get("status");
+                    hasRechargeAgentRole = status != null
+                            && "active".equalsIgnoreCase(String.valueOf(status));
+                }
+            }
+
+            // Default to visible if the config endpoint is temporarily unavailable;
+            // this prevents a transient network failure from hiding existing user actions.
+            boolean agencyEnabledForUsers = featureResult.success && featureResult.data != null
+                    ? featureResult.data.profileAgencyButtonEnabled : true;
+            boolean rechargeEnabledForUsers = featureResult.success && featureResult.data != null
+                    ? featureResult.data.profileRechargeAgentButtonEnabled : true;
+
+            final boolean showAgencyButton = agencyEnabledForUsers || hasAgencyRole;
+            final boolean showRechargeButton = rechargeEnabledForUsers || hasRechargeAgentRole;
+            final MiscDtos.AgencyMineDto finalMine = mine;
             if (!isAdded()) return;
             requireActivity().runOnUiThread(() -> {
-                if (binding == null) return;
-                agencyMine = result.success ? result.data : null;
-                // Keep quick-action label as short "غرفة" — agency has its own icon.
+                if (binding == null || !isAdded()) return;
+                agencyMine = finalMine;
                 binding.tvMyRoomQuickLabel.setText(R.string.room_short);
                 binding.btnMyRoom.setVisibility(View.VISIBLE);
-                boolean hasAgency = agencyMine != null
-                        && agencyMine.agency != null
-                        && agencyMine.agency.id != null
-                        && !agencyMine.agency.id.isEmpty()
-                        && "active".equalsIgnoreCase(String.valueOf(agencyMine.agency.status));
+                if (binding.btnAgency != null) {
+                    binding.btnAgency.setVisibility(showAgencyButton ? View.VISIBLE : View.GONE);
+                }
+                if (binding.btnRechargeAgent != null) {
+                    binding.btnRechargeAgent.setVisibility(showRechargeButton ? View.VISIBLE : View.GONE);
+                }
                 if (binding.btnQuickAgency != null) {
+                    String membership = finalMine == null || finalMine.membershipStatus == null
+                            ? "active" : finalMine.membershipStatus.trim();
+                    String agencyState = finalMine == null || finalMine.agencyStatus == null
+                            ? (finalMine == null || finalMine.agency == null || finalMine.agency.status == null
+                                ? "active" : finalMine.agency.status.trim())
+                            : finalMine.agencyStatus.trim();
+                    boolean hasAgency = finalMine != null && finalMine.agency != null
+                            && finalMine.agency.id != null && !finalMine.agency.id.isEmpty()
+                            && ("active".equalsIgnoreCase(membership) || "approved".equalsIgnoreCase(membership))
+                            && ("active".equalsIgnoreCase(agencyState) || "approved".equalsIgnoreCase(agencyState));
                     binding.btnQuickAgency.setVisibility(hasAgency ? View.VISIBLE : View.GONE);
                 }
             });
@@ -823,7 +873,7 @@ public class ProfileFragment extends Fragment {
         for (View shortcut : shortcuts) {
             if (!(shortcut instanceof android.widget.LinearLayout)) continue;
             android.widget.LinearLayout row = (android.widget.LinearLayout) shortcut;
-            row.setVisibility(View.VISIBLE);
+            if (row != binding.btnAgency && row != binding.btnRechargeAgent) row.setVisibility(View.VISIBLE);
             row.setEnabled(true);
             row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
             row.setGravity(android.view.Gravity.CENTER_VERTICAL);

@@ -59,7 +59,6 @@ import com.Dramizo.Series.presentation.games.GamesFragment
 import com.Dramizo.Series.presentation.home.HomeFragment
 import com.Dramizo.Series.presentation.messages.MessagesFragment
 import com.Dramizo.Series.presentation.profile.ProfileFragment
-import com.Dramizo.Series.presentation.voiceroom.VoiceRoomActivity
 import com.Dramizo.Series.realtime.RealtimeClient
 import com.Dramizo.Series.rtc.RoomRtcEngine
 import com.Dramizo.Series.service.VoiceRoomForegroundService
@@ -107,6 +106,17 @@ class MainActivity : ThemedActivity() {
             updateUnreadMessagesDot(intent?.getIntExtra(
                 com.Dramizo.Series.util.UnreadMessageBadge.EXTRA_COUNT, 0) ?: 0)
         }
+    }
+
+    private fun createVoiceRoomIntent(): Intent = Intent().setClassName(
+        this, "com.Dramizo.Series.presentation.voiceroom.VoiceRoomActivity"
+    )
+
+    private fun isVoiceRoomUiVisible(): Boolean = try {
+        Class.forName("com.Dramizo.Series.presentation.voiceroom.VoiceRoomActivity")
+            .getMethod("isRoomUiVisible").invoke(null) as? Boolean ?: false
+    } catch (_: Exception) {
+        false
     }
 
     private fun updateUnreadMessagesDot(count: Int) {
@@ -300,9 +310,9 @@ class MainActivity : ThemedActivity() {
         if (roomId.isNullOrEmpty()) return
         RoomJoinPrefetch.begin(this, roomId, null)
         startActivity(
-            Intent(this, VoiceRoomActivity::class.java)
-                .putExtra(VoiceRoomActivity.EXTRA_ROOM_ID, roomId)
-                .putExtra(VoiceRoomActivity.EXTRA_IS_HOST, false),
+            createVoiceRoomIntent()
+                .putExtra("room_id", roomId)
+                .putExtra("is_host", false),
         )
     }
 
@@ -1007,8 +1017,8 @@ class MainActivity : ThemedActivity() {
         }
         miniRoot.setOnClickListener {
             startActivity(
-                Intent(this, VoiceRoomActivity::class.java)
-                    .putExtra(VoiceRoomActivity.EXTRA_ROOM_ID, activeRoomId)
+                createVoiceRoomIntent()
+                    .putExtra("room_id", activeRoomId)
                     .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             )
         }
@@ -1248,7 +1258,7 @@ class MainActivity : ThemedActivity() {
                 fromUsername: String?,
             ) {
                 if (event != "room:task_invited" || payload == null) return
-                if (VoiceRoomActivity.isRoomUiVisible()) return
+                if (isVoiceRoomUiVisible()) return
                 val guestId = if (payload.has("guestId") && !payload.get("guestId").isJsonNull) {
                     payload.get("guestId").asString
                 } else {
@@ -1283,8 +1293,8 @@ class MainActivity : ThemedActivity() {
             getString(R.string.enter_room),
             {
                 startActivity(
-                    Intent(this, VoiceRoomActivity::class.java)
-                        .putExtra(VoiceRoomActivity.EXTRA_ROOM_ID, inviteRoomId),
+                    createVoiceRoomIntent()
+                        .putExtra("room_id", inviteRoomId),
                 )
             },
             getString(R.string.later),

@@ -43,7 +43,7 @@ export class CreateRoomDto {
   @IsOptional()
   @IsInt()
   @Min(2)
-  @Max(30)
+  @Max(31)
   seatCount?: number;
 
   @ApiPropertyOptional()

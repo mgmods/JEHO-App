@@ -53,6 +53,10 @@ public class NotificationsActivity extends ThemedActivity {
                 .get(NotificationsViewModel.class);
         adapter = new NotificationAdapter(n -> {
             if (n != null && n.id != null && !n.isRead) vm.markRead(n.id);
+            if (isShamCashReceiptNotification(n)) {
+                showShamCashReceiptReview(n);
+                return;
+            }
             if (isBadgeAwardNotification(n)) {
                 String currentUserId = ContainerProvider.from(this).getSessionManager().getUserId();
                 Intent badges = new Intent(this, com.Dramizo.Series.presentation.profile.BadgeActivity.class);
@@ -112,6 +116,131 @@ public class NotificationsActivity extends ThemedActivity {
         if (n == null || n.data == null || n.data.get(key) == null) return null;
         String value = String.valueOf(n.data.get(key)).trim();
         return value.isEmpty() || "null".equalsIgnoreCase(value) ? null : value;
+    }
+
+    private static boolean isShamCashReceiptNotification(MiscDtos.NotificationDto n) {
+        return "sham_cash_receipt".equalsIgnoreCase(notificationValue(n, "kind"))
+                && notificationValue(n, "orderId") != null;
+    }
+
+    private void showShamCashReceiptReview(MiscDtos.NotificationDto n) {
+        final String orderId = notificationValue(n, "orderId");
+        if (orderId == null) {
+            Toast.makeText(this, "معرّف طلب الشحن غير موجود", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String receiptUrl = notificationValue(n, "receiptUrl");
+        final String mime = notificationValue(n, "receiptMimeType");
+        android.widget.LinearLayout content = new android.widget.LinearLayout(this);
+        content.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = Math.round(18 * getResources().getDisplayMetrics().density);
+        content.setPadding(pad, pad, pad, pad);
+        addShamCashReviewLine(content, "اسم المستخدم", notificationValue(n, "userName"));
+        String accountId = notificationValue(n, "userPublicId");
+        if (accountId == null) accountId = notificationValue(n, "userId");
+        addShamCashReviewLine(content, "ID الحساب", accountId);
+        addShamCashReviewLine(content, "معرّف الطلب", orderId);
+        addShamCashReviewLine(content, "الباقة", notificationValue(n, "sku"));
+        String packagePrice = notificationValue(n, "amountFiat");
+        String currency = notificationValue(n, "currency");
+        addShamCashReviewLine(content, "قيمة الباقة", packagePrice == null ? null
+                : packagePrice + " " + (currency == null ? "" : currency));
+        addShamCashReviewLine(content, "الكوينز المستحقة", notificationValue(n, "totalCoins"));
+        addShamCashReviewLine(content, "اسم المرسل في الحوالة", notificationValue(n, "senderName"));
+        addShamCashReviewLine(content, "المبلغ المحوّل", notificationValue(n, "amountSent"));
+        addShamCashReviewLine(content, "رقم العملية", notificationValue(n, "transferReference"));
+        addShamCashReviewLine(content, "ملاحظة المستخدم", notificationValue(n, "note"));
+
+        if (receiptUrl != null && mime != null && mime.toLowerCase().startsWith("image/")) {
+            android.widget.ImageView preview = new android.widget.ImageView(this);
+            preview.setAdjustViewBounds(true);
+            preview.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            preview.setBackgroundResource(R.drawable.bg_notification_avatar);
+            android.widget.LinearLayout.LayoutParams imageLp = new android.widget.LinearLayout.LayoutParams(
+                    -1, Math.round(220 * getResources().getDisplayMetrics().density));
+            imageLp.topMargin = Math.round(12 * getResources().getDisplayMetrics().density);
+            content.addView(preview, imageLp);
+            com.bumptech.glide.Glide.with(this)
+                    .load(com.Dramizo.Series.util.AssetCatalog.absoluteUrl(receiptUrl))
+                    .placeholder(R.drawable.ic_notification)
+                    .error(R.drawable.ic_notification)
+                    .fitCenter()
+                    .into(preview);
+        } else if (receiptUrl != null) {
+            android.widget.TextView openFile = new android.widget.TextView(this);
+            openFile.setText("📄 فتح ملف إيصال الحوالة (PDF)");
+            openFile.setTextColor(0xFF168B75);
+            openFile.setTextSize(15);
+            openFile.setGravity(android.view.Gravity.CENTER);
+            openFile.setPadding(0, pad, 0, pad);
+            openFile.setOnClickListener(v -> {
+                try {
+                    String url = com.Dramizo.Series.util.AssetCatalog.absoluteUrl(receiptUrl);
+                    startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+                } catch (Exception error) {
+                    Toast.makeText(this, "تعذّر فتح ملف الإيصال", Toast.LENGTH_LONG).show();
+                }
+            });
+            content.addView(openFile, new android.widget.LinearLayout.LayoutParams(-1, -2));
+        }
+
+        androidx.appcompat.app.AlertDialog dialog = new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("مراجعة طلب شحن شام كاش")
+                .setView(content)
+                .setPositiveButton("موافقة وشحن", null)
+                .setNegativeButton("رفض الإيصال", null)
+                .setNeutralButton("إغلاق", null)
+                .create();
+        dialog.setOnShowListener(ignored -> {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v ->
+                    respondToShamCashReceipt(orderId, true, dialog));
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v ->
+                    respondToShamCashReceipt(orderId, false, dialog));
+        });
+        dialog.show();
+    }
+
+    private void addShamCashReviewLine(android.widget.LinearLayout parent, String label, String value) {
+        if (value == null || value.trim().isEmpty()) return;
+        android.widget.TextView line = new android.widget.TextView(this);
+        line.setText(label + ": " + value);
+        line.setTextColor(0xFFE7EEF7);
+        line.setTextSize(14);
+        line.setPadding(0, 0, 0, Math.round(7 * getResources().getDisplayMetrics().density));
+        parent.addView(line, new android.widget.LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void respondToShamCashReceipt(String orderId, boolean approve,
+                                           androidx.appcompat.app.AlertDialog dialog) {
+        com.Dramizo.Series.di.AppContainer container = ContainerProvider.from(this);
+        java.util.Map<String, Object> body = new java.util.HashMap<>();
+        body.put("note", approve ? "تمت الموافقة من تطبيق جيهو" : "رفض إيصال شام كاش من تطبيق جيهو");
+        if (approve) body.put("providerPaymentId", "sham_cash_admin_" + orderId);
+        dialog.getButton(approve
+                ? androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE
+                : androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+        container.getIoExecutor().execute(() -> {
+            com.Dramizo.Series.domain.model.Result<?> result =
+                    com.Dramizo.Series.util.ApiCall.execute(approve
+                            ? container.getAdminApi().completeRecharge(orderId, body)
+                            : container.getAdminApi().cancelRechargeWithNote(orderId, body));
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                if (result.success) {
+                    Toast.makeText(this, approve
+                            ? "تمت الموافقة وشحن رصيد صاحب الطلب"
+                            : "تم رفض الإيصال ولم يُضف أي رصيد", Toast.LENGTH_LONG).show();
+                    dialog.dismiss();
+                    vm.load();
+                } else {
+                    dialog.getButton(approve
+                            ? androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE
+                            : androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
+                    Toast.makeText(this, result.error != null ? result.error
+                            : "تعذّرت معالجة طلب الشحن", Toast.LENGTH_LONG).show();
+                }
+            });
+        });
     }
 
     private static boolean isAgencyJoinRequestNotification(MiscDtos.NotificationDto n) {

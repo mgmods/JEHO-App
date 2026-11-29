@@ -945,8 +945,8 @@ export class PaymentsService {
     if (!Number.isFinite(amountSent) || amountSent <= 0 || amountSent > 100000000) {
       throw new BadRequestException('أدخل مبلغ التحويل بشكل صحيح');
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(transferDate) || Number.isNaN(Date.parse(transferDate))) {
-      throw new BadRequestException('تاريخ التحويل مطلوب');
+    if (transferDate && (!/^\d{4}-\d{2}-\d{2}$/.test(transferDate) || Number.isNaN(Date.parse(transferDate)))) {
+      throw new BadRequestException('تاريخ التحويل غير صالح');
     }
     if (!/^\/?uploads\/[A-Za-z0-9._-]+$/i.test(receiptUrl)) {
       throw new BadRequestException('ارفع صورة الإيصال أو ملف PDF صالحاً');
@@ -971,7 +971,7 @@ export class PaymentsService {
       ...current,
       senderName,
       amountSent,
-      transferDate,
+      ...(transferDate ? { transferDate } : {}),
       transferReference,
       note,
       receiptUrl,
@@ -982,17 +982,47 @@ export class PaymentsService {
     };
     await this.ordersRepo.save(order);
 
-    const admins = await this.usersRepo.find({
-      where: [{ staffRole: 'super' }, { isAdmin: true }],
-      select: ['id'],
-    });
+    const [admins, applicant] = await Promise.all([
+      this.usersRepo.find({
+        where: [{ staffRole: 'super' }, { isAdmin: true }],
+        select: ['id'],
+      }),
+      this.usersRepo.findOne({
+        where: { id: userId },
+        select: ['id', 'publicId', 'displayName', 'username'],
+      }),
+    ]);
     const adminIds = Array.from(new Set(admins.map((admin) => admin.id).filter(Boolean)));
+    const userName = applicant?.displayName || applicant?.username || 'مستخدم';
+    const totalCoins = Number(order.coins || 0) + Math.max(0, Number(order.bonusCoins || 0));
+    const notificationData = {
+      kind: 'sham_cash_receipt',
+      orderId: order.id,
+      userId: order.userId,
+      userName,
+      userPublicId: applicant?.publicId || '',
+      sku: order.sku,
+      coins: Number(order.coins || 0),
+      bonusCoins: Number(order.bonusCoins || 0),
+      totalCoins,
+      amountFiat: Number(order.amountFiat || 0),
+      currency: order.currency || 'USD',
+      senderName,
+      amountSent,
+      transferReference,
+      note,
+      receiptUrl,
+      receiptMimeType,
+      receiptFilename,
+    };
+    const notificationBody =
+      `المستخدم: ${userName} · ID: ${applicant?.publicId || userId} · الباقة: ${order.sku} · الكوينز: ${totalCoins}`;
     await Promise.all(adminIds.map((adminId) => this.notifications.notifyUser(
       adminId,
       NotificationType.WALLET,
-      'طلب تحويل شام كاش جديد',
-      `وصل إيصال تحويل جديد من المستخدم ${userId} للمراجعة.`,
-      { kind: 'sham_cash_receipt', orderId: order.id, userId, receiptUrl },
+      'طلب شحن شام كاش جديد',
+      notificationBody,
+      notificationData,
     )));
 
     return {

@@ -255,6 +255,9 @@ public interface AdminApi {
     Call<ApiResponse<Object>> completeRecharge(@Path("id") String id, @Body Map<String, Object> body);
     @POST("admin/wallet/recharges/{id}/cancel")
     Call<ApiResponse<Object>> cancelRecharge(@Path("id") String id);
+    @POST("admin/wallet/recharges/{id}/cancel")
+    Call<ApiResponse<Object>> cancelRechargeWithNote(
+            @Path("id") String id, @Body Map<String, Object> body);
 
     @GET("admin/staff-identity/public")
     Call<ApiResponse<Object>> publicStaffIdentity();

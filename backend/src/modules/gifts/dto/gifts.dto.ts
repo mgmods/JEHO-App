@@ -47,7 +47,7 @@ export class SendAllMicGiftDto {
   @ApiProperty({ type: [String] })
   @IsArray()
   @ArrayMinSize(1)
-  @ArrayMaxSize(31)
+  @ArrayMaxSize(32)
   @IsUUID('all', { each: true })
   receiverIds: string[];
 

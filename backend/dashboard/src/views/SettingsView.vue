@@ -675,6 +675,20 @@
               </label>
               <label class="settings-switch">
                 <div>
+                  <div class="settings-switch-title">زر الوكالة في صفحة أنا</div>
+                  <div class="settings-switch-hint">يتحكم بظهور الزر للمستخدم العادي فقط. قائد الوكالة ومضيف الوكالة يظهر لهما الزر تلقائياً حتى عند الإيقاف.</div>
+                </div>
+                <input v-model="form.profileAgencyButtonEnabled" class="form-check-input" type="checkbox" role="switch" />
+              </label>
+              <label class="settings-switch">
+                <div>
+                  <div class="settings-switch-title">زر وكيل الشحن في صفحة أنا</div>
+                  <div class="settings-switch-hint">يتحكم بظهور الزر للمستخدم العادي فقط. وكيل الشحن المعتمد من الإدارة يظهر له الزر تلقائياً حتى عند الإيقاف.</div>
+                </div>
+                <input v-model="form.profileRechargeAgentButtonEnabled" class="form-check-input" type="checkbox" role="switch" />
+              </label>
+              <label class="settings-switch">
+                <div>
                   <div class="settings-switch-title">{{ t('settings.luckyBoxesEnabled') }}</div>
                   <div class="settings-switch-hint">{{ t('settings.luckyBoxesHint') }}</div>
                 </div>
@@ -1535,6 +1549,8 @@ const form = reactive({
   selfGiftAllowed: false,
   luckyBoxEnabled: true,
   roomPkEnabled: false,
+  profileAgencyButtonEnabled: true,
+  profileRechargeAgentButtonEnabled: true,
   femaleOnlyVoiceHosts: false,
   genderVerificationAutoAccept: true,
   micWithoutHostApproval: true,
@@ -1689,6 +1705,8 @@ async function load() {
     ),
     luckyBoxEnabled: bool(map['lucky_box.enabled'] ?? map.luckyBoxEnabled, form.luckyBoxEnabled),
     roomPkEnabled: bool(map['features.room_pk_enabled'] ?? map.roomPkEnabled, form.roomPkEnabled),
+    profileAgencyButtonEnabled: bool(map['features.profile_agency_button_enabled'], form.profileAgencyButtonEnabled),
+    profileRechargeAgentButtonEnabled: bool(map['features.profile_recharge_agent_button_enabled'], form.profileRechargeAgentButtonEnabled),
     femaleOnlyVoiceHosts: bool(
       map['features.female_only_voice_hosts'] ?? map.femaleOnlyVoiceHosts,
       form.femaleOnlyVoiceHosts,
@@ -1824,6 +1842,8 @@ async function save() {
     'economy.self_gift_blocked': String(!form.selfGiftAllowed),
     'lucky_box.enabled': String(!!form.luckyBoxEnabled),
     'features.room_pk_enabled': String(!!form.roomPkEnabled),
+    'features.profile_agency_button_enabled': String(!!form.profileAgencyButtonEnabled),
+    'features.profile_recharge_agent_button_enabled': String(!!form.profileRechargeAgentButtonEnabled),
     'features.female_only_voice_hosts': String(!!form.femaleOnlyVoiceHosts),
     'gender_verification.auto_accept': String(!!form.genderVerificationAutoAccept),
     'rooms.mic_without_host_approval': String(!!form.micWithoutHostApproval),

@@ -296,6 +296,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     /** True only after the user taps mute — survives refresh / WhatsApp return. */
     private boolean userChoseMute = false;
     private long lastLocalMicChangeAtMs = 0L;
+    /** Debounces duplicate taps while the RTC engine applies a local mic transition. */
+    private long lastMicToggleTapAtMs = 0L;
     /** Prevents transient seat refreshes from re-toggling the microphone on/off. */
     private boolean micStateInitializedForRoom = false;
     /** Last confirmed self-seat time; short stale-snapshot grace prevents mic publish flapping. */
@@ -350,9 +352,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     private boolean luckyCannonSending;
     /** Lucky cannon sends one server-authoritative unit immediately on press, then repeats while held. */
     private static final int LUCKY_CANNON_MAX_BATCH_QUANTITY = 177;
-    private static final long LUCKY_CANNON_REPEAT_INTERVAL_MS = 70L;
-    // Two units per request reduce round-trip overhead; concurrency remains bounded.
-    private static final int LUCKY_CANNON_UNITS_PER_SHOT = 2;
+    private static final long LUCKY_CANNON_REPEAT_INTERVAL_MS = 120L;
     private static final int LUCKY_CANNON_MAX_IN_FLIGHT = 3;
     private int luckyCannonInFlight;
     private volatile boolean luckyCannonHoldActive;
@@ -363,7 +363,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             // Do not wait for ACTION_UP. Each repeat is a real lucky-gift send, so
             // releasing the finger stops scheduling new sends immediately.
             if (luckyCannonInFlight < LUCKY_CANNON_MAX_IN_FLIGHT) {
-                sendLuckyCannonBatch(LUCKY_CANNON_UNITS_PER_SHOT);
+                sendLuckyCannonBatch(1);
             }
             if (luckyCannonPulseEnabled && luckyCannonView != null) luckyCannonView.fire();
             if (luckyCannonHoldActive) {
@@ -662,7 +662,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         isHost = getIntent().getBooleanExtra(EXTRA_IS_HOST, false);
         myUserId = ContainerProvider.from(this).getSessionManager().getUserId();
         userChoseMute = myUserId != null && getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
-                .getBoolean("muted:" + myUserId, false);
+                .getBoolean(micPreferenceKey(), false);
         refreshMysteriousManMedia();
         // Critical path: HTTP join overlaps layout inflate.
         // Prefer room join started from Home/Search before Activity open (RoomJoinPrefetch).
@@ -1068,31 +1068,36 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         });
 
         binding.btnMic.setOnClickListener(v -> {
+            long tapNow = System.currentTimeMillis();
+            // Ignore duplicate taps while the SDK and the room roster are converging.
+            if (tapNow - lastMicToggleTapAtMs < 350L) return;
+            lastMicToggleTapAtMs = tapNow;
             RoomDtos.SeatDto mySeat = findMySeat(currentSeats);
-            if (!micOn && mySeat != null && mySeat.isModeratorMuted) {
+            if (mySeat == null) {
+                Toast.makeText(this, "اصعد على مقعد قبل تشغيل المايك", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            boolean requestedMicOn = !micOn;
+            if (requestedMicOn && mySeat.isModeratorMuted) {
                 Toast.makeText(this,
                         "الميكروفون مكتوم من المشرف حتى يسمح لك",
                         Toast.LENGTH_SHORT).show();
                 return;
             }
-            boolean requestedMicOn = !RoomRtcEngine.getInstance().isMicEnabled();
+            // The local intent is authoritative for the next tap. The RTC engine
+            // applies capture asynchronously (especially LiveKit), so reading
+            // isMicEnabled() immediately after setMicEnabled() can return the
+            // previous state and falsely report "الميكروفون مشغول".
             RoomRtcEngine.getInstance().setMicEnabled(requestedMicOn);
-            boolean actualMicOn = RoomRtcEngine.getInstance().isMicEnabled();
-            if (requestedMicOn && !actualMicOn) {
-                micOn = false;
-                syncMicUi();
-                Toast.makeText(this, "الميكروفون مشغول من تطبيق آخر؛ سيُفتح عند تحريره", Toast.LENGTH_LONG).show();
-                return;
-            }
-            micOn = actualMicOn;
-            userChoseMute = !actualMicOn;
+            micOn = requestedMicOn;
+            userChoseMute = !requestedMicOn;
             lastLocalMicChangeAtMs = System.currentTimeMillis();
             if (myUserId != null) getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
-                    .edit().putBoolean("muted:" + myUserId, userChoseMute).apply();
-            if (roomId != null) viewModel.setMic(roomId, !actualMicOn);
+                    .edit().putBoolean(micPreferenceKey(), userChoseMute).apply();
+            if (roomId != null) viewModel.setMic(roomId, !requestedMicOn);
             syncVoiceAudio(currentSeats);
             syncMicUi();
-            Toast.makeText(this, actualMicOn ? R.string.mic_on : R.string.mic_off, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, requestedMicOn ? R.string.mic_on : R.string.mic_off, Toast.LENGTH_SHORT).show();
         });
         binding.btnLock.setOnClickListener(v -> {
             if (!canManageRoom) {
@@ -1499,13 +1504,19 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 }
             }
             if (seats == null) seats = new ArrayList<>();
+            // A valid room always has its host/seat-map rows. An empty roster from a
+            // transient refresh is not proof that this user left the mic; keep the
+            // last confirmed roster until an explicit room:seat_left event arrives.
+            if (seats.isEmpty() && currentSeats != null && !currentSeats.isEmpty()) {
+                seats = new ArrayList<>(currentSeats);
+            }
             seats = reconcilePendingSelfSeat(seats);
-            boolean wasOnSeat = isOnSeat(currentSeats);
-            // Room snapshots can briefly omit a self seat while the room API and realtime
-            // roster converge. Keep the last confirmed local seat for a short grace window;
-            // explicit room:seat_left events clear this latch immediately.
-            if (wasOnSeat && !isOnSeat(seats) && lastSelfSeatConfirmedAtMs > 0L
-                    && System.currentTimeMillis() - lastSelfSeatConfirmedAtMs < 5000L) {
+            RoomDtos.SeatDto previousMySeat = findMySeat(currentSeats);
+            int previousSelfSeatIndex = previousMySeat != null ? previousMySeat.seatIndex : -1;
+            boolean wasOnSeat = previousMySeat != null;
+            // Partial/stale room snapshots must never make the local mic leave and re-enter.
+            // Keep the last confirmed self seat until the explicit room:seat_left event clears it.
+            if (wasOnSeat && !isOnSeat(seats) && lastSelfSeatConfirmedAtMs > 0L) {
                 RoomDtos.SeatDto selfSeat = findMySeat(currentSeats);
                 if (selfSeat != null) {
                     seats = new ArrayList<>(seats);
@@ -1519,7 +1530,11 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             if (!wasOnSeat && resumedFromActiveSession) {
                 RoomDtos.RoomDto cachedRoom = ActiveRoomSession.get().latestRoom();
                 if (cachedRoom != null && cachedRoom.seats != null) {
-                    wasOnSeat = isOnSeat(cachedRoom.seats);
+                    RoomDtos.SeatDto cachedSelfSeat = findMySeat(cachedRoom.seats);
+                    if (cachedSelfSeat != null) {
+                        wasOnSeat = true;
+                        previousSelfSeatIndex = cachedSelfSeat.seatIndex;
+                    }
                 }
             }
             currentSeats = seats;
@@ -1539,8 +1554,22 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             if (nowOnSeat) lastSelfSeatConfirmedAtMs = System.currentTimeMillis();
             RoomDtos.SeatDto mySeat = findMySeat(seats);
 
+            // A stale roster snapshot can briefly report the previous seat after a hop.
+            // Never let it override a fresh local mic intent; moderator mute remains absolute.
+            boolean recentLocalMicIntent = lastLocalMicChangeAtMs > 0L
+                    && System.currentTimeMillis() - lastLocalMicChangeAtMs < 3000L;
             // New seat assignment: open mic unless moderator-muted or user already chose mute.
-            if (nowOnSeat && !wasOnSeat && !micStateInitializedForRoom) {
+            boolean selfSeatChanged = nowOnSeat && mySeat != null
+                    && (!wasOnSeat || previousSelfSeatIndex != mySeat.seatIndex);
+            if (nowOnSeat && !wasOnSeat && !recentLocalMicIntent) {
+                // A fresh climb (self-selected or invited) starts with an open mic.
+                // Keep an explicit mute only while the user remains on the mic.
+                userChoseMute = false;
+                if (myUserId != null) getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
+                        .edit().putBoolean(micPreferenceKey(), false).apply();
+            }
+            if (nowOnSeat && (selfSeatChanged || !micStateInitializedForRoom)
+                    && !recentLocalMicIntent) {
                 boolean modMuted = mySeat != null && mySeat.isModeratorMuted;
                 try {
                     if (modMuted || userChoseMute) {
@@ -1556,7 +1585,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 }
                 micStateInitializedForRoom = true;
                 Toast.makeText(this, isHost ? "أنت المبدع على المايك" : "أنت على المايك الآن", Toast.LENGTH_SHORT).show();
-            } else if (!nowOnSeat && wasOnSeat) {
+            } else if (!nowOnSeat && wasOnSeat && !recentLocalMicIntent) {
                 micOn = false;
                 micStateInitializedForRoom = false;
                 // Keep the user's explicit mute preference across seat changes and room re-entry.
@@ -1683,7 +1712,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         if (session == null || exiting || isFinishing() || zegoLoggedIn) return;
         if (myUserId != null) {
             userChoseMute = getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
-                    .getBoolean("muted:" + myUserId, userChoseMute);
+                    .getBoolean(micPreferenceKey(), userChoseMute);
         }
         zegoLoggedIn = true;
         RoomRtcEngine.getInstance().applyJoinSession(
@@ -1870,11 +1899,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         ars.setMinimized(false);
         isHost = ars.isHost() || getIntent().getBooleanExtra(EXTRA_IS_HOST, false);
         isAgencyRoom = ars.isAgencyRoom();
-        try {
-            micOn = RoomRtcEngine.getInstance().isMicEnabled();
-        } catch (Exception ignored) {
-            micOn = ars.isMicOn();
-        }
+        // Restore the last user-intended state, not a transient SDK read during reconnect.
+        micOn = ars.isMicOn() && !userChoseMute;
         roomSpeakerMuted = ars.isSpeakerMuted();
         // Preserve the pre-restore roster separately: the next HTTP refresh must not erase
         // the only good copy before we can decide whether an empty response is transient.
@@ -3376,7 +3402,22 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 ImageView roleBadge = new ImageView(this);
                 roleBadge.setContentDescription(roleLabel);
                 roleBadge.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                roleBadge.setLayoutParams(roomBadgeImageParams(108, 25, 2));
+                // Match the uploaded role image to the exact footprint of its text fallback.
+                // The old 108x25dp banner made agency/host badges dominate the room chat row.
+                TextView roleLabelMeasure = new TextView(this);
+                roleLabelMeasure.setText(roleLabel);
+                roleLabelMeasure.setTextSize(9f);
+                roleLabelMeasure.setTypeface(null, android.graphics.Typeface.BOLD);
+                roleLabelMeasure.setIncludeFontPadding(false);
+                roleLabelMeasure.setSingleLine(true);
+                roleLabelMeasure.setPadding(dp(7), dp(2), dp(7), dp(2));
+                roleLabelMeasure.measure(
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                int roleBadgeWidth = Math.max(dp(28), roleLabelMeasure.getMeasuredWidth());
+                int roleBadgeHeight = Math.max(dp(12), roleLabelMeasure.getMeasuredHeight());
+                roleBadge.setLayoutParams(new LinearLayout.LayoutParams(
+                        roleBadgeWidth, roleBadgeHeight));
                 Glide.with(roleBadge).load(com.Dramizo.Series.util.AssetCatalog.absoluteUrl(decoration.staffBadgeUrl.trim()))
                         .fitCenter().into(roleBadge);
                 addRoomChatBadge(inline, overflow, roleBadge, total++, firstLineLimit, inlineUsed,
@@ -5133,6 +5174,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     private void startLuckyCannonHold() {
         stopLuckyCannonHold(false);
         if (!luckyCannonEnabled || luckyCannonGiftId == null || roomId == null || roomId.isEmpty()) return;
+        if (collectOccupiedMicUserIds().isEmpty()) {
+            Toast.makeText(this, "لا يوجد مستخدمون على المقاعد لإرسال الهدية", Toast.LENGTH_SHORT).show();
+            return;
+        }
         luckyCannonHoldActive = true;
         luckyCannonHoldGeneration++;
         luckyCannonComboCount = 0;
@@ -5166,17 +5211,18 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         if (!luckyCannonEnabled || luckyCannonGiftId == null
                 || roomId == null || roomId.isEmpty() || isFinishing() || isDestroyed()) return;
         if (luckyCannonInFlight >= LUCKY_CANNON_MAX_IN_FLIGHT) return;
-        // Resolve only the recipients selected when the lucky gift was armed.
-        // Their current seat positions are resolved later for the center-to-seat flight.
-        // currentSeats is a presentation cache and may be empty/stale during
-        // room entry or a seat refresh. Keep the explicitly selected recipient IDs
-        // and let the backend validate live seat occupancy before charging/sending.
+        // Revalidate the chosen recipients against currently occupied mic seats
+        // immediately before dispatch, so departed users are never charged.
+        java.util.LinkedHashSet<String> occupiedNow =
+                new java.util.LinkedHashSet<>(collectOccupiedMicUserIds());
         java.util.LinkedHashSet<String> liveTargets = new java.util.LinkedHashSet<>();
         for (String selectedId : luckyCannonTargets) {
-            if (selectedId != null && !selectedId.trim().isEmpty()) liveTargets.add(selectedId);
+            if (selectedId != null && occupiedNow.contains(selectedId)) {
+                liveTargets.add(selectedId);
+            }
         }
         if (liveTargets.isEmpty()) {
-            Toast.makeText(this, "حدد مستخدماً لإرسال الهدية", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "لم يعد هناك مستخدمون على المقاعد المحددة", Toast.LENGTH_SHORT).show();
             return;
         }
         final List<String> targets = new ArrayList<>(liveTargets);
@@ -10274,6 +10320,14 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         ViewCompat.requestApplyInsets(binding.getRoot());
     }
 
+    /** Mute intent is scoped to the current room and account: seat hops preserve it,
+     * while a fresh room starts with the microphone open by default. */
+    private String micPreferenceKey() {
+        String roomKey = roomId != null && !roomId.trim().isEmpty() ? roomId.trim() : "unknown-room";
+        String userKey = myUserId != null && !myUserId.trim().isEmpty() ? myUserId.trim() : "unknown-user";
+        return "muted:" + roomKey + ":" + userKey;
+    }
+
     private void syncMicUi() {
         if (binding == null || binding.imgMicIcon == null) return;
         // Mic control only while seated (TikTok-style: viewers don't get a mic button).
@@ -10287,13 +10341,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             updateHostMuteBadge();
             return;
         }
-        // The SDK is the source of truth. A local toggle can be rejected while another
-        // recorder owns capture; never paint an open mic until RTC confirms publishing input.
-        try {
-            micOn = RoomRtcEngine.getInstance().isMicEnabled();
-        } catch (Exception ignored) {
-            micOn = false;
-        }
+        // Keep the last confirmed local state. The click handler and RTC callbacks update
+        // this value; polling the SDK during a seat transition can briefly return stale state
+        // and make the icon flash open/closed even though the user did not toggle it.
         if (seatAdapter != null) seatAdapter.setSelfMicMuted(!micOn);
         lastMicUiState = micOn;
         binding.imgMicIcon.setImageResource(
@@ -12018,8 +12068,39 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         String liveHostId = resolveLiveHostId(room);
         java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
 
-        // 1) Pin the live host first when giftable (skip if that host is me).
-        if (liveHostId != null && !liveHostId.isEmpty()
+        // 1) The persistent room owner is always a separate gift target,
+        // even when a different co-host is currently broadcasting on stage.
+        String roomOwnerId = room != null && room.hostId != null && !room.hostId.isEmpty()
+                ? room.hostId : (roomHostId != null && !roomHostId.isEmpty() ? roomHostId : liveHostId);
+        if (roomOwnerId != null && !roomOwnerId.isEmpty()
+                && (myUserId == null || !myUserId.equals(roomOwnerId) || selfGiftAllowed)) {
+            RoomDtos.SeatDto ownerSeat = null;
+            if (currentSeats != null) {
+                for (RoomDtos.SeatDto candidate : currentSeats) {
+                    if (candidate != null && sameUser(roomOwnerId, seatUserId(candidate))) {
+                        ownerSeat = candidate;
+                        break;
+                    }
+                }
+            }
+            AuthDtos.UserDto ownerProfile = ownerSeat != null && ownerSeat.user != null
+                    ? ownerSeat.user : (room != null ? room.host : null);
+            String ownerName = ownerProfile != null
+                    ? firstNonEmpty(ownerProfile.displayName, ownerProfile.username, "صاحب الروم")
+                    : "صاحب الروم";
+            String ownerAvatar = ownerProfile != null ? ownerProfile.avatarUrl : null;
+            String ownerHostBadge = ownerProfile != null ? ownerProfile.hostBadgeUrl : null;
+            String ownerVipBadge = ownerProfile != null ? ownerProfile.vipBadgeUrl : null;
+            int ownerSeatIndex = ownerSeat != null ? ownerSeat.seatIndex : -1;
+            long ownerSupport = seatAdapter != null ? seatAdapter.getGiftCoins(roomOwnerId) : 0L;
+            int ownerLevel = ownerProfile != null ? Math.max(0, ownerProfile.level) : 0;
+            out.add(new GiftRecipient(roomOwnerId, ownerName, ownerAvatar,
+                    ownerHostBadge, ownerVipBadge, ownerSeatIndex, true, ownerSupport, ownerLevel));
+            seen.add(roomOwnerId);
+        }
+
+        // 2) Also expose the live stage host when it differs from the persistent owner.
+        if (liveHostId != null && !liveHostId.isEmpty() && !seen.contains(liveHostId)
                 && (myUserId == null || !myUserId.equals(liveHostId) || selfGiftAllowed)) {
             String name = null;
             String avatar = null;
@@ -12167,8 +12248,14 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     @Nullable
     public String getDefaultGiftReceiverId() {
         RoomDtos.RoomDto room = viewModel != null ? viewModel.getRoom().getValue() : null;
+        String roomOwnerId = room != null && room.hostId != null && !room.hostId.isEmpty()
+                ? room.hostId : roomHostId;
+        // Prefer the persistent room owner, not a temporary active broadcaster.
+        if (roomOwnerId != null && !roomOwnerId.isEmpty()
+                && (myUserId == null || !myUserId.equals(roomOwnerId))) {
+            return roomOwnerId;
+        }
         String liveHostId = resolveLiveHostId(room);
-        // Never default to yourself — room owner cannot self-support.
         if (liveHostId != null && !liveHostId.isEmpty()
                 && (myUserId == null || !myUserId.equals(liveHostId))) {
             return liveHostId;
@@ -12219,6 +12306,15 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         }
         RoomDtos.SeatDto hostSeat = findHostSeat(currentSeats);
         if (hostSeat != null && sameUser(userId, seatUserId(hostSeat))) {
+            if (binding.hostCard != null) return binding.hostCard;
+            if (binding.headerHostAvatarWrap != null) return binding.headerHostAvatarWrap;
+            if (binding.hostStage != null) return binding.hostStage;
+        }
+        // The persistent owner can remain on the fixed upper host stage without a
+        // numbered seat. Use that stage as the final animation target so a gift never
+        // falls back to "no occupied seat" merely because the owner has no guest row.
+        if (roomHostId != null && sameUser(userId, roomHostId)) {
+            if (binding.hostStage != null) return binding.hostStage;
             if (binding.hostCard != null) return binding.hostCard;
             if (binding.headerHostAvatarWrap != null) return binding.headerHostAvatarWrap;
         }
@@ -12768,11 +12864,12 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             // Lucky gifts must first appear as one hero exactly at the room center.
             // The old flyTogether path immediately created seat-bound copies, making
             // the gift look as if it spawned at the edge when a target seat was there.
-            PointF source = resolveLuckyGiftSource(senderId);
+            // Gift reveal now begins at the screen center; it does not launch from
+            // the sender's mic. The only destinations are the verified recipient mics.
             com.Dramizo.Series.util.LuckyGiftStageAnimator.play(
                     binding.giftOverlay, giftIconUrl, destinations, coinsSpent,
                     Math.max(1, quantity), Math.max(1, personCount),
-                    from, source, false, onScatterStart, null);
+                    from, null, false, onScatterStart, null);
         };
         if (binding.giftOverlay.getWidth() <= 0 || binding.giftOverlay.getHeight() <= 0) {
             binding.giftOverlay.post(launch);
@@ -12816,10 +12913,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             if (binding == null || binding.giftOverlay == null) return;
             List<PointF> destinations = resolveMicCenters(ids);
             if (destinations.isEmpty()) return;
-            int w = Math.max(binding.giftOverlay.getWidth(), 1);
-            int h = Math.max(binding.giftOverlay.getHeight(), 1);
-            PointF from = new PointF(w / 2f, Math.max(h * 0.72f, h - luckyCannonDp(110)));
-            GiftFlyAnimator.flyTogether(binding.giftOverlay, giftIconUrl, from, destinations, 620L, Math.max(1, quantity));
+            // One large center reveal, then one shrinking flight to each verified
+            // recipient mic. No side scatter or unselected/empty seat destinations.
+            GiftFlyAnimator.centerToRecipients(
+                    binding.giftOverlay, giftIconUrl, destinations, 520L, null);
         };
         if (binding.giftOverlay.getWidth() <= 0 || binding.giftOverlay.getHeight() <= 0) {
             binding.giftOverlay.post(launch);
@@ -12911,11 +13008,34 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     @NonNull
     private List<String> collectOccupiedMicUserIds() {
         List<String> out = new ArrayList<>();
-        if (currentSeats == null) return out;
-        for (RoomDtos.SeatDto seat : currentSeats) {
-            String uid = seatUserId(seat);
-            if (uid == null || uid.isEmpty()) continue;
-            if (!out.contains(uid)) out.add(uid);
+        if (currentSeats != null) {
+            for (RoomDtos.SeatDto seat : currentSeats) {
+                String uid = seatUserId(seat);
+                if (uid == null || uid.isEmpty()) continue;
+                if (!out.contains(uid)) out.add(uid);
+            }
+        }
+
+        // The persistent room owner may live on the fixed upper host stage and
+        // therefore have no numbered guest seat. Gift targeting must still treat
+        // that account as a valid destination; the animation resolver already
+        // knows how to resolve the upper host card/stage view.
+        RoomDtos.RoomDto room = viewModel != null ? viewModel.getRoom().getValue() : null;
+        String roomOwnerId = room != null ? room.hostId : null;
+        if ((roomOwnerId == null || roomOwnerId.isEmpty()) && roomHostId != null) {
+            roomOwnerId = roomHostId;
+        }
+        if (roomOwnerId != null && !roomOwnerId.isEmpty()
+                && !out.contains(roomOwnerId)) {
+            out.add(roomOwnerId);
+        }
+
+        // If a different user is the active broadcaster on the fixed host stage,
+        // keep that user a valid gift destination as well.
+        String activeHostId = room != null ? room.activeHostId : null;
+        if (activeHostId != null && !activeHostId.isEmpty()
+                && !out.contains(activeHostId)) {
+            out.add(activeHostId);
         }
         return out;
     }
@@ -13056,27 +13176,30 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                             binding.recyclerSeats.findViewHolderForAdapterPosition(adapterPos);
                     if (holder != null) resolved = holder.itemView;
                 }
-                startGiftFly(resolved, iconUrl, onArrive);
+                startGiftFly(receiverId, resolved, iconUrl, onArrive);
             });
             return;
         }
-        startGiftFly(seatView, iconUrl, onArrive);
+        startGiftFly(receiverId, seatView, iconUrl, onArrive);
     }
 
-    private void startGiftFly(@Nullable View seatView, @Nullable String iconUrl,
+    private void startGiftFly(@Nullable String receiverId, @Nullable View seatView, @Nullable String iconUrl,
                               @Nullable Runnable onArrive) {
         if (binding == null || binding.giftOverlay == null || seatView == null) {
             if (onArrive != null) onArrive.run();
             return;
         }
-        View fromView = binding.webVisualEffects != null ? binding.webVisualEffects : binding.giftOverlay;
-        PointF from = GiftFlyAnimator.centerInOverlay(binding.giftOverlay, fromView);
         PointF to = GiftFlyAnimator.centerInOverlay(binding.giftOverlay, seatView);
         final View pulseTarget = seatView;
-        GiftFlyAnimator.fly(binding.giftOverlay, iconUrl, from, to, () -> {
-            GiftFlyAnimator.pulseTarget(pulseTarget);
-            if (onArrive != null) onArrive.run();
-        });
+        GiftFlyAnimator.centerToRecipients(
+                binding.giftOverlay, iconUrl,
+                java.util.Collections.singletonList(to), 420L, () -> {
+                    // Do not pulse a recycled seat if the recipient moved during flight.
+                    if (findSeatViewForUser(receiverId) == pulseTarget && pulseTarget.isShown()) {
+                        GiftFlyAnimator.pulseTarget(pulseTarget);
+                    }
+                    if (onArrive != null) onArrive.run();
+                });
     }
 
     public void playGiftAnimation(String giftName) {
@@ -13551,9 +13674,15 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         }
         unmuteAudioAfterBackground();
         try {
-            // Prefer live Zego mic state (may have been toggled from notification / mini).
-            micOn = RoomRtcEngine.getInstance().isMicEnabled();
-            RoomRtcEngine.getInstance().setMicEnabled(micOn);
+            // The local intent is authoritative across Activity resumes; never replace it
+            // with a transient RTC read while the provider is reconnecting.
+            RoomDtos.SeatDto selfSeat = findMySeat(currentSeats);
+            boolean moderatorMuted = selfSeat != null && selfSeat.isModeratorMuted;
+            if (moderatorMuted) micOn = false;
+            // An empty roster during restore is not proof that the user left their seat.
+            // Re-apply off when explicitly muted; re-apply on only after the seat is present.
+            if (!micOn) RoomRtcEngine.getInstance().setMicEnabled(false);
+            else if (isOnSeat(currentSeats)) RoomRtcEngine.getInstance().setMicEnabled(true);
             syncMicUi();
         } catch (Exception ignored) {
         }
@@ -13704,7 +13833,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         micOn = false;
         // Reload the account-level mute preference when the next room session attaches.
         userChoseMute = myUserId != null && getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
-                .getBoolean("muted:" + myUserId, false);
+                .getBoolean(micPreferenceKey(), false);
         lastSelfSeatConfirmedAtMs = 0L;
         zegoLoggedIn = false;
         realtimeJoined = false;
@@ -17468,17 +17597,20 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     RoomRtcEngine.getInstance().setMicEnabled(false);
                     syncMicUi();
                     Toast.makeText(this, "قام مشرف الغرفة بكتم المايك", Toast.LENGTH_SHORT).show();
-                } else if (System.currentTimeMillis() - lastLocalMicChangeAtMs < 2500L) {
-                    // Ignore a delayed socket echo when a newer local tap already changed the mic.
-                    micOn = !userChoseMute;
-                    RoomRtcEngine.getInstance().setMicEnabled(micOn);
-                    syncMicUi();
-                    if (micOn) activateSeatAudio(currentSeats);
-                } else {
-                    userChoseMute = muted;
-                    getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
-                            .edit().putBoolean("muted:" + myUserId, userChoseMute).apply();
-                    micOn = !muted;
+                } else if (isOnSeat(currentSeats)) {
+                    boolean recentLocalIntent = System.currentTimeMillis() - lastLocalMicChangeAtMs < 2500L;
+                    if (!recentLocalIntent && muted && !userChoseMute) {
+                        // A server-confirmed self mute (not a moderator mute) becomes the
+                        // user's preference so later seat refreshes cannot reopen it.
+                        userChoseMute = true;
+                        getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
+                                .edit().putBoolean(micPreferenceKey(), true).apply();
+                        micOn = false;
+                    } else if (!recentLocalIntent && !muted && !userChoseMute) {
+                        micOn = true;
+                    }
+                    // Recent local taps and an existing explicit mute always win over
+                    // delayed socket echoes. Never auto-open from an off-seat echo.
                     RoomRtcEngine.getInstance().setMicEnabled(micOn);
                     syncMicUi();
                     if (micOn) activateSeatAudio(currentSeats);
@@ -17661,10 +17793,16 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 // seat snapshot already carries the moderator flag across a hop.
                 RoomDtos.SeatDto selfSeat = findMySeat(currentSeats);
                 boolean moderatorMuted = selfSeat != null && selfSeat.isModeratorMuted;
+                if (!micStateInitializedForRoom) {
+                    // This is the first climb in this room session: start unmuted.
+                    userChoseMute = false;
+                    getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
+                            .edit().putBoolean(micPreferenceKey(), false).apply();
+                }
                 boolean preserveUserMute = userChoseMute || moderatorMuted;
+                lastLocalMicChangeAtMs = System.currentTimeMillis();
                 micOn = !preserveUserMute;
                 RoomRtcEngine.getInstance().setMicEnabled(micOn);
-                micOn = RoomRtcEngine.getInstance().isMicEnabled();
                 if (!moderatorMuted && roomId != null) {
                     viewModel.setMic(roomId, !micOn);
                 }
@@ -17685,7 +17823,40 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             boolean forced = payload.has("forced")
                     && !payload.get("forced").isJsonNull()
                     && payload.get("forced").getAsBoolean();
-            if (myUserId != null && sameUser(myUserId, leftId)) {
+            int leftSeatIndex = memberInt(payload, "seatIndex", -1);
+            RoomDtos.SeatDto currentSelfSeatBeforeLeft = findMySeat(currentSeats);
+            // A delayed seat-left event for the previous seat must not evict the
+            // user's newer seat or reset their explicit microphone preference.
+            boolean staleSeatLeft = myUserId != null && sameUser(myUserId, leftId)
+                    && leftSeatIndex >= 0 && currentSelfSeatBeforeLeft != null
+                    && currentSelfSeatBeforeLeft.seatIndex != leftSeatIndex;
+            if (leftId != null && currentSeats != null && !currentSeats.isEmpty()) {
+                List<RoomDtos.SeatDto> retainedSeats = new ArrayList<>();
+                for (RoomDtos.SeatDto existingSeat : currentSeats) {
+                    boolean sameMember = existingSeat != null
+                            && sameUser(leftId, seatUserId(existingSeat));
+                    boolean matchesLeftSeat = leftSeatIndex < 0
+                            || (existingSeat != null && existingSeat.seatIndex == leftSeatIndex);
+                    if (existingSeat == null || !sameMember || !matchesLeftSeat) {
+                        retainedSeats.add(existingSeat);
+                    }
+                }
+                currentSeats = retainedSeats;
+                if (restoreSeatSnapshot != null) {
+                    List<RoomDtos.SeatDto> retainedSnapshot = new ArrayList<>();
+                    for (RoomDtos.SeatDto existingSeat : restoreSeatSnapshot) {
+                        boolean sameMember = existingSeat != null
+                                && sameUser(leftId, seatUserId(existingSeat));
+                        boolean matchesLeftSeat = leftSeatIndex < 0
+                                || (existingSeat != null && existingSeat.seatIndex == leftSeatIndex);
+                        if (existingSeat == null || !sameMember || !matchesLeftSeat) {
+                            retainedSnapshot.add(existingSeat);
+                        }
+                    }
+                    restoreSeatSnapshot = retainedSnapshot;
+                }
+            }
+            if (myUserId != null && sameUser(myUserId, leftId) && !staleSeatLeft) {
                 // This is an explicit server seat-left event, unlike an empty refresh snapshot.
                 restoreSeatSnapshot = null;
                 restoreSeatSnapshotUntilMs = 0L;
@@ -17694,13 +17865,16 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 pendingSelfSeatUntilMs = 0L;
                 micOn = false;
                 micStateInitializedForRoom = false;
-                // Seat removal is not a request to erase the user's saved mute preference.
+                // A later climb is a new mic session and must start open by default.
+                userChoseMute = false;
+                getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
+                        .edit().putBoolean(micPreferenceKey(), false).apply();
                 RoomRtcEngine.getInstance().setMicEnabled(false);
                 RoomRtcEngine.getInstance().stopPublishing();
                 if (forced) {
                     Toast.makeText(this, "تم إنزالك من المايك", Toast.LENGTH_LONG).show();
                 }
-            } else if (leftId != null) {
+            } else if (leftId != null && !sameUser(myUserId, leftId)) {
                 RoomRtcEngine.getInstance().stopPlaying(RoomRtcEngine.audioStreamId(leftId));
             }
             String leftName = memberStr(payload, "displayName");
@@ -18224,16 +18398,15 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             }
         }
         if (shouldPublish) {
-            // Music-only publish: keep mic soft-muted unless seated with micOn.
-            // Avoid repeating mic/focus transitions on every seat-state refresh.
-            boolean desiredMicEnabled = onSeat && micOn;
+            // The requested local state is authoritative. Only moderation can force
+            // it off; a transient provider read must never rewrite the user's choice.
+            if (moderatorMuted && onSeat && micOn) {
+                micOn = false;
+                syncMicUi();
+            }
+            boolean desiredMicEnabled = onSeat && micOn && !moderatorMuted;
             if (RoomRtcEngine.getInstance().isMicEnabled() != desiredMicEnabled) {
                 RoomRtcEngine.getInstance().setMicEnabled(desiredMicEnabled);
-            }
-            boolean actualMicEnabled = RoomRtcEngine.getInstance().isMicEnabled();
-            if (micOn != actualMicEnabled) {
-                micOn = actualMicEnabled;
-                syncMicUi();
             }
             if (moderatorMuted && onSeat) {
                 rtcCanPublish = false;
@@ -18834,17 +19007,26 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             try {
                 roomPkLatestGridSeats = new java.util.ArrayList<>(gridSeats);
                 java.util.List<RoomDtos.SeatDto> visibleSeats = gridSeats;
+                // The configured capacity is authoritative. Never derive the normal
+                // grid height from the number of rows that happened to arrive in one
+                // refresh: a transient/missing row used to shrink the grid and push
+                // the final seat (especially 20/30) outside the room surface.
+                int expectedGuestCount = room.seatCount > 0
+                        ? Math.max(0, room.seatCount - 1)
+                        : gridSeats.size();
                 if (roomPkSeatSplitApplied) {
                     visibleSeats = new java.util.ArrayList<>();
                     for (RoomDtos.SeatDto seat : gridSeats) {
                         String occupant = seatUserId(seat);
                         if (occupant != null && !occupant.trim().isEmpty()) visibleSeats.add(seat);
                     }
+                } else {
+                    visibleSeats = ensureGuestSeatGridCapacity(gridSeats, expectedGuestCount);
                 }
-                // Keep the adapter scale selected by applyMikooSeatGrid. Overriding it
-                // to NORMAL here made 15/20-seat cells taller than the measured grid,
-                // clipping the final row and placing relationship effects over seats.
-                applyMikooSeatGrid(visibleSeats.size());
+                // Keep the adapter scale selected by applyMikooSeatGrid. In normal
+                // rooms use configured capacity, not current occupied-row count.
+                applyMikooSeatGrid(roomPkSeatSplitApplied
+                        ? visibleSeats.size() : expectedGuestCount);
                 if (seatAdapter != null) {
                     seatAdapter.submit(visibleSeats);
                 }
@@ -18860,6 +19042,30 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         } else {
             bind.run();
         }
+    }
+
+    /** Ensure every configured guest seat has a stable local grid row during
+     * partial/transient refreshes. The placeholders are visual only. */
+    private java.util.List<RoomDtos.SeatDto> ensureGuestSeatGridCapacity(
+            @NonNull java.util.List<RoomDtos.SeatDto> source, int expectedGuestCount) {
+        int count = Math.max(0, expectedGuestCount);
+        java.util.Map<Integer, RoomDtos.SeatDto> byIndex = new java.util.TreeMap<>();
+        for (RoomDtos.SeatDto seat : source) {
+            if (seat != null && seat.seatIndex > 0) byIndex.put(seat.seatIndex, seat);
+        }
+        java.util.List<RoomDtos.SeatDto> out = new java.util.ArrayList<>(count);
+        for (int seatIndex = 1; seatIndex <= count; seatIndex++) {
+            RoomDtos.SeatDto seat = byIndex.get(seatIndex);
+            if (seat == null) {
+                seat = new RoomDtos.SeatDto();
+                seat.seatIndex = seatIndex;
+                seat.status = "empty";
+                seat.isLocked = false;
+                seat.userId = null;
+            }
+            out.add(seat);
+        }
+        return out;
     }
 
     /**
@@ -18993,15 +19199,26 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 || (me.hostBadgeUrl == null || me.hostBadgeUrl.isEmpty())) {
             // keep as-is; SeatAdapter self-backfill covers empty URLs
         }
-        // Snapshot BEFORE mutating currentSeats — room observer uses wasOnSeat from currentSeats
-        // and would otherwise skip the open-mic path after optimistic sit.
-        boolean wasSeatedBefore = isOnSeat(currentSeats);
         List<RoomDtos.SeatDto> src = currentSeats != null ? currentSeats : new ArrayList<>();
         RoomDtos.SeatDto previousSelfSeat = findMySeat(src);
-        // The previous seat's isMuted may be a stale server echo. Only the user's
-        // persisted local choice or an explicit moderator lock may govern the hop.
-        boolean previousModeratorMuted = previousSelfSeat != null && previousSelfSeat.isModeratorMuted;
-        boolean shouldRemainMuted = userChoseMute || previousModeratorMuted;
+        // Mute belongs to the user, not the seat being left. Only honor a
+        // moderator mute already applied to the destination seat.
+        boolean targetModeratorMuted = false;
+        for (RoomDtos.SeatDto candidate : src) {
+            if (candidate != null && candidate.seatIndex == seatIndex) {
+                targetModeratorMuted = candidate.isModeratorMuted;
+                break;
+            }
+        }
+        if (previousSelfSeat == null) {
+            // A new climb is a fresh mic session, not a continuation of a mute
+            // preference saved from a previous room/seat session.
+            userChoseMute = false;
+            getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
+                    .edit().putBoolean(micPreferenceKey(), false).apply();
+        }
+        boolean shouldRemainMuted = (previousSelfSeat != null && userChoseMute)
+                || targetModeratorMuted;
         List<RoomDtos.SeatDto> next = new ArrayList<>(src.size());
         boolean placed = false;
         for (RoomDtos.SeatDto s : src) {
@@ -19020,7 +19237,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 // Don't inherit the previous occupant's mute badge; retain our
                 // own explicit mute choice when hopping between seats.
                 copy.isMuted = shouldRemainMuted;
-                copy.isModeratorMuted = previousModeratorMuted;
+                copy.isModeratorMuted = targetModeratorMuted;
                 placed = true;
             }
             next.add(copy);
@@ -19032,7 +19249,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             neu.user = me;
             neu.status = "occupied";
             neu.isMuted = shouldRemainMuted;
-            neu.isModeratorMuted = previousModeratorMuted;
+            neu.isModeratorMuted = targetModeratorMuted;
             next.add(neu);
         }
         currentSeats = next;
@@ -19042,18 +19259,21 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         micOn = !shouldRemainMuted;
         try {
             RoomRtcEngine.getInstance().setMicEnabled(micOn);
-            micOn = RoomRtcEngine.getInstance().isMicEnabled();
         } catch (Exception micError) {
-            micOn = false;
+            // Keep the user's intended state; RTC reconnect will re-apply it.
             android.util.Log.w("VoiceRoom", "optimistic mic state apply failed", micError);
         }
         RoomDtos.SeatDto optimisticSelf = findMySeat(currentSeats);
         if (optimisticSelf != null) {
             optimisticSelf.isMuted = !micOn;
-            optimisticSelf.isModeratorMuted = previousModeratorMuted;
+            optimisticSelf.isModeratorMuted = targetModeratorMuted;
         }
-        if (!previousModeratorMuted && roomId != null) {
-            // Persist the confirmed engine state, not the pre-RTC optimistic request.
+        lastLocalMicChangeAtMs = System.currentTimeMillis();
+        if (myUserId != null) getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
+                .edit().putBoolean(micPreferenceKey(), userChoseMute).apply();
+        if (previousSelfSeat != null && !targetModeratorMuted && roomId != null) {
+            // Only persist a mic toggle when a seat already exists. On a first climb,
+            // takeSeat creates the authoritative row; a preceding setMic is invalid.
             viewModel.setMic(roomId, !micOn);
         }
         micStateInitializedForRoom = true;

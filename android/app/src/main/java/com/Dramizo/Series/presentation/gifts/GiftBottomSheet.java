@@ -1240,6 +1240,12 @@ public class GiftBottomSheet extends BottomSheetDialogFragment {
                 if (r != null && r.userId != null && !r.userId.isEmpty())
                     unique.add(r.userId);
             }
+            // Preserve explicit picks too: the room owner / stage host may not have
+            // a numbered seat and can be absent from a delayed mic-recipient snapshot.
+            for (String id : selectedRecipientIds) {
+                if (id != null && !id.trim().isEmpty()) unique.add(id.trim());
+            }
+            if (receiverId != null && !receiverId.trim().isEmpty()) unique.add(receiverId.trim());
             targets.addAll(unique);
         } else if (!selectedRecipientIds.isEmpty()) {
             targets.addAll(selectedRecipientIds);

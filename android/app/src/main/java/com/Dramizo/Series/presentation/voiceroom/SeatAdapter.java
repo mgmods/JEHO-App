@@ -26,6 +26,7 @@ import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.Dramizo.Series.R;
+import com.Dramizo.Series.data.remote.dto.AuthDtos;
 import com.Dramizo.Series.data.remote.dto.RoomDtos;
 import com.Dramizo.Series.databinding.ItemSeatBinding;
 import com.Dramizo.Series.util.AvatarCosmetics;
@@ -467,7 +468,10 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
             return;
         }
         RoomDtos.SeatDto currentSeat = items.get(seatPos);
-        if (speaking && currentSeat != null && (currentSeat.isMuted || currentSeat.isModeratorMuted)) {
+        boolean selfSeat = selfUserId != null && selfUserId.equals(key);
+        boolean mutedForSeat = currentSeat != null && (currentSeat.isModeratorMuted
+                || (selfSeat ? selfMicMuted : currentSeat.isMuted));
+        if (speaking && mutedForSeat) {
             speaking = false;
             level0to100 = 0f;
         }
@@ -624,8 +628,9 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
                     holder.voiceWaveUrl = seat.user != null ? seat.user.voiceWaveUrl : null;
                     boolean match = userId != null
                             && speakingUsers.contains(userId)
-                            && seat != null && !seat.isMuted && !seat.isModeratorMuted
-                            && !(selfMicMuted && selfUserId != null && selfUserId.equals(userId))
+                            && seat != null && !seat.isModeratorMuted
+                            && (selfUserId != null && selfUserId.equals(userId)
+                                    ? !selfMicMuted : !seat.isMuted)
                             && !activeReactions.containsKey(userId);
                     bindSpeaking(holder, match);
                     if (match && (holder.voiceWaveUrl == null || holder.voiceWaveUrl.trim().isEmpty())) {
@@ -698,11 +703,10 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
                     bindGiftSelection(holder, userId);
                 } else if ("mute".equals(p)) {
                     if (holder.b.imgMuted != null) {
-                        boolean show = seat != null && (seat.isMuted || seat.isModeratorMuted);
-                        if (!show && selfMicMuted && userId != null && selfUserId != null
-                                && selfUserId.equals(userId)) {
-                            show = true;
-                        }
+                        boolean isSelfSeat = userId != null && selfUserId != null
+                                && selfUserId.equals(userId);
+                        boolean show = seat != null && (seat.isModeratorMuted
+                                || (isSelfSeat ? selfMicMuted : seat.isMuted));
                         holder.b.imgMuted.setImageResource(R.drawable.ic_asset_mic_close);
                         holder.b.imgMuted.setVisibility(show ? View.VISIBLE : View.GONE);
                     }
@@ -871,15 +875,16 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
             }
             bindStaffSeatBadge(holder, seat.user);
             bindAgencyRoleSeatBadge(holder, seat.user);
-            // Agency leader/host identity is text-only under the seat; dashboard images are profile-only.
+            // Agency leader/host identity uses one seat badge: dashboard image when configured, otherwise its text label.
             bindCustomDisplayRank(holder, null);
             bindRoomSupportMedal(holder, seat.user);
             if (holder.b.tvStatus != null) {
                 holder.b.tvStatus.setVisibility(View.GONE);
             }
-            if ((seat.isMuted || seat.isModeratorMuted
-                    || (selfMicMuted && selfUserId != null && selfUserId.equals(userId)))
-                    && holder.b.imgMuted != null) {
+            boolean isSelfSeat = userId != null && selfUserId != null
+                    && selfUserId.equals(userId);
+            boolean showMuted = seat.isModeratorMuted || (isSelfSeat ? selfMicMuted : seat.isMuted);
+            if (showMuted && holder.b.imgMuted != null) {
                 holder.b.imgMuted.setImageResource(R.drawable.ic_asset_mic_close);
                 holder.b.imgMuted.setVisibility(View.VISIBLE);
             }
@@ -1457,11 +1462,13 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
         TextView badge = holder.b.tvAgencyRoleBadge;
         if (badge == null) return;
         ViewGroup parent = badge.getParent() instanceof ViewGroup ? (ViewGroup) badge.getParent() : null;
-        ImageView image = parent != null ? parent.findViewWithTag("jeho_agency_role_badge_image") : null;
-        if (image != null) {
-            Glide.with(holder.itemView).clear(image);
-            image.setVisibility(View.GONE);
+        ImageView existingImage = parent != null ? parent.findViewWithTag("jeho_agency_role_badge_image") : null;
+        final ImageView[] imageRef = new ImageView[]{existingImage};
+        if (imageRef[0] != null) {
+            Glide.with(holder.itemView).clear(imageRef[0]);
+            imageRef[0].setVisibility(View.GONE);
         }
+        badge.setTag(null);
         badge.setText("");
         badge.setVisibility(View.GONE);
         if (user == null) return;
@@ -1483,10 +1490,59 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
         if (!leader && !(host && agencyRoom && roomAgencyId != null
                 && !roomAgencyId.isEmpty() && roomAgencyId.equals(memberAgencyId))) return;
 
-        String label = StaffRoleHelper.genderizeLabel(
-                leader ? "قائد الوكالة" : "مضيف", user.gender);
-        badge.setText(label);
+        final String identityRole = leader ? "agencyLeader" : "host";
+        final String fallbackLabel = StaffRoleHelper.genderizeLabel(
+                leader ? "قائد وكالة" : "مضيف", user.gender);
+        badge.setTag(identityRole);
+        badge.setText(fallbackLabel);
         badge.setVisibility(View.VISIBLE);
+
+        // The dashboard image replaces this exact badge slot; never show image and text together.
+        StaffIdentityConfigCache.load(holder.itemView.getContext(), () -> {
+            if (!identityRole.equals(badge.getTag())) return;
+            StaffIdentityConfigCache.RoleIdentity identity = StaffIdentityConfigCache.get(identityRole);
+            String label = identity.label == null || identity.label.trim().isEmpty()
+                    ? fallbackLabel : identity.label.trim();
+            String imageUrl = identity.badgeUrl == null ? "" : identity.badgeUrl.trim();
+            if (!imageUrl.isEmpty() && parent != null) {
+                badge.setText(label);
+                int maxWidth = Math.max(1, Math.round(104 * holder.itemView.getResources()
+                        .getDisplayMetrics().density));
+                badge.measure(
+                        View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                int width = Math.max(1, badge.getMeasuredWidth());
+                int height = Math.max(1, badge.getMeasuredHeight());
+                ImageView target = imageRef[0];
+                if (target == null) {
+                    target = new ImageView(holder.itemView.getContext());
+                    target.setTag("jeho_agency_role_badge_image");
+                    target.setScaleType(ImageView.ScaleType.FIT_XY);
+                    int index = Math.max(0, parent.indexOfChild(badge));
+                    parent.addView(target, index, new ViewGroup.LayoutParams(width, height));
+                    imageRef[0] = target;
+                } else {
+                    ViewGroup.LayoutParams lp = target.getLayoutParams();
+                    if (lp != null) {
+                        lp.width = width;
+                        lp.height = height;
+                        target.setLayoutParams(lp);
+                    }
+                }
+                target.setContentDescription(label);
+                target.setVisibility(View.VISIBLE);
+                badge.setVisibility(View.GONE);
+                Glide.with(holder.itemView).load(
+                        com.Dramizo.Series.util.AssetCatalog.absoluteUrl(imageUrl)).into(target);
+            } else {
+                if (imageRef[0] != null) {
+                    Glide.with(holder.itemView).clear(imageRef[0]);
+                    imageRef[0].setVisibility(View.GONE);
+                }
+                badge.setText(label);
+                badge.setVisibility(View.VISIBLE);
+            }
+        });
     }
 
     private void bindStaffSeatBadge(VH holder, @Nullable com.Dramizo.Series.data.remote.dto.AuthDtos.UserDto user) {
@@ -1508,7 +1564,8 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
                 ? (ViewGroup) holder.b.tvStaffSeatBadge.getParent() : null;
         ImageView roleImage = parent != null ? parent.findViewWithTag("jeho_staff_role_badge_image") : null;
         final ImageView[] roleImageRef = new ImageView[]{roleImage};
-        if (user == null || !StaffRoleHelper.isStaff(user)) {
+        String role = StaffRoleHelper.normalize(user);
+        if (user == null || role.isEmpty() || StaffRoleHelper.NONE.equals(role)) {
             holder.b.tvStaffSeatBadge.setVisibility(View.GONE);
             holder.b.tvStaffSeatBadge.setTag(null);
             holder.b.tvStaffSeatBadge.setText("");
@@ -1518,9 +1575,11 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
             }
             return;
         }
-        String role = StaffRoleHelper.normalize(user);
         StaffIdentityConfigCache.RoleIdentity identity = StaffIdentityConfigCache.get(role);
-        String fallbackLabel = StaffRoleHelper.badgeAr(user);
+        String fallbackLabelValue = StaffRoleHelper.badgeAr(user);
+        if ("agencyLeader".equals(role)) fallbackLabelValue = "قائد وكالة";
+        else if ("host".equals(role)) fallbackLabelValue = "مضيف";
+        final String fallbackLabel = fallbackLabelValue;
         holder.b.tvStaffSeatBadge.setTag(role);
         holder.b.tvStaffSeatBadge.setText(identity.label.isEmpty() ? fallbackLabel : identity.label);
         holder.b.tvStaffSeatBadge.setBackgroundResource(
@@ -1531,7 +1590,7 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
             StaffIdentityConfigCache.RoleIdentity latest = StaffIdentityConfigCache.get(role);
             String label = latest.label.isEmpty() ? fallbackLabel : latest.label;
             if (latest.badgeUrl != null && !latest.badgeUrl.trim().isEmpty() && parent != null) {
-                holder.b.tvStaffSeatBadge.setVisibility(View.GONE);
+                holder.b.tvStaffSeatBadge.setVisibility(View.VISIBLE);
                 ImageView target = roleImageRef[0];
                 if (target == null) {
                     target = new ImageView(holder.itemView.getContext());
@@ -1540,7 +1599,7 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
                     int size = Math.round(16 * holder.itemView.getResources().getDisplayMetrics().density);
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
                     lp.topMargin = Math.round(2 * holder.itemView.getResources().getDisplayMetrics().density);
-                    int index = Math.min(parent.indexOfChild(holder.b.tvStaffSeatBadge) + 1, parent.getChildCount());
+                    int index = Math.max(0, parent.indexOfChild(holder.b.tvStaffSeatBadge));
                     parent.addView(target, index, lp);
                     roleImageRef[0] = target;
                 }

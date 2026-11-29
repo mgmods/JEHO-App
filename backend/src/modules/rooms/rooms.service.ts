@@ -80,6 +80,21 @@ import {
 
 const DEFAULT_ROOM_SEAT_COUNT = 11; // host stage + numbered seats 1..10
 
+/**
+ * Room seat presets are expressed in the UI as guest mics: 10/15/20/30.
+ * The persisted room count includes the fixed host seat at index 0, so the
+ * authoritative totals are 11/16/21/31. Accept legacy persisted/API values
+ * 10/15/20/30 by upgrading them once to the corresponding guest-mic total.
+ */
+function normalizeRoomSeatCount(value: unknown): number {
+  const n = Math.floor(Number(value) || DEFAULT_ROOM_SEAT_COUNT);
+  if (n === 10) return 11;
+  if (n === 15) return 16;
+  if (n === 20) return 21;
+  if (n === 30) return 31;
+  return Math.min(31, Math.max(2, n));
+}
+
 /** Visual guild banner tier 1–6 from lifetime agency diamonds (matches users/agencies). */
 function agencyVisualBannerTier(totalDiamonds: number): number {
   const d = Math.max(0, Number(totalDiamonds) || 0);
@@ -814,12 +829,12 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       await this.occupyHostSeat(
         existing.id,
         hostId,
-        Math.max(existing.seatCount || 0, DEFAULT_ROOM_SEAT_COUNT),
+        normalizeRoomSeatCount(existing.seatCount),
       );
       return this.buildHostJoinPayload(hostId, existing.id);
     }
 
-    const seatCount = dto.seatCount || DEFAULT_ROOM_SEAT_COUNT;
+    const seatCount = normalizeRoomSeatCount(dto.seatCount);
     const hostCard =
       (host.profile as { roomCardUrl?: string | null } | undefined)?.roomCardUrl || null;
     const room = this.roomsRepo.create({
@@ -1143,31 +1158,75 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async occupyHostSeat(roomId: string, hostId: string, seatCount: number) {
-    let hostSeat = await this.seatsRepo.findOne({ where: { roomId, seatIndex: 0 } });
-    if (!hostSeat) {
-      const seats: RoomSeat[] = [];
-      for (let i = 0; i < seatCount; i++) {
-        seats.push(
-          this.seatsRepo.create({
+    // Reopening a persistent room must repair the complete seat map, not only
+    // seat zero. The old implementation returned as soon as seat zero existed,
+    // leaving any missing indexes missing forever.
+    const target = Math.min(31, Math.max(2, Math.floor(Number(seatCount) || DEFAULT_ROOM_SEAT_COUNT)));
+    await this.dataSource.transaction(async (manager) => {
+      await manager.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`room-seat-map:${roomId}`],
+      );
+      const seatsRepo = manager.getRepository(RoomSeat);
+      const roomsRepo = manager.getRepository(Room);
+      const room = await roomsRepo.findOne({
+        where: { id: roomId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!room) throw new NotFoundException('Room not found');
+
+      const existing = await seatsRepo.find({
+        where: { roomId },
+        order: { seatIndex: 'ASC' },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const byIndex = new Map(existing.map((seat) => [Number(seat.seatIndex), seat]));
+      const missing: RoomSeat[] = [];
+      for (let index = 0; index < target; index++) {
+        if (!byIndex.has(index)) {
+          missing.push(seatsRepo.create({
             roomId,
-            seatIndex: i,
-            isHostSeat: i === 0,
-            status: i === 0 ? SeatStatus.OCCUPIED : SeatStatus.EMPTY,
-            userId: i === 0 ? hostId : null,
-          }),
-        );
+            seatIndex: index,
+            isHostSeat: index === 0,
+            status: index === 0 ? SeatStatus.OCCUPIED : SeatStatus.EMPTY,
+            userId: index === 0 ? hostId : null,
+            isMuted: false,
+            isModeratorMuted: false,
+          }));
+        }
       }
-      await this.seatsRepo.save(seats);
-      return;
-    }
-    await this.seatsRepo.update(
-      { roomId, userId: hostId },
-      { userId: null, status: SeatStatus.EMPTY },
-    );
-    hostSeat.userId = hostId;
-    hostSeat.status = SeatStatus.OCCUPIED;
-    hostSeat.isHostSeat = true;
-    await this.seatsRepo.save(hostSeat);
+      if (missing.length) await seatsRepo.save(missing);
+
+      const hostSeat = byIndex.get(0) || missing.find((seat) => seat.seatIndex === 0);
+      if (!hostSeat) throw new ConflictException('تعذر تجهيز مقعد صاحب الغرفة');
+      if (hostSeat.userId && hostSeat.userId !== hostId) {
+        throw new ConflictException('مقعد صاحب الغرفة مشغول بحساب آخر؛ لم يتم نقل أو حذف أي مستخدم');
+      }
+      // Keep the host in the reserved index zero and remove any stale duplicate
+      // host assignment elsewhere without touching other users' fixed indexes.
+      await manager.update(
+        RoomSeat,
+        { roomId, userId: hostId },
+        {
+          userId: null,
+          status: SeatStatus.EMPTY,
+          isMuted: false,
+          isModeratorMuted: false,
+        },
+      );
+      hostSeat.userId = hostId;
+      hostSeat.status = SeatStatus.OCCUPIED;
+      hostSeat.isHostSeat = true;
+      hostSeat.isMuted = false;
+      hostSeat.isModeratorMuted = false;
+      await seatsRepo.save(hostSeat);
+
+      room.seatCount = Math.max(
+        target,
+        Math.min(31, Math.max(2, Number(room.seatCount) || target)),
+      );
+      await roomsRepo.save(room);
+    });
   }
 
   private async notifyRoomOpened(
@@ -2096,6 +2155,16 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       relations: ['host', 'host.profile'],
     });
     if (!room) throw new NotFoundException('Room not found');
+    // Fast join responses bypass decorateRoom(), so legacy rooms without a
+    // previously allocated public ID must be assigned one here as well.
+    if (!room.publicId) {
+      try {
+        room.publicId = await this.allocateRoomPublicId();
+        await this.roomsRepo.update({ id: room.id }, { publicId: room.publicId });
+      } catch {
+        // Keep room entry available; the ID can be repaired on the next read.
+      }
+    }
     const [loadedSeats, loadedModerators] = await Promise.all([
       this.seatsRepo.find({
         where: { roomId: id },
@@ -2119,7 +2188,6 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         userId: null,
         isMuted: false,
         isModeratorMuted: false,
-        isLocked: false,
       });
     });
     room.moderators = loadedModerators;
@@ -2151,10 +2219,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     for (const seat of loadedSeats as any[]) if (seat.user) seat.user.agencyClub = clubBadgeMap.get(seat.userId) || null;
     await this.assertAgencyRoomActive(room);
     // Respect host-configured size (guest mics + host seat). Never force back to default 11.
-    const desiredSeatCount = Math.max(
-      2,
-      Math.min(31, Number(room.seatCount) || DEFAULT_ROOM_SEAT_COUNT),
-    );
+    const desiredSeatCount = normalizeRoomSeatCount(room.seatCount);
     if (room.seatCount !== desiredSeatCount) {
       room.seatCount = desiredSeatCount;
       await this.roomsRepo.save(room);
@@ -2225,6 +2290,10 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         host: fastHost,
         seats: fastSeats,
         seatCount: desiredSeatCount,
+        // The Android room header reads displayRoomId (not the raw DB publicId).
+        // Include it on the first fast payload instead of waiting for a later
+        // decorated refresh to make the room ID appear.
+        displayRoomId: room.publicId || null,
         roomLevel: this.computeRoomLevel(
           giftCoins.get(id) || 0,
           room.viewerCount || 0,
@@ -2262,7 +2331,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     // This keeps agency owners and platform staff controls visible and aligned with
     // the same authorization rules enforced by the mutation endpoints.
     const [payload, viewerPermissions] = await Promise.all([
-      this.getRoom(id),
+      // Viewers need the complete room/seat payload without the expensive
+      // per-seat cosmetic decoration pass on every room refresh.
+      this.getRoom(id, { fast: true }),
       this.getViewerRoomPermissions(room, userId),
     ]);
     return { ...payload, viewerPermissions };
@@ -2409,24 +2480,14 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         }
         await this.assertEligibleAgencyHost(room.agencyId, userId);
       }
-      const hostSeat = await this.seatsRepo.findOne({ where: { roomId, seatIndex: 0 } });
-      if (hostSeat) {
-        if (hostSeat.userId && hostSeat.userId !== userId) {
-          hostSeat.userId = null;
-          hostSeat.status = SeatStatus.EMPTY;
-          await this.seatsRepo.save(hostSeat);
-        }
-        const other = await this.seatsRepo.findOne({ where: { roomId, userId } });
-        if (other && other.seatIndex !== 0) {
-          other.userId = null;
-          other.status = SeatStatus.EMPTY;
-          await this.seatsRepo.save(other);
-        }
-        hostSeat.userId = userId;
-        hostSeat.status = SeatStatus.OCCUPIED;
-        hostSeat.isHostSeat = true;
-        await this.seatsRepo.save(hostSeat);
-      }
+      // Use the same room-wide seat-map transaction as seat hops and resize.
+      // The former direct writes could race with a guest moving seats and clear
+      // another user's row or publish a stale seat map during host re-entry.
+      await this.occupyHostSeat(
+        roomId,
+        userId,
+        Math.max(room.seatCount || 0, DEFAULT_ROOM_SEAT_COUNT),
+      );
       room.activeHostId = userId;
       room.status = RoomStatus.OPEN;
       room.emptySince = null;
@@ -2807,21 +2868,32 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       'canManageSeats',
       'Seat management permission is required',
     );
-    const seat = await this.seatsRepo.findOne({ where: { roomId, seatIndex } });
-    if (!seat) throw new NotFoundException('Seat not found');
-    if (seat.isHostSeat || seat.seatIndex === 0) {
-      throw new ForbiddenException('Host seat cannot be locked or cleared');
-    }
-    if (locked) {
-      if (seat.userId && seat.userId !== actorId) {
-        throw new ConflictException('Cannot lock occupied seat');
+    const seat = await this.dataSource.transaction(async (manager) => {
+      await manager.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`room-seat-map:${roomId}`],
+      );
+      const current = await manager.findOne(RoomSeat, {
+        where: { roomId, seatIndex },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!current) throw new NotFoundException('Seat not found');
+      if (current.isHostSeat || current.seatIndex === 0) {
+        throw new ForbiddenException('Host seat cannot be locked or cleared');
       }
-      seat.userId = null;
-      seat.status = SeatStatus.LOCKED;
-    } else {
-      seat.status = SeatStatus.EMPTY;
-    }
-    await this.seatsRepo.save(seat);
+      if (locked) {
+        if (current.userId && current.userId !== actorId) {
+          throw new ConflictException('Cannot lock occupied seat');
+        }
+        current.userId = null;
+        current.isMuted = false;
+        current.isModeratorMuted = false;
+        current.status = SeatStatus.LOCKED;
+      } else {
+        current.status = SeatStatus.EMPTY;
+      }
+      return manager.save(RoomSeat, current);
+    });
     this.emitRoomEvent(roomId, 'room:seat_locked', {
       seatIndex,
       locked,
@@ -2839,93 +2911,67 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       'canManageRoom',
       'Room management permission is required',
     );
-    const room = await this.roomsRepo.findOne({ where: { id: roomId } });
-    if (!room) throw new NotFoundException('Room not found');
-    // Client sends total seats including host (seat 0). Clamp 2..31.
-    const target = Math.min(31, Math.max(2, Math.floor(Number(seatCount) || DEFAULT_ROOM_SEAT_COUNT)));
+    // The seat index is a permanent position, not a display rank. Never compact or
+    // renumber occupants when a room is resized: that made users appear to jump
+    // seats and made a 30-seat room look like 29/19/9 after a hop.
+    const target = normalizeRoomSeatCount(seatCount);
 
     await this.dataSource.transaction(async (manager) => {
+      // Serialize resize against take/leave/approve/mute and reopen repair.
+      await manager.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`room-seat-map:${roomId}`],
+      );
       const seatsRepo = manager.getRepository(RoomSeat);
       const roomsRepo = manager.getRepository(Room);
+      const managedRoom = await roomsRepo.findOne({
+        where: { id: roomId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!managedRoom) throw new NotFoundException('Room not found');
+
       const existing = await seatsRepo.find({
         where: { roomId },
         order: { seatIndex: 'ASC' },
+        lock: { mode: 'pessimistic_write' },
       });
-      const occupied = existing
-        .filter((seat) => !!seat.userId)
-        .sort((a, b) => {
-          if (a.userId === room.hostId) return -1;
-          if (b.userId === room.hostId) return 1;
-          return a.seatIndex - b.seatIndex;
-        });
-
-      if (occupied.length > target) {
+      const byIndex = new Map(existing.map((seat) => [Number(seat.seatIndex), seat]));
+      const occupiedOutsideTarget = existing.filter(
+        (seat) => seat.seatIndex >= target && !!seat.userId,
+      );
+      if (occupiedOutsideTarget.length) {
         throw new ConflictException(
-          'The new room size is smaller than the number of users currently seated',
+          'لا يمكن تقليل عدد المقاعد قبل إخلاء المقاعد المشغولة خارج النطاق الجديد',
         );
       }
 
-      // Keep every seated user. Compact occupied seats from left to right so
-      // reducing 30 to 10 does not strand or evict users sitting in seats 11–30.
-      const occupantState = occupied.map((seat) => ({
-        userId: seat.userId!,
-        isMuted: seat.isMuted,
-        isModeratorMuted: seat.isModeratorMuted,
-        status: seat.status,
-      }));
-
-      const requiredCount = Math.max(existing.length, target);
-      for (let i = existing.length; i < requiredCount; i++) {
-        existing.push(seatsRepo.create({
+      // Add only missing indexes. Existing rows, occupants, mute state and locked
+      // state are left untouched, so seat 17 remains seat 17 after any resize.
+      const missing: RoomSeat[] = [];
+      for (let index = 0; index < target; index++) {
+        if (byIndex.has(index)) continue;
+        missing.push(seatsRepo.create({
           roomId,
-          seatIndex: i,
-          isHostSeat: false,
+          seatIndex: index,
+          isHostSeat: index === 0,
           status: SeatStatus.EMPTY,
           userId: null,
+          isMuted: false,
+          isModeratorMuted: false,
         }));
       }
-      existing.sort((a, b) => a.seatIndex - b.seatIndex);
+      if (missing.length) await seatsRepo.save(missing);
 
-      // Clear user IDs first to respect the room/user unique index while moving.
-      for (const seat of existing) {
-        seat.userId = null;
-        seat.isMuted = false;
-        seat.isModeratorMuted = false;
-        seat.isHostSeat = seat.seatIndex === 0;
-        if (seat.status !== SeatStatus.LOCKED) seat.status = SeatStatus.EMPTY;
-      }
-      await seatsRepo.save(existing);
+      const removable = existing.filter(
+        (seat) => seat.seatIndex >= target && !seat.userId,
+      );
+      if (removable.length) await seatsRepo.remove(removable);
 
-      for (let i = 0; i < target; i++) {
-        const seat = existing[i];
-        const occupant = occupantState[i];
-        seat.isHostSeat = i === 0;
-        if (occupant) {
-          seat.userId = occupant.userId;
-          seat.isMuted = occupant.isMuted;
-          seat.isModeratorMuted = occupant.isModeratorMuted;
-          seat.isHostSeat = i === 0;
-          seat.status = occupant.status === SeatStatus.MUTED
-            ? SeatStatus.MUTED
-            : SeatStatus.OCCUPIED;
-        } else if (seat.status !== SeatStatus.LOCKED) {
-          seat.status = SeatStatus.EMPTY;
-        }
-      }
-      await seatsRepo.save(existing.slice(0, target));
-      if (existing.length > target) {
-        await seatsRepo.remove(existing.slice(target));
-      }
-
-      const managedRoom = await roomsRepo.findOne({ where: { id: roomId } });
-      if (!managedRoom) throw new NotFoundException('Room not found');
       managedRoom.seatCount = target;
       await roomsRepo.save(managedRoom);
     });
 
-    this.emitRoomEvent(roomId, 'room:seats_resized', {
-      seatCount: target,
-    });
+    this.emitRoomEvent(roomId, 'room:seats_resized', { seatCount: target });
     this.notifyRoomUpdated(roomId);
     return this.getRoom(roomId);
   }
@@ -3195,6 +3241,10 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       // Approval/assignment must serialize with the target user's own seat and mic writes.
       await manager.query(
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`room-seat-map:${roomId}`],
+      );
+      await manager.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
         [`room-seat:${roomId}:${targetUserId}`],
       );
       const seats = await manager.find(RoomSeat, {
@@ -3202,6 +3252,11 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         order: { seatIndex: 'ASC' },
         lock: { mode: 'pessimistic_write' },
       });
+      // Preserve the user's prior mute intent on a seat switch. A first-time
+      // invitation has no previous seat and therefore starts with an open mic.
+      const previousSeats = seats.filter((seat) => seat.userId === targetUserId);
+      const preserveMuted = previousSeats.some((seat) => seat.isMuted);
+      const preserveModeratorMuted = previousSeats.some((seat) => seat.isModeratorMuted);
       let selected =
         preferred != null ? seats.find((seat) => seat.seatIndex === preferred) : null;
       if (
@@ -3233,8 +3288,11 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       );
       selected.userId = targetUserId;
       selected.status = SeatStatus.OCCUPIED;
-      selected.isMuted = false;
-      selected.isModeratorMuted = false;
+      selected.isMuted = preserveMuted;
+      selected.isModeratorMuted = preserveModeratorMuted;
+      selected.status = preserveMuted || preserveModeratorMuted
+        ? SeatStatus.MUTED
+        : SeatStatus.OCCUPIED;
       return manager.save(RoomSeat, selected);
     });
     await this.seatSignalsRepo.delete({ roomId, userId: targetUserId });
@@ -3301,6 +3359,10 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     const seat = await this.dataSource.transaction(async (manager) => {
       await manager.query(
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`room-seat-map:${roomId}`],
+      );
+      await manager.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
         [`room-seat:${roomId}:${effectiveUserId}`],
       );
       const currentSeats = await manager.find(RoomSeat, {
@@ -3308,20 +3370,31 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         order: { seatIndex: 'ASC' },
         lock: { mode: 'pessimistic_write' },
       });
-      if (currentSeats.length === 0) return null;
+      if (currentSeats.length === 0) {
+        // Never report a successful mic toggle for an audience member. The Android
+        // client can otherwise show "mic on" while no authoritative seat exists.
+        if (moderatingOther) {
+          throw new BadRequestException('المستخدم ليس على المايك حالياً');
+        }
+        throw new BadRequestException('يجب الصعود على مقعد قبل فتح أو كتم المايك');
+      }
       if (!moderatingOther && !muted
           && currentSeats.some((currentSeat) => currentSeat.isModeratorMuted)) {
         throw new ForbiddenException('يحتاج المضيف أو المشرف لفك كتم المايك أولاً');
       }
-      // Repair any duplicate stale seat rows left by older racing requests too.
-      // Every row for this user receives the same mute decision before a later hop
-      // clears the old rows and assigns exactly one target seat.
+      // Repair duplicate stale rows and keep both persisted state fields aligned.
+      // The client uses status as well as isMuted when drawing occupied/muted seats.
       for (const currentSeat of currentSeats) {
         if (moderatingOther) {
           currentSeat.isMuted = true;
-          currentSeat.isModeratorMuted = false;
+          currentSeat.isModeratorMuted = true;
         } else {
           currentSeat.isMuted = !!muted;
+        }
+        if (currentSeat.status !== SeatStatus.LOCKED) {
+          currentSeat.status = currentSeat.isMuted || currentSeat.isModeratorMuted
+            ? SeatStatus.MUTED
+            : SeatStatus.OCCUPIED;
         }
       }
       const savedSeats = await manager.save(RoomSeat, currentSeats);
@@ -3360,6 +3433,10 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
   async leave(roomId: string, userId: string) {
     const roomBefore = await this.roomsRepo.findOne({ where: { id: roomId } });
     const wasSeated = await this.dataSource.transaction(async (manager) => {
+      await manager.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`room-seat-map:${roomId}`],
+      );
       await manager.query(
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
         [`room-seat:${roomId}:${userId}`],
@@ -3543,6 +3620,10 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       // A user can only occupy one seat; serialize concurrent hops across target rows.
       await manager.query(
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`room-seat-map:${roomId}`],
+      );
+      await manager.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
         [`room-seat:${roomId}:${userId}`],
       );
       // Read every stale/duplicate row under the same per-user lock. findOne() could
@@ -3582,10 +3663,12 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         },
       );
       seat.userId = userId;
-      seat.status = SeatStatus.OCCUPIED;
       // A seat hop is not an implicit unmute or a moderator-unmute action.
       seat.isMuted = preserveMuted;
       seat.isModeratorMuted = preserveModeratorMuted;
+      seat.status = preserveMuted || preserveModeratorMuted
+        ? SeatStatus.MUTED
+        : SeatStatus.OCCUPIED;
       await manager.save(RoomSeat, seat);
     });
     // Owner remains the live host for permissions; seat change only moves stage presence.
@@ -3729,13 +3812,13 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     const room = await this.roomsRepo.findOne({ where: { id: roomId } });
     if (!room) throw new NotFoundException('Room not found');
     // Owner may leave a seat when switching; closing the room is a separate path.
-    await this.clearUserSeat(roomId, userId);
+    const previousSeatIndex = await this.clearUserSeat(roomId, userId);
     this.notifyRoomUpdated(roomId);
     const member = await this.memberIdentity(userId);
     this.realtimeGateway.emitToRoom(roomId, 'room:event', {
       roomId,
       event: 'room:seat_left',
-      payload: { roomId, ...member },
+      payload: { roomId, ...member, seatIndex: previousSeatIndex },
       at: new Date().toISOString(),
     });
     void this.syncPersonalRoomEmptyState(roomId).catch(() => undefined);
@@ -3746,6 +3829,10 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
   async forceLeaveSeat(roomId: string, userId: string, reason?: string) {
     // Serialize moderator removal with the target user's own seat/mic mutations.
     const removal = await this.dataSource.transaction(async (manager) => {
+      await manager.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`room-seat-map:${roomId}`],
+      );
       await manager.query(
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
         [`room-seat:${roomId}:${userId}`],
@@ -3788,6 +3875,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     const seatLeftPayload = {
       ...member,
       userId,
+      seatIndex: removal.seatIndex,
       forced: true,
       reason: reason || 'moderator',
     };
@@ -3901,14 +3989,23 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     return result;
   }
 
-  private async clearUserSeat(roomId: string, userId: string) {
+  private async clearUserSeat(roomId: string, userId: string): Promise<number | null> {
     // Use the same per-user lock as takeSeat and setMic so leave cannot race
     // with a seat hop or a mute write and restore an obsolete seat row.
-    await this.dataSource.transaction(async (manager) => {
+    const previousSeatIndex = await this.dataSource.transaction(async (manager) => {
+      await manager.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`room-seat-map:${roomId}`],
+      );
       await manager.query(
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
         [`room-seat:${roomId}:${userId}`],
       );
+      const previousSeats = await manager.find(RoomSeat, {
+        where: { roomId, userId },
+        order: { seatIndex: 'ASC' },
+        lock: { mode: 'pessimistic_write' },
+      });
       await manager.update(
         RoomSeat,
         { roomId, userId },
@@ -3919,8 +4016,10 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
           isModeratorMuted: false,
         },
       );
+      return previousSeats.length ? Number(previousSeats[0].seatIndex) : null;
     });
     await this.seatSignalsRepo.delete({ roomId, userId });
+    return previousSeatIndex;
   }
 
   async setCohost(roomId: string, hostId: string, dto: SetCohostDto) {
@@ -3986,12 +4085,25 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
 
   /** Auto-moderation: mute mic without requiring a human moderator. */
   async systemMuteMic(roomId: string, userId: string, reason?: string) {
-    const seat = await this.seatsRepo.findOne({ where: { roomId, userId } });
-    if (seat) {
-      seat.isMuted = true;
-      seat.isModeratorMuted = true;
-      await this.seatsRepo.save(seat);
-    }
+    await this.dataSource.transaction(async (manager) => {
+      await manager.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`room-seat-map:${roomId}`],
+      );
+      await manager.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`room-seat:${roomId}:${userId}`],
+      );
+      const seats = await manager.find(RoomSeat, {
+        where: { roomId, userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      for (const seat of seats) {
+        seat.isMuted = true;
+        seat.isModeratorMuted = true;
+      }
+      if (seats.length) await manager.save(RoomSeat, seats);
+    });
     this.notifyRoomUpdated(roomId);
     this.realtimeGateway.emitToRoom(roomId, 'room:event', {
       roomId,

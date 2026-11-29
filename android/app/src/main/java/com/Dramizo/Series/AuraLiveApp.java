@@ -149,15 +149,31 @@ public class AuraLiveApp extends Application {
 
         boolean anotherAppRecording = snapshotExternalCaptureActive();
         externalRecorderActive = anotherAppRecording;
+        Handler handler = externalCaptureHandler;
         if (anotherAppRecording) {
-            Handler handler = externalCaptureHandler;
+            // Keep polling while another app owns capture. Some OEM builds omit
+            // the stop callback too, so a one-shot probe can leave JEHO muted forever.
             if (handler != null) handler.removeCallbacks(externalCaptureRestoreCheck);
             suspendRoomAudioForExternalApp();
+            if (handler != null) {
+                handler.removeCallbacks(externalCaptureBackgroundProbe);
+                handler.postDelayed(externalCaptureBackgroundProbe, 500L);
+            }
             return;
         }
 
-        Handler handler = externalCaptureHandler;
-        if (handler != null && !roomAudioSuspendedForExternalApp) {
+        if (roomAudioSuspendedForExternalApp) {
+            // The recorder has stopped according to the live snapshot. Run the
+            // same guarded restore path used by the recording callback; it takes
+            // a second synchronous snapshot before reclaiming the mic.
+            if (handler != null) {
+                handler.removeCallbacks(externalCaptureRestoreCheck);
+                handler.post(externalCaptureRestoreCheck);
+            }
+            return;
+        }
+
+        if (handler != null) {
             handler.removeCallbacks(externalCaptureBackgroundProbe);
             handler.postDelayed(externalCaptureBackgroundProbe, 250L);
         }
@@ -497,8 +513,13 @@ public class AuraLiveApp extends Application {
                         // Remember JEHO's first active capture session before another
                         // app starts recording, so a second session can be identified.
                         roomMicCaptureSessionIdBeforeExternalApp = sessionId;
-                    } else if (sessionId != roomMicCaptureSessionIdBeforeExternalApp) {
-                        externalPackageActive = true;
+                    } else {
+                        // When Android/OEM does not expose the client package, a second
+                        // unsilenced recording configuration is not enough evidence that
+                        // another app owns the microphone. JEHO can legitimately expose
+                        // more than one capture session during RTC reconnect/restore.
+                        // Only the explicit silenced state, or a different session after
+                        // JEHO has already suspended its own capture, proves external use.
                     }
                 }
             } catch (Throwable ignored) {

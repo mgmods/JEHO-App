@@ -705,6 +705,190 @@ public final class GiftFlyAnimator {
         }
     }
 
+    /**
+     * Premium room gift flight: reveal one large gift at the true screen center,
+     * then send it only to the supplied occupied-recipient mic coordinates.
+     *
+     * A single recipient receives the same hero view as it shrinks into their mic.
+     * Multiple recipients receive one small clone each, all launched from the center.
+     * No decorative/empty-seat destinations or random side scatter are generated.
+     */
+    public static void centerToRecipients(
+            @Nullable FrameLayout overlay,
+            @Nullable String iconUrl,
+            @Nullable List<PointF> destinations,
+            long centerHoldMs,
+            @Nullable Runnable onEnd
+    ) {
+        if (overlay == null || iconUrl == null || iconUrl.trim().isEmpty()
+                || destinations == null || destinations.isEmpty()
+                || overlay.getWidth() <= 0 || overlay.getHeight() <= 0) {
+            if (onEnd != null) onEnd.run();
+            return;
+        }
+
+        final List<PointF> targets = new ArrayList<>();
+        for (PointF p : destinations) {
+            if (p == null || p.x < 0f || p.y < 0f
+                    || p.x > overlay.getWidth() || p.y > overlay.getHeight()) continue;
+            boolean duplicate = false;
+            for (PointF existing : targets) {
+                if (Math.abs(existing.x - p.x) < 2f && Math.abs(existing.y - p.y) < 2f) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (!duplicate) targets.add(new PointF(p.x, p.y));
+        }
+        if (targets.isEmpty()) {
+            if (onEnd != null) onEnd.run();
+            return;
+        }
+
+        final float density = overlay.getResources().getDisplayMetrics().density;
+        final int heroSize = Math.round(116f * density);
+        final int flightSize = Math.round(54f * density);
+        final View root = overlay.getRootView();
+        final int[] rootLoc = new int[2];
+        final int[] overlayLoc = new int[2];
+        root.getLocationOnScreen(rootLoc);
+        overlay.getLocationOnScreen(overlayLoc);
+        final float centerX = rootLoc[0] + root.getWidth() * 0.5f - overlayLoc[0];
+        final float centerY = rootLoc[1] + root.getHeight() * 0.5f - overlayLoc[1];
+
+        final FrameLayout stage = new FrameLayout(overlay.getContext());
+        stage.setClipChildren(false);
+        stage.setClipToPadding(false);
+        stage.setClickable(false);
+        stage.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        stage.setElevation(overlay.getElevation() + 42f * density);
+        overlay.addView(stage, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        final View glow = new View(overlay.getContext());
+        int glowSize = Math.round(166f * density);
+        GradientDrawable glowBg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0x66FFD76A, 0x22FF9D35, 0x00FF9D35});
+        glowBg.setShape(GradientDrawable.OVAL);
+        glow.setBackground(glowBg);
+        stage.addView(glow, new FrameLayout.LayoutParams(glowSize, glowSize));
+        glow.setX(centerX - glowSize / 2f);
+        glow.setY(centerY - glowSize / 2f);
+        glow.setAlpha(0f);
+        glow.setScaleX(0.45f);
+        glow.setScaleY(0.45f);
+
+        final ImageView hero = newImage(overlay, iconUrl, heroSize);
+        stage.addView(hero, new FrameLayout.LayoutParams(heroSize, heroSize));
+        hero.setX(centerX - heroSize / 2f);
+        hero.setY(centerY - heroSize / 2f);
+        hero.setAlpha(0f);
+        hero.setScaleX(0.24f);
+        hero.setScaleY(0.24f);
+
+        try {
+            overlay.setVisibility(View.VISIBLE);
+            overlay.setClipChildren(false);
+            overlay.setClipToPadding(false);
+            overlay.bringToFront();
+
+            AnimatorSet reveal = new AnimatorSet();
+            reveal.playTogether(
+                    ObjectAnimator.ofFloat(hero, View.ALPHA, 0f, 1f),
+                    ObjectAnimator.ofFloat(hero, View.SCALE_X, 0.24f, 1.14f, 1f),
+                    ObjectAnimator.ofFloat(hero, View.SCALE_Y, 0.24f, 1.14f, 1f),
+                    ObjectAnimator.ofFloat(hero, View.ROTATION, -10f, 5f, 0f),
+                    ObjectAnimator.ofFloat(glow, View.ALPHA, 0f, 0.82f, 0.48f),
+                    ObjectAnimator.ofFloat(glow, View.SCALE_X, 0.45f, 1.12f),
+                    ObjectAnimator.ofFloat(glow, View.SCALE_Y, 0.45f, 1.12f));
+            reveal.setDuration(520L);
+            reveal.setInterpolator(new OvershootInterpolator(1.05f));
+            reveal.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animation) {
+                    stage.postDelayed(() -> {
+                        if (stage.getParent() == null) return;
+                        if (targets.size() == 1) {
+                            PointF target = targets.get(0);
+                            AnimatorSet flight = new AnimatorSet();
+                            flight.playTogether(
+                                    ObjectAnimator.ofFloat(hero, View.X,
+                                            centerX - heroSize / 2f, target.x - heroSize / 2f),
+                                    ObjectAnimator.ofFloat(hero, View.Y,
+                                            centerY - heroSize / 2f, target.y - heroSize / 2f),
+                                    ObjectAnimator.ofFloat(hero, View.SCALE_X, 1f, 0.78f, 0.46f),
+                                    ObjectAnimator.ofFloat(hero, View.SCALE_Y, 1f, 0.78f, 0.46f),
+                                    ObjectAnimator.ofFloat(hero, View.ROTATION, 0f, 7f, 0f),
+                                    ObjectAnimator.ofFloat(hero, View.ALPHA, 1f, 1f, 0.18f),
+                                    ObjectAnimator.ofFloat(glow, View.ALPHA, 0.48f, 0f));
+                            flight.setDuration(760L);
+                            flight.setInterpolator(new PathInterpolator(0.22f, 0.72f, 0.28f, 1f));
+                            flight.addListener(new AnimatorListenerAdapter() {
+                                @Override public void onAnimationEnd(Animator a) {
+                                    remove(stage);
+                                    if (onEnd != null) onEnd.run();
+                                }
+                            });
+                            flight.start();
+                            return;
+                        }
+
+                        hero.animate().alpha(0f).scaleX(0.72f).scaleY(0.72f)
+                                .setDuration(150L).start();
+                        glow.animate().alpha(0f).setDuration(180L).start();
+                        final int[] remaining = {targets.size()};
+                        for (int i = 0; i < targets.size(); i++) {
+                            final int targetIndex = i;
+                            final PointF target = targets.get(targetIndex);
+                            final ImageView copy = newImage(overlay, iconUrl, flightSize);
+                            stage.addView(copy, new FrameLayout.LayoutParams(flightSize, flightSize));
+                            copy.setX(centerX - flightSize / 2f);
+                            copy.setY(centerY - flightSize / 2f);
+                            copy.setAlpha(1f);
+                            copy.setScaleX(0.96f);
+                            copy.setScaleY(0.96f);
+                            copy.setElevation(55f * density);
+                            ValueAnimator path = ValueAnimator.ofFloat(0f, 1f);
+                            path.setStartDelay(targetIndex * 28L);
+                            path.setDuration(700L);
+                            path.setInterpolator(new PathInterpolator(0.22f, 0.72f, 0.28f, 1f));
+                            path.addUpdateListener(a -> {
+                                float t = (float) a.getAnimatedValue();
+                                copy.setX(centerX + (target.x - centerX) * t - flightSize / 2f);
+                                copy.setY(centerY + (target.y - centerY) * t - flightSize / 2f);
+                                float scale = 0.96f - 0.48f * t;
+                                copy.setScaleX(scale);
+                                copy.setScaleY(scale);
+                                copy.setAlpha(t < 0.82f ? 1f : Math.max(0.12f, 1f - (t - 0.82f) * 4.2f));
+                                copy.setRotation((targetIndex % 2 == 0 ? 1f : -1f) * 8f * t);
+                            });
+                            path.addListener(new AnimatorListenerAdapter() {
+                                @Override public void onAnimationEnd(Animator a) {
+                                    remove(copy);
+                                    remaining[0]--;
+                                    if (remaining[0] == 0) {
+                                        remove(stage);
+                                        if (onEnd != null) onEnd.run();
+                                    }
+                                }
+                            });
+                            path.start();
+                        }
+                    }, Math.max(260L, Math.min(900L, centerHoldMs)));
+                }
+                @Override public void onAnimationCancel(Animator animation) {
+                    remove(stage);
+                    if (onEnd != null) onEnd.run();
+                }
+            });
+            reveal.start();
+        } catch (OutOfMemoryError | RuntimeException error) {
+            remove(stage);
+            android.util.Log.w("GiftFlyAnimator", "Center-to-recipient gift effect skipped safely", error);
+            if (onEnd != null) onEnd.run();
+        }
+    }
+
     /** Floating gold "37x" near combos (matches Mikoo left multiplier). */
     public static void showComboBurst(
             @Nullable FrameLayout overlay,

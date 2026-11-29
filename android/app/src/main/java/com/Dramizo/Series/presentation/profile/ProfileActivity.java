@@ -927,7 +927,7 @@ public class ProfileActivity extends ThemedActivity {
         String label;
         boolean leader = "owner".equals(role) || "leader".equals(role);
         if (leader) {
-            label = "قائد الوكالة";
+            label = "قائد وكالة";
         } else if ("host".equals(role)) {
             label = "مضيف";
         } else if ("manager".equals(role) || "admin".equals(role)) {

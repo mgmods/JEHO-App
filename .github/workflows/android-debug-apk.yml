@@ -1,6 +1,7 @@
 name: Android Universal APK
 # JEHO Stories build validation pipeline
 # Final validation marker 2026-11-24
+# 2026-11-29: validate premium Sham Cash checkout and in-app super-admin receipt review.
 # Compile and release both validate the same current MG-JEHO Android source.
 
 on:
@@ -414,3 +415,6 @@ jobs:
 
 # Build trigger: publish the current MG-JEHO Android sources for the verified manual-update APK.
 # 2026-11-28: rebuild after seat/microphone root-cause synchronization fixes.
+# 2026-11-28: manual APK rebuild requested for current JEHO release.
+
+# 2026-11-29: run integrated JEHO release validation on current MG-JEHO head.
