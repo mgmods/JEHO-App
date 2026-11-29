@@ -3402,7 +3402,22 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 ImageView roleBadge = new ImageView(this);
                 roleBadge.setContentDescription(roleLabel);
                 roleBadge.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                roleBadge.setLayoutParams(roomBadgeImageParams(108, 25, 2));
+                // Match the uploaded role image to the exact footprint of its text fallback.
+                // The old 108x25dp banner made agency/host badges dominate the room chat row.
+                TextView roleLabelMeasure = new TextView(this);
+                roleLabelMeasure.setText(roleLabel);
+                roleLabelMeasure.setTextSize(9f);
+                roleLabelMeasure.setTypeface(null, android.graphics.Typeface.BOLD);
+                roleLabelMeasure.setIncludeFontPadding(false);
+                roleLabelMeasure.setSingleLine(true);
+                roleLabelMeasure.setPadding(dp(7), dp(2), dp(7), dp(2));
+                roleLabelMeasure.measure(
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                int roleBadgeWidth = Math.max(dp(28), roleLabelMeasure.getMeasuredWidth());
+                int roleBadgeHeight = Math.max(dp(12), roleLabelMeasure.getMeasuredHeight());
+                roleBadge.setLayoutParams(new LinearLayout.LayoutParams(
+                        roleBadgeWidth, roleBadgeHeight));
                 Glide.with(roleBadge).load(com.Dramizo.Series.util.AssetCatalog.absoluteUrl(decoration.staffBadgeUrl.trim()))
                         .fitCenter().into(roleBadge);
                 addRoomChatBadge(inline, overflow, roleBadge, total++, firstLineLimit, inlineUsed,
