@@ -793,10 +793,6 @@ public class MessageAdapter extends RecyclerView.Adapter<MessageAdapter.VH> {
                     com.Dramizo.Series.util.AssetCatalog.absoluteUrl(latestImage)).into((ImageView) old);
         });
     }
-    private int dp(@NonNull VH holder, int value) {
-        return Math.max(1, Math.round(value * holder.itemView.getResources().getDisplayMetrics().density));
-    }
-
     /** Text / meta ink for light peer, rose me, and VIP skins. */
     private void applyBubbleInk(@NonNull VH holder, boolean mine, int vipLevel) {
         int bodyColor;
