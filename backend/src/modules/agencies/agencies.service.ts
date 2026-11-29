@@ -254,9 +254,16 @@ export class AgenciesService implements OnModuleInit, OnModuleDestroy {
       try {
         await runner.query(`
           UPDATE cosmetics
-          SET meta = COALESCE(meta, '{}'::jsonb) || '{"agencyExclusive":true}'::jsonb
+          SET meta = (
+            COALESCE(NULLIF(BTRIM(meta), '')::jsonb, '{}'::jsonb)
+            || '{"agencyExclusive":true}'::jsonb
+          )::text
           WHERE (code ILIKE '%agency%' OR code ILIKE '%_agency%')
-            AND (meta IS NULL OR meta->>'agencyExclusive' IS NULL OR meta->>'agencyExclusive' = 'false')
+            AND (
+              meta IS NULL
+              OR BTRIM(meta) = ''
+              OR COALESCE(NULLIF(BTRIM(meta), '')::jsonb ->> 'agencyExclusive', '') = 'false'
+            )
         `);
       } catch {
         try {
