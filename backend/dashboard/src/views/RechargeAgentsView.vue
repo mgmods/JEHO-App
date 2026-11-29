@@ -2,7 +2,30 @@
   <div>
     <PageHeader
       :title="t('rechargeAgents.title')"
-      subtitle="وكلاء البيع الداخلي + طلبات الانضمام من التطبيق (موافقة الإدارة + رصيد float)"
+      subtitle="وكلاء البيع الداخلي +     <div class="glass p-3 mb-4">
+      <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap">
+        <div>
+          <h5 class="mb-1">زر وكيل الشحن داخل التطبيق</h5>
+          <div class="small text-muted">يتحكم هذا المفتاح بظهور زر «وكيل الشحن» للمستخدمين العاديين فقط. لا يوقف الوكيل ولا صلاحياته ولا عمليات الشحن.</div>
+        </div>
+        <div class="form-check form-switch">
+          <input id="rechargeAgentProfileButtonEnabled" v-model="profileRechargeAgentButtonEnabled" class="form-check-input" type="checkbox" />
+          <label class="form-check-label fw-semibold" for="rechargeAgentProfileButtonEnabled">
+            {{ profileRechargeAgentButtonEnabled ? 'تشغيل الزر' : 'إيقاف الزر' }}
+          </label>
+        </div>
+      </div>
+      <div class="small mt-2" :class="profileRechargeAgentButtonEnabled ? 'text-success' : 'text-warning'">
+        {{ profileRechargeAgentButtonEnabled ? 'الزر ظاهر للمستخدمين العاديين، ويظل ظاهراً تلقائياً لوكيل الشحن النشط.' : 'الزر مخفي عن المستخدمين العاديين فقط، ويظل ظاهراً تلقائياً لوكيل الشحن النشط.' }}
+      </div>
+      <div class="d-flex justify-content-end mt-3">
+        <button type="button" class="btn btn-aurora btn-sm" :disabled="profileRechargeAgentButtonSaving" @click="saveProfileRechargeAgentButton">
+          {{ profileRechargeAgentButtonSaving ? 'جارٍ الحفظ…' : 'حفظ إعداد زر وكيل الشحن' }}
+        </button>
+      </div>
+    </div>
+
+طلبات الانضمام من التطبيق (موافقة الإدارة + رصيد float)"
     />
     <AlertMessage v-if="error" :message="error" type="warning" @dismiss="error = ''" />
     <AlertMessage v-if="success" :message="success" type="success" @dismiss="success = ''" />
@@ -208,6 +231,8 @@ const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
 const success = ref('')
+const profileRechargeAgentButtonEnabled = ref(true)
+const profileRechargeAgentButtonSaving = ref(false)
 const bulkBusy = ref(false)
 const pricing = reactive({
   membershipFeeUsdt: 0,
@@ -288,6 +313,32 @@ function userName(item) {
 }
 function unwrap(data) {
   return data?.data || data || {}
+}
+
+async function loadProfileRechargeAgentButton() {
+  const { data, error: err } = await settingsApi.get()
+  if (err) { error.value = err.message; return }
+  const rows = Array.isArray(data) ? data : (data?.data || [])
+  const row = Array.isArray(rows) ? rows.find((item) => item?.key === 'features.profile_recharge_agent_button_enabled') : null
+  const raw = String(row?.value ?? 'true').trim().toLowerCase()
+  profileRechargeAgentButtonEnabled.value = !['false', '0', 'no', 'off'].includes(raw)
+}
+
+async function saveProfileRechargeAgentButton() {
+  profileRechargeAgentButtonSaving.value = true
+  error.value = ''
+  try {
+    const { error: err } = await settingsApi.update({
+      'features.profile_recharge_agent_button_enabled': String(!!profileRechargeAgentButtonEnabled.value),
+    })
+    if (err) throw new Error(err.message || 'تعذر حفظ إعداد زر وكيل الشحن.')
+    await loadProfileRechargeAgentButton()
+    success.value = 'تم حفظ إعداد ظهور زر وكيل الشحن في التطبيق.'
+    toast().success(success.value)
+  } catch (e) {
+    error.value = e?.message || 'تعذر حفظ إعداد زر وكيل الشحن.'
+    toast().danger(error.value)
+  } finally { profileRechargeAgentButtonSaving.value = false }
 }
 
 async function load() {
