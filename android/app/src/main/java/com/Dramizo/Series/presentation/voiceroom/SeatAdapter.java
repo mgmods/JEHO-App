@@ -1525,9 +1525,10 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
             return;
         }
         StaffIdentityConfigCache.RoleIdentity identity = StaffIdentityConfigCache.get(role);
-        String fallbackLabel = StaffRoleHelper.badgeAr(user);
-        if ("agencyLeader".equals(role)) fallbackLabel = "قائد وكالة";
-        else if ("host".equals(role)) fallbackLabel = "مضيف";
+        String fallbackLabelValue = StaffRoleHelper.badgeAr(user);
+        if ("agencyLeader".equals(role)) fallbackLabelValue = "قائد وكالة";
+        else if ("host".equals(role)) fallbackLabelValue = "مضيف";
+        final String fallbackLabel = fallbackLabelValue;
         holder.b.tvStaffSeatBadge.setTag(role);
         holder.b.tvStaffSeatBadge.setText(identity.label.isEmpty() ? fallbackLabel : identity.label);
         holder.b.tvStaffSeatBadge.setBackgroundResource(
