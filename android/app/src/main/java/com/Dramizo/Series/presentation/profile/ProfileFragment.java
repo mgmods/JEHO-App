@@ -960,7 +960,7 @@ public class ProfileFragment extends Fragment {
                         binding.tvStaffBadge.setText(latestLabel);
                         binding.tvStaffBadge.setIncludeFontPadding(false);
                         binding.tvStaffBadge.measure(
-                                View.MeasureSpec.makeMeasureSpec(dp(180), View.MeasureSpec.AT_MOST),
+                                View.MeasureSpec.makeMeasureSpec(Math.round(180 * getResources().getDisplayMetrics().density), View.MeasureSpec.AT_MOST),
                                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
                         int width = Math.max(1, binding.tvStaffBadge.getMeasuredWidth());
                         int height = Math.max(1, binding.tvStaffBadge.getMeasuredHeight());
