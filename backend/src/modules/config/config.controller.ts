@@ -295,6 +295,8 @@ export class ConfigController {
       'rooms.mic_without_host_approval',
       'gifts.sound_enabled',
       'tasks.enabled',
+      'features.profile_agency_button_enabled',
+      'features.profile_recharge_agent_button_enabled',
     ];
     const rows = await this.settingsRepo
       .createQueryBuilder('s')
@@ -321,6 +323,8 @@ export class ConfigController {
       giftSoundsEnabled: bool('gifts.sound_enabled', true),
       // Default ON: hide full tasks product when admin turns it off.
       tasksEnabled: bool('tasks.enabled', true),
+      profileAgencyButtonEnabled: bool('features.profile_agency_button_enabled', true),
+      profileRechargeAgentButtonEnabled: bool('features.profile_recharge_agent_button_enabled', true),
       // Bump via app settings (or redeploy MIKOO_COVERS_CACHE_TAG) when static art is replaced.
       mediaAssetEpoch: await this.readSetting(
         'app.media_asset_epoch',
