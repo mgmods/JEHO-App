@@ -1561,6 +1561,13 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             // New seat assignment: open mic unless moderator-muted or user already chose mute.
             boolean selfSeatChanged = nowOnSeat && mySeat != null
                     && (!wasOnSeat || previousSelfSeatIndex != mySeat.seatIndex);
+            if (nowOnSeat && !wasOnSeat && !recentLocalMicIntent) {
+                // A fresh climb (self-selected or invited) starts with an open mic.
+                // Keep an explicit mute only while the user remains on the mic.
+                userChoseMute = false;
+                if (myUserId != null) getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
+                        .edit().putBoolean(micPreferenceKey(), false).apply();
+            }
             if (nowOnSeat && (selfSeatChanged || !micStateInitializedForRoom)
                     && !recentLocalMicIntent) {
                 boolean modMuted = mySeat != null && mySeat.isModeratorMuted;
@@ -17771,6 +17778,12 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 // seat snapshot already carries the moderator flag across a hop.
                 RoomDtos.SeatDto selfSeat = findMySeat(currentSeats);
                 boolean moderatorMuted = selfSeat != null && selfSeat.isModeratorMuted;
+                if (!micStateInitializedForRoom) {
+                    // This is the first climb in this room session: start unmuted.
+                    userChoseMute = false;
+                    getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
+                            .edit().putBoolean(micPreferenceKey(), false).apply();
+                }
                 boolean preserveUserMute = userChoseMute || moderatorMuted;
                 lastLocalMicChangeAtMs = System.currentTimeMillis();
                 micOn = !preserveUserMute;
@@ -17822,7 +17835,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 pendingSelfSeatUntilMs = 0L;
                 micOn = false;
                 micStateInitializedForRoom = false;
-                // Seat removal is not a request to erase the user's saved mute preference.
+                // A later climb is a new mic session and must start open by default.
+                userChoseMute = false;
+                getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
+                        .edit().putBoolean(micPreferenceKey(), false).apply();
                 RoomRtcEngine.getInstance().setMicEnabled(false);
                 RoomRtcEngine.getInstance().stopPublishing();
                 if (forced) {
@@ -19164,7 +19180,15 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 break;
             }
         }
-        boolean shouldRemainMuted = userChoseMute || targetModeratorMuted;
+        if (previousSelfSeat == null) {
+            // A new climb is a fresh mic session, not a continuation of a mute
+            // preference saved from a previous room/seat session.
+            userChoseMute = false;
+            getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
+                    .edit().putBoolean(micPreferenceKey(), false).apply();
+        }
+        boolean shouldRemainMuted = (previousSelfSeat != null && userChoseMute)
+                || targetModeratorMuted;
         List<RoomDtos.SeatDto> next = new ArrayList<>(src.size());
         boolean placed = false;
         for (RoomDtos.SeatDto s : src) {
