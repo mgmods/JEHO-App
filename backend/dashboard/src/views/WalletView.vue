@@ -860,25 +860,35 @@ async function load() {
     return
   }
   const nextRows = extractList(result.data)
-  if (tab.value === 'recharges') {
-    const pendingShamCash = nextRows.filter((row) =>
-      String(row.provider || '').toLowerCase() === 'sham_cash'
-      && String(row.status || 'pending').toLowerCase() === 'pending'
-      && Boolean(row.shamCashReceipt?.receiptSubmittedAt),
-    )
-    const freshRequests = pendingShamCash.filter((row) => !knownPendingShamCashIds.has(String(row.id)))
-    if (rechargeSnapshotReady && freshRequests.length) {
-      const first = freshRequests[0]
-      toast().success(
-        freshRequests.length === 1
-          ? `وصل طلب شام كاش جديد من ${displayUser(first)} · ${first.userPublicId || first.userId || ''}`
-          : `وصلت ${freshRequests.length} طلبات شحن شام كاش جديدة للمراجعة`,
-      )
-    }
-    knownPendingShamCashIds = new Set(pendingShamCash.map((row) => String(row.id)))
-    rechargeSnapshotReady = true
-  }
+  if (tab.value === 'recharges') trackNewShamCashReceipts(nextRows)
   rows.value = nextRows
+}
+
+function trackNewShamCashReceipts(rechargeRows) {
+  const pendingShamCash = rechargeRows.filter((row) =>
+    String(row.provider || '').toLowerCase() === 'sham_cash'
+    && String(row.status || 'pending').toLowerCase() === 'pending'
+    && Boolean(row.shamCashReceipt?.receiptSubmittedAt),
+  )
+  const freshRequests = pendingShamCash.filter((row) => !knownPendingShamCashIds.has(String(row.id)))
+  if (rechargeSnapshotReady && freshRequests.length) {
+    const first = freshRequests[0]
+    toast().success(
+      freshRequests.length === 1
+        ? `وصل طلب شام كاش جديد من ${displayUser(first)} · ${first.userPublicId || first.userId || ''}`
+        : `وصلت ${freshRequests.length} طلبات شحن شام كاش جديدة للمراجعة`,
+    )
+  }
+  knownPendingShamCashIds = new Set(pendingShamCash.map((row) => String(row.id)))
+  rechargeSnapshotReady = true
+}
+
+async function pollShamCashReceipts() {
+  const result = await walletApi.recharges({ limit: 50 })
+  if (result.error) return
+  const rechargeRows = extractList(result.data)
+  trackNewShamCashReceipts(rechargeRows)
+  if (tab.value === 'recharges' && !loading.value) rows.value = rechargeRows
 }
 
 async function loadEconomy() {
@@ -1101,10 +1111,11 @@ onMounted(() => {
   tab.value = isWithdrawals.value ? 'withdraws' : 'transactions'
   loadEconomy()
   load()
-  // Keep the dashboard review queue fresh while it is open; new Sham Cash
-  // receipts surface as a dashboard toast without requiring a manual refresh.
+  // Prime the pending-receipt snapshot, then watch it even while another
+  // wallet tab is visible so the dashboard surfaces new requests immediately.
+  pollShamCashReceipts()
   rechargePollTimer = window.setInterval(() => {
-    if (tab.value === 'recharges' && !loading.value) load()
+    if (!loading.value) pollShamCashReceipts()
   }, 20000)
 })
 
