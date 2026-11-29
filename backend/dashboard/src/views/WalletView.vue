@@ -550,7 +550,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { settingsApi, walletApi } from '@/api'
@@ -629,6 +629,9 @@ const showAdjust = ref(false)
 const selectedRecharge = ref(null)
 const reviewingRecharge = ref(false)
 const pendingRechargeCount = computed(() => rows.value.filter((row) => (row.status || 'pending').toLowerCase() === 'pending').length)
+let rechargePollTimer = null
+let rechargeSnapshotReady = false
+let knownPendingShamCashIds = new Set()
 const savingEconomy = ref(false)
 const economy = reactive({
   diamondUsdRate: 0.00005,
@@ -856,7 +859,26 @@ async function load() {
     rows.value = []
     return
   }
-  rows.value = extractList(result.data)
+  const nextRows = extractList(result.data)
+  if (tab.value === 'recharges') {
+    const pendingShamCash = nextRows.filter((row) =>
+      String(row.provider || '').toLowerCase() === 'sham_cash'
+      && String(row.status || 'pending').toLowerCase() === 'pending'
+      && Boolean(row.shamCashReceipt?.receiptSubmittedAt),
+    )
+    const freshRequests = pendingShamCash.filter((row) => !knownPendingShamCashIds.has(String(row.id)))
+    if (rechargeSnapshotReady && freshRequests.length) {
+      const first = freshRequests[0]
+      toast().success(
+        freshRequests.length === 1
+          ? `وصل طلب شام كاش جديد من ${displayUser(first)} · ${first.userPublicId || first.userId || ''}`
+          : `وصلت ${freshRequests.length} طلبات شحن شام كاش جديدة للمراجعة`,
+      )
+    }
+    knownPendingShamCashIds = new Set(pendingShamCash.map((row) => String(row.id)))
+    rechargeSnapshotReady = true
+  }
+  rows.value = nextRows
 }
 
 async function loadEconomy() {
@@ -1079,6 +1101,16 @@ onMounted(() => {
   tab.value = isWithdrawals.value ? 'withdraws' : 'transactions'
   loadEconomy()
   load()
+  // Keep the dashboard review queue fresh while it is open; new Sham Cash
+  // receipts surface as a dashboard toast without requiring a manual refresh.
+  rechargePollTimer = window.setInterval(() => {
+    if (tab.value === 'recharges' && !loading.value) load()
+  }, 20000)
+})
+
+onUnmounted(() => {
+  if (rechargePollTimer) window.clearInterval(rechargePollTimer)
+  rechargePollTimer = null
 })
 </script>
 
