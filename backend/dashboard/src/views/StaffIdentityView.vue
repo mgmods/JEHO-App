@@ -89,8 +89,8 @@ const roles = [
   { key: 'admin', label: 'الأدمن', description: 'هوية الأدمن' },
   { key: 'manager', label: 'المدير / المانجر', description: 'هوية المدير' },
   { key: 'rechargeAgent', label: 'وكيل الشحن', description: 'هوية وكيل الشحن' },
-  { key: 'agencyLeader', label: 'قائد الوكالة', description: 'هوية قائد الوكالة' },
-  { key: 'host', label: 'المضيف', description: 'هوية المضيف' },
+  { key: 'agencyLeader', label: 'قائد وكالة', description: 'هوية قائد وكالة' },
+  { key: 'host', label: 'مضيف', description: 'هوية مضيف' },
 ]
 const blankRole = (label, accentColor) => ({
   label, accentColor, badgeUrl: '', frameUrl: '', badgeId: '',
@@ -101,7 +101,7 @@ const form = reactive({
   admin: blankRole('Admin', '#60A5FA'),
   manager: blankRole('Manager', '#34D399'),
   rechargeAgent: blankRole('وكيل شحن', '#A78BFA'),
-  agencyLeader: blankRole('قائد الوكالة', '#F472B6'),
+  agencyLeader: blankRole('قائد وكالة', '#F472B6'),
   host: blankRole('مضيف', '#FB923C'),
 })
 const recipients = reactive(Object.fromEntries(roles.map(r => [r.key, ''])))
