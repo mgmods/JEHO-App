@@ -368,7 +368,7 @@ public final class UserProfileCardSheet {
                 if (isAgencyOwner) {
                     if (rowAgency != null) rowAgency.setVisibility(View.VISIBLE);
                     if (tvAgencyName != null) {
-                        tvAgencyName.setText(StaffRoleHelper.genderizeLabel("♛  قائد الوكالة", u.gender));
+                        tvAgencyName.setText(StaffRoleHelper.genderizeLabel("♛  قائد وكالة", u.gender));
                     }
                     if (tvAgencyGid != null) tvAgencyGid.setVisibility(View.GONE);
                     if (imgAgencyLogo != null) {
@@ -408,7 +408,7 @@ public final class UserProfileCardSheet {
                 } else if (u.agencyClub != null && u.agencyClub.role != null && !u.agencyClub.role.trim().isEmpty()) {
                     String clubRole = u.agencyClub.role.trim().toLowerCase(java.util.Locale.ROOT);
                     String clubRoleLabel = "owner".equals(clubRole) || "leader".equals(clubRole)
-                            ? "♛  قائد الوكالة"
+                            ? "♛  قائد وكالة"
                             : ("host".equals(clubRole) ? "مضيف"
                                 : (("manager".equals(clubRole) || "admin".equals(clubRole)
                                     || "agency_admin".equals(clubRole)) ? "أدمن وكالة" : ""));
