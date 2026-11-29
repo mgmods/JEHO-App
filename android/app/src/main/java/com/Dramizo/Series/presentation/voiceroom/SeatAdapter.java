@@ -1462,10 +1462,11 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
         TextView badge = holder.b.tvAgencyRoleBadge;
         if (badge == null) return;
         ViewGroup parent = badge.getParent() instanceof ViewGroup ? (ViewGroup) badge.getParent() : null;
-        ImageView image = parent != null ? parent.findViewWithTag("jeho_agency_role_badge_image") : null;
-        if (image != null) {
-            Glide.with(holder.itemView).clear(image);
-            image.setVisibility(View.GONE);
+        ImageView existingImage = parent != null ? parent.findViewWithTag("jeho_agency_role_badge_image") : null;
+        final ImageView[] imageRef = new ImageView[]{existingImage};
+        if (imageRef[0] != null) {
+            Glide.with(holder.itemView).clear(imageRef[0]);
+            imageRef[0].setVisibility(View.GONE);
         }
         badge.setTag(null);
         badge.setText("");
@@ -1512,14 +1513,14 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
                         View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
                 int width = Math.max(1, badge.getMeasuredWidth());
                 int height = Math.max(1, badge.getMeasuredHeight());
-                ImageView target = image;
+                ImageView target = imageRef[0];
                 if (target == null) {
                     target = new ImageView(holder.itemView.getContext());
                     target.setTag("jeho_agency_role_badge_image");
                     target.setScaleType(ImageView.ScaleType.FIT_XY);
                     int index = Math.max(0, parent.indexOfChild(badge));
                     parent.addView(target, index, new ViewGroup.LayoutParams(width, height));
-                    image = target;
+                    imageRef[0] = target;
                 } else {
                     ViewGroup.LayoutParams lp = target.getLayoutParams();
                     if (lp != null) {
@@ -1534,9 +1535,9 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
                 Glide.with(holder.itemView).load(
                         com.Dramizo.Series.util.AssetCatalog.absoluteUrl(imageUrl)).into(target);
             } else {
-                if (image != null) {
-                    Glide.with(holder.itemView).clear(image);
-                    image.setVisibility(View.GONE);
+                if (imageRef[0] != null) {
+                    Glide.with(holder.itemView).clear(imageRef[0]);
+                    imageRef[0].setVisibility(View.GONE);
                 }
                 badge.setText(label);
                 badge.setVisibility(View.VISIBLE);
