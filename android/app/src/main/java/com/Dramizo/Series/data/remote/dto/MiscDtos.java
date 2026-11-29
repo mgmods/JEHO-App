@@ -344,6 +344,9 @@ public final class MiscDtos {
         @SerializedName("giftSoundsEnabled") public boolean giftSoundsEnabled = true;
         /** When false, hide all tasks UI and stop client-side task flows. */
         @SerializedName("tasksEnabled") public boolean tasksEnabled = true;
+        /** Dashboard visibility switches for ordinary users; role holders bypass these switches. */
+        @SerializedName("profileAgencyButtonEnabled") public boolean profileAgencyButtonEnabled = true;
+        @SerializedName("profileRechargeAgentButtonEnabled") public boolean profileRechargeAgentButtonEnabled = true;
         @SerializedName("autoModeration") public boolean autoModeration = true;
         @SerializedName("chatPromoFilterEnabled") public boolean chatPromoFilterEnabled = true;
         @SerializedName("chatPromoKickEnabled") public boolean chatPromoKickEnabled = true;
