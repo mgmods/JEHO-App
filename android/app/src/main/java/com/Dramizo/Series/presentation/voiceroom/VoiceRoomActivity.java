@@ -1092,13 +1092,12 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             micOn = requestedMicOn;
             userChoseMute = !requestedMicOn;
             lastLocalMicChangeAtMs = System.currentTimeMillis();
-            lastLocalMicChangeAtMs = System.currentTimeMillis();
             if (myUserId != null) getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
                     .edit().putBoolean(micPreferenceKey(), userChoseMute).apply();
-            if (roomId != null) viewModel.setMic(roomId, !actualMicOn);
+            if (roomId != null) viewModel.setMic(roomId, !requestedMicOn);
             syncVoiceAudio(currentSeats);
             syncMicUi();
-            Toast.makeText(this, actualMicOn ? R.string.mic_on : R.string.mic_off, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, requestedMicOn ? R.string.mic_on : R.string.mic_off, Toast.LENGTH_SHORT).show();
         });
         binding.btnLock.setOnClickListener(v -> {
             if (!canManageRoom) {
