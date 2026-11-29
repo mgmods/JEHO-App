@@ -875,7 +875,7 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
             }
             bindStaffSeatBadge(holder, seat.user);
             bindAgencyRoleSeatBadge(holder, seat.user);
-            // Agency leader/host identity is text-only under the seat; dashboard images are profile-only.
+            // Agency leader/host identity uses one seat badge: dashboard image when configured, otherwise its text label.
             bindCustomDisplayRank(holder, null);
             bindRoomSupportMedal(holder, seat.user);
             if (holder.b.tvStatus != null) {
@@ -1467,6 +1467,7 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
             Glide.with(holder.itemView).clear(image);
             image.setVisibility(View.GONE);
         }
+        badge.setTag(null);
         badge.setText("");
         badge.setVisibility(View.GONE);
         if (user == null) return;
@@ -1488,10 +1489,59 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
         if (!leader && !(host && agencyRoom && roomAgencyId != null
                 && !roomAgencyId.isEmpty() && roomAgencyId.equals(memberAgencyId))) return;
 
-        String label = StaffRoleHelper.genderizeLabel(
+        final String identityRole = leader ? "agencyLeader" : "host";
+        final String fallbackLabel = StaffRoleHelper.genderizeLabel(
                 leader ? "قائد وكالة" : "مضيف", user.gender);
-        badge.setText(label);
+        badge.setTag(identityRole);
+        badge.setText(fallbackLabel);
         badge.setVisibility(View.VISIBLE);
+
+        // The dashboard image replaces this exact badge slot; never show image and text together.
+        StaffIdentityConfigCache.load(holder.itemView.getContext(), () -> {
+            if (!identityRole.equals(badge.getTag())) return;
+            StaffIdentityConfigCache.RoleIdentity identity = StaffIdentityConfigCache.get(identityRole);
+            String label = identity.label == null || identity.label.trim().isEmpty()
+                    ? fallbackLabel : identity.label.trim();
+            String imageUrl = identity.badgeUrl == null ? "" : identity.badgeUrl.trim();
+            if (!imageUrl.isEmpty() && parent != null) {
+                badge.setText(label);
+                int maxWidth = Math.max(1, Math.round(104 * holder.itemView.getResources()
+                        .getDisplayMetrics().density));
+                badge.measure(
+                        View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                int width = Math.max(1, badge.getMeasuredWidth());
+                int height = Math.max(1, badge.getMeasuredHeight());
+                ImageView target = image;
+                if (target == null) {
+                    target = new ImageView(holder.itemView.getContext());
+                    target.setTag("jeho_agency_role_badge_image");
+                    target.setScaleType(ImageView.ScaleType.FIT_XY);
+                    int index = Math.max(0, parent.indexOfChild(badge));
+                    parent.addView(target, index, new ViewGroup.LayoutParams(width, height));
+                    image = target;
+                } else {
+                    ViewGroup.LayoutParams lp = target.getLayoutParams();
+                    if (lp != null) {
+                        lp.width = width;
+                        lp.height = height;
+                        target.setLayoutParams(lp);
+                    }
+                }
+                target.setContentDescription(label);
+                target.setVisibility(View.VISIBLE);
+                badge.setVisibility(View.GONE);
+                Glide.with(holder.itemView).load(
+                        com.Dramizo.Series.util.AssetCatalog.absoluteUrl(imageUrl)).into(target);
+            } else {
+                if (image != null) {
+                    Glide.with(holder.itemView).clear(image);
+                    image.setVisibility(View.GONE);
+                }
+                badge.setText(label);
+                badge.setVisibility(View.VISIBLE);
+            }
+        });
     }
 
     private void bindStaffSeatBadge(VH holder, @Nullable com.Dramizo.Series.data.remote.dto.AuthDtos.UserDto user) {
