@@ -17537,10 +17537,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     syncMicUi();
                     if (micOn) activateSeatAudio(currentSeats);
                 } else {
-                    userChoseMute = muted;
-                    getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
-                            .edit().putBoolean("muted:" + myUserId, userChoseMute).apply();
-                    micOn = !muted;
+                    // A delayed room:mic_changed echo can describe the seat we just
+                    // left. The local user's explicit preference is authoritative;
+                    // only moderatorMuted may force the mic off remotely.
+                    micOn = !userChoseMute;
                     RoomRtcEngine.getInstance().setMicEnabled(micOn);
                     syncMicUi();
                     if (micOn) activateSeatAudio(currentSeats);
@@ -17724,6 +17724,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 RoomDtos.SeatDto selfSeat = findMySeat(currentSeats);
                 boolean moderatorMuted = selfSeat != null && selfSeat.isModeratorMuted;
                 boolean preserveUserMute = userChoseMute || moderatorMuted;
+                lastLocalMicChangeAtMs = System.currentTimeMillis();
                 micOn = !preserveUserMute;
                 RoomRtcEngine.getInstance().setMicEnabled(micOn);
                 micOn = RoomRtcEngine.getInstance().isMicEnabled();
@@ -19111,11 +19112,16 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         boolean wasSeatedBefore = isOnSeat(currentSeats);
         List<RoomDtos.SeatDto> src = currentSeats != null ? currentSeats : new ArrayList<>();
         RoomDtos.SeatDto previousSelfSeat = findMySeat(src);
-        // Carry only the user's explicit mute choice (plus moderator mute).
-        // A stale isMuted flag from the previous seat must never turn off an
-        // otherwise-open microphone when hopping to another seat.
-        boolean previousModeratorMuted = previousSelfSeat != null && previousSelfSeat.isModeratorMuted;
-        boolean shouldRemainMuted = userChoseMute || previousModeratorMuted;
+        // Mute belongs to the user, not the seat being left. Only honor a
+        // moderator mute already applied to the destination seat.
+        boolean targetModeratorMuted = false;
+        for (RoomDtos.SeatDto candidate : src) {
+            if (candidate != null && candidate.seatIndex == seatIndex) {
+                targetModeratorMuted = candidate.isModeratorMuted;
+                break;
+            }
+        }
+        boolean shouldRemainMuted = userChoseMute || targetModeratorMuted;
         List<RoomDtos.SeatDto> next = new ArrayList<>(src.size());
         boolean placed = false;
         for (RoomDtos.SeatDto s : src) {
@@ -19134,7 +19140,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 // Don't inherit the previous occupant's mute badge; retain our
                 // own explicit mute choice when hopping between seats.
                 copy.isMuted = shouldRemainMuted;
-                copy.isModeratorMuted = previousModeratorMuted;
+                copy.isModeratorMuted = targetModeratorMuted;
                 placed = true;
             }
             next.add(copy);
@@ -19146,7 +19152,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             neu.user = me;
             neu.status = "occupied";
             neu.isMuted = shouldRemainMuted;
-            neu.isModeratorMuted = previousModeratorMuted;
+            neu.isModeratorMuted = targetModeratorMuted;
             next.add(neu);
         }
         currentSeats = next;
@@ -19166,7 +19172,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             optimisticSelf.isMuted = !micOn;
             optimisticSelf.isModeratorMuted = previousModeratorMuted;
         }
-        if (previousSelfSeat != null && !previousModeratorMuted && roomId != null) {
+        lastLocalMicChangeAtMs = System.currentTimeMillis();
+        if (myUserId != null) getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
+                .edit().putBoolean("muted:" + myUserId, userChoseMute).apply();
+        if (previousSelfSeat != null && !targetModeratorMuted && roomId != null) {
             // Only persist a mic toggle when a seat already exists. On a first climb,
             // takeSeat creates the authoritative row; a preceding setMic is invalid.
             viewModel.setMic(roomId, !micOn);
