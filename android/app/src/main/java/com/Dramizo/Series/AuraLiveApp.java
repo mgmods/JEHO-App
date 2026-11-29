@@ -513,8 +513,13 @@ public class AuraLiveApp extends Application {
                         // Remember JEHO's first active capture session before another
                         // app starts recording, so a second session can be identified.
                         roomMicCaptureSessionIdBeforeExternalApp = sessionId;
-                    } else if (sessionId != roomMicCaptureSessionIdBeforeExternalApp) {
-                        externalPackageActive = true;
+                    } else {
+                        // When Android/OEM does not expose the client package, a second
+                        // unsilenced recording configuration is not enough evidence that
+                        // another app owns the microphone. JEHO can legitimately expose
+                        // more than one capture session during RTC reconnect/restore.
+                        // Only the explicit silenced state, or a different session after
+                        // JEHO has already suspended its own capture, proves external use.
                     }
                 }
             } catch (Throwable ignored) {
