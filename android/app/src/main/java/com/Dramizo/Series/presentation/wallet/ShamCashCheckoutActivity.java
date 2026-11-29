@@ -374,10 +374,10 @@ public class ShamCashCheckoutActivity extends ThemedActivity {
                             .setTitle("تم إرسال إيصالك للمراجعة")
                             .setMessage("استلمنا إيصال التحويل بنجاح. بعد مراجعة الدفع والتأكد منه، سيتم تفعيل اشتراكك أو شحن حسابك بالباقة التي اخترتها.")
                             .setCancelable(false)
-                            .setPositiveButton("ممتاز", (d, which) -> finish())
+                            .setPositiveButton("حسناً", (d, which) -> finish())
                             .create();
                     dialog.show();
-                    styleDialog(dialog);
+                    styleLightReceiptDialog(dialog);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -418,6 +418,23 @@ public class ShamCashCheckoutActivity extends ThemedActivity {
                 .create();
         dialog.show();
         styleDialog(dialog);
+    }
+
+    private void styleLightReceiptDialog(AlertDialog dialog) {
+        if (dialog == null) return;
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(
+                    new android.graphics.drawable.ColorDrawable(android.graphics.Color.WHITE));
+        }
+        TextView title = dialog.findViewById(androidx.appcompat.R.id.alertTitle);
+        TextView message = dialog.findViewById(android.R.id.message);
+        if (title != null) title.setTextColor(android.graphics.Color.BLACK);
+        if (message != null) message.setTextColor(android.graphics.Color.BLACK);
+        android.widget.Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        if (positive != null) {
+            positive.setTextColor(android.graphics.Color.BLACK);
+            positive.setAllCaps(false);
+        }
     }
 
     private void styleDialog(AlertDialog dialog) {
