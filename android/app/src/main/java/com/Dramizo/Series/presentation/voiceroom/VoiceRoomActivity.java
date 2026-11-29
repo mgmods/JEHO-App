@@ -12296,6 +12296,16 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         if (hostSeat != null && sameUser(userId, seatUserId(hostSeat))) {
             if (binding.hostCard != null) return binding.hostCard;
             if (binding.headerHostAvatarWrap != null) return binding.headerHostAvatarWrap;
+            if (binding.hostStage != null) return binding.hostStage;
+        }
+        // The persistent owner can remain on the fixed upper host stage without a
+        // numbered seat. Use that stage as the final animation target so a gift never
+        // falls back to "no occupied seat" merely because the owner has no guest row.
+        if (roomHostId != null && sameUser(userId, roomHostId)) {
+            if (binding.hostStage != null) return binding.hostStage;
+        }
+            if (binding.hostCard != null) return binding.hostCard;
+            if (binding.headerHostAvatarWrap != null) return binding.headerHostAvatarWrap;
         }
         return null;
     }
