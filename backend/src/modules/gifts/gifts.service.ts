@@ -3561,7 +3561,7 @@ export class GiftsService implements OnModuleInit, OnModuleDestroy {
       ];
       if (receiverIds.length === 0) receiverIds.push(roomHostId);
     }
-    if (receiverIds.length > 31) throw new BadRequestException('Too many gift recipients');
+    if (receiverIds.length > 32) throw new BadRequestException('Too many gift recipients');
 
     const selfGiftBlocked = await this.isSelfGiftBlocked();
     if (selfGiftBlocked && dto.includeHost === true) {
