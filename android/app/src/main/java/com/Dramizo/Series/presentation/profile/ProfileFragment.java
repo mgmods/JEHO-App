@@ -350,13 +350,24 @@ public class ProfileFragment extends Fragment {
         viewModel.loadMe();
     }
 
-    /** Agency owner identity follows the user; agency host identity remains visible on profile. */
+    /** Agency role stays beside the platform staff role on profile; dashboard artwork replaces its text. */
     private void bindMyAgencyRoleBadge(@Nullable com.Dramizo.Series.data.remote.dto.AuthDtos.UserDto user) {
         if (binding == null || binding.tvMyAgencyRoleBadge == null) return;
         TextView badge = binding.tvMyAgencyRoleBadge;
+        ViewGroup parent = badge.getParent() instanceof ViewGroup ? (ViewGroup) badge.getParent() : null;
+        ImageView existingImage = parent != null
+                ? parent.findViewWithTag("jeho_profile_agency_role_badge_image") : null;
+        final ImageView[] imageRef = new ImageView[]{existingImage};
+
+        badge.setTag(null);
         badge.setText("");
         badge.setVisibility(View.GONE);
+        if (imageRef[0] != null) {
+            com.bumptech.glide.Glide.with(badge).clear(imageRef[0]);
+            imageRef[0].setVisibility(View.GONE);
+        }
         if (user == null) return;
+
         String role = "";
         if (user.agency != null && user.agency.role != null) role = user.agency.role.trim();
         if ((role.isEmpty() || "member".equalsIgnoreCase(role))
@@ -365,12 +376,80 @@ public class ProfileFragment extends Fragment {
         }
         role = role.toLowerCase(Locale.ROOT).replace('-', '_').replace("agency_", "");
         String label = null;
-        if ("owner".equals(role) || "leader".equals(role)) label = "قائد وكالة";
-        else if ("host".equals(role)) label = "مضيف";
-        else if ("manager".equals(role) || "admin".equals(role) || "staff".equals(role)) label = "مشرف وكالة";
+        String identityRole = null;
+        if ("owner".equals(role) || "leader".equals(role)) {
+            label = "قائد وكالة";
+            identityRole = "agencyLeader";
+        } else if ("host".equals(role)) {
+            label = "مضيف";
+            identityRole = "host";
+        } else if ("manager".equals(role) || "admin".equals(role) || "staff".equals(role)) {
+            label = "مشرف وكالة";
+            identityRole = "host";
+        }
         if (label == null) return;
-        badge.setText(StaffRoleHelper.genderizeLabel(label, user.gender));
+
+        final String fallbackLabel = StaffRoleHelper.genderizeLabel(label, user.gender);
+        final String roleKey = identityRole;
+        badge.setTag(roleKey);
+        badge.setText(fallbackLabel);
         badge.setVisibility(View.VISIBLE);
+
+        com.Dramizo.Series.util.StaffIdentityConfigCache.load(requireContext(), () -> {
+            if (binding == null || !isAdded() || !roleKey.equals(badge.getTag())) return;
+            com.Dramizo.Series.util.StaffIdentityConfigCache.RoleIdentity latest =
+                    com.Dramizo.Series.util.StaffIdentityConfigCache.get(roleKey);
+            String latestLabel = latest.label == null || latest.label.trim().isEmpty()
+                    ? fallbackLabel : latest.label.trim();
+            String imageUrl = latest.badgeUrl == null ? "" : latest.badgeUrl.trim();
+
+            if (!imageUrl.isEmpty() && parent != null) {
+                badge.setText(latestLabel);
+                badge.setIncludeFontPadding(false);
+                badge.setTextSize(9);
+                badge.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+                badge.setPadding(dp(7), dp(2), dp(7), dp(2));
+                int maxWidth = Math.max(1, Math.round(180 * getResources().getDisplayMetrics().density));
+                badge.measure(
+                        View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                int width = Math.max(1, badge.getMeasuredWidth());
+                int height = Math.max(1, badge.getMeasuredHeight());
+
+                ImageView target = imageRef[0];
+                if (target == null) {
+                    target = new ImageView(requireContext());
+                    target.setTag("jeho_profile_agency_role_badge_image");
+                    target.setScaleType(ImageView.ScaleType.FIT_XY);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(width, height);
+                    lp.setMargins(0, 0, dp(4), 0);
+                    parent.addView(target, Math.max(0, parent.indexOfChild(badge)), lp);
+                    imageRef[0] = target;
+                } else {
+                    ViewGroup.LayoutParams lp = target.getLayoutParams();
+                    lp.width = width;
+                    lp.height = height;
+                    target.setLayoutParams(lp);
+                }
+                target.setContentDescription(latestLabel);
+                target.setVisibility(View.VISIBLE);
+                badge.setVisibility(View.GONE);
+                com.bumptech.glide.Glide.with(badge)
+                        .load(com.Dramizo.Series.util.AssetCatalog.absoluteUrl(imageUrl))
+                        .into(target);
+            } else {
+                if (imageRef[0] != null) {
+                    com.bumptech.glide.Glide.with(badge).clear(imageRef[0]);
+                    imageRef[0].setVisibility(View.GONE);
+                }
+                badge.setText(latestLabel);
+                badge.setVisibility(View.VISIBLE);
+            }
+        });
+    }
+
+    private int dp(int value) {
+        return Math.max(1, Math.round(value * getResources().getDisplayMetrics().density));
     }
 
     /** Loads up to five selected/earned medals as icon-only chips beside popularity. */
