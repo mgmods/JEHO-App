@@ -1514,11 +1514,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             RoomDtos.SeatDto previousMySeat = findMySeat(currentSeats);
             int previousSelfSeatIndex = previousMySeat != null ? previousMySeat.seatIndex : -1;
             boolean wasOnSeat = previousMySeat != null;
-            // Room snapshots can briefly omit a self seat while the room API and realtime
-            // roster converge. Keep the last confirmed local seat for a short grace window;
-            // explicit room:seat_left events clear this latch immediately.
-            if (wasOnSeat && !isOnSeat(seats) && lastSelfSeatConfirmedAtMs > 0L
-                    && System.currentTimeMillis() - lastSelfSeatConfirmedAtMs < 5000L) {
+            // Partial/stale room snapshots must never make the local mic leave and re-enter.
+            // Keep the last confirmed self seat until the explicit room:seat_left event clears it.
+            if (wasOnSeat && !isOnSeat(seats) && lastSelfSeatConfirmedAtMs > 0L) {
                 RoomDtos.SeatDto selfSeat = findMySeat(currentSeats);
                 if (selfSeat != null) {
                     seats = new ArrayList<>(seats);
@@ -1894,11 +1892,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         ars.setMinimized(false);
         isHost = ars.isHost() || getIntent().getBooleanExtra(EXTRA_IS_HOST, false);
         isAgencyRoom = ars.isAgencyRoom();
-        try {
-            micOn = RoomRtcEngine.getInstance().isMicEnabled();
-        } catch (Exception ignored) {
-            micOn = ars.isMicOn();
-        }
+        // Restore the last user-intended state, not a transient SDK read during reconnect.
+        micOn = ars.isMicOn() && !userChoseMute;
         roomSpeakerMuted = ars.isSpeakerMuted();
         // Preserve the pre-restore roster separately: the next HTTP refresh must not erase
         // the only good copy before we can decide whether an empty response is transient.
@@ -13657,9 +13652,12 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         }
         unmuteAudioAfterBackground();
         try {
-            // Prefer live Zego mic state (may have been toggled from notification / mini).
-            micOn = RoomRtcEngine.getInstance().isMicEnabled();
-            RoomRtcEngine.getInstance().setMicEnabled(micOn);
+            // The local intent is authoritative across Activity resumes; never replace it
+            // with a transient RTC read while the provider is reconnecting.
+            RoomDtos.SeatDto selfSeat = findMySeat(currentSeats);
+            boolean moderatorMuted = selfSeat != null && selfSeat.isModeratorMuted;
+            if (moderatorMuted) micOn = false;
+            RoomRtcEngine.getInstance().setMicEnabled(isOnSeat(currentSeats) && micOn && !moderatorMuted);
             syncMicUi();
         } catch (Exception ignored) {
         }
@@ -17574,17 +17572,20 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     RoomRtcEngine.getInstance().setMicEnabled(false);
                     syncMicUi();
                     Toast.makeText(this, "قام مشرف الغرفة بكتم المايك", Toast.LENGTH_SHORT).show();
-                } else if (System.currentTimeMillis() - lastLocalMicChangeAtMs < 2500L) {
-                    // Ignore a delayed socket echo when a newer local tap already changed the mic.
-                    micOn = !userChoseMute;
-                    RoomRtcEngine.getInstance().setMicEnabled(micOn);
-                    syncMicUi();
-                    if (micOn) activateSeatAudio(currentSeats);
-                } else {
-                    // A delayed room:mic_changed echo can describe the seat we just
-                    // left. The local user's explicit preference is authoritative;
-                    // only moderatorMuted may force the mic off remotely.
-                    micOn = !userChoseMute;
+                } else if (isOnSeat(currentSeats)) {
+                    boolean recentLocalIntent = System.currentTimeMillis() - lastLocalMicChangeAtMs < 2500L;
+                    if (!recentLocalIntent && muted && !userChoseMute) {
+                        // A server-confirmed self mute (not a moderator mute) becomes the
+                        // user's preference so later seat refreshes cannot reopen it.
+                        userChoseMute = true;
+                        getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
+                                .edit().putBoolean(micPreferenceKey(), true).apply();
+                        micOn = false;
+                    } else if (!recentLocalIntent && !muted && !userChoseMute) {
+                        micOn = true;
+                    }
+                    // Recent local taps and an existing explicit mute always win over
+                    // delayed socket echoes. Never auto-open from an off-seat echo.
                     RoomRtcEngine.getInstance().setMicEnabled(micOn);
                     syncMicUi();
                     if (micOn) activateSeatAudio(currentSeats);
@@ -17771,7 +17772,6 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 lastLocalMicChangeAtMs = System.currentTimeMillis();
                 micOn = !preserveUserMute;
                 RoomRtcEngine.getInstance().setMicEnabled(micOn);
-                micOn = RoomRtcEngine.getInstance().isMicEnabled();
                 if (!moderatorMuted && roomId != null) {
                     viewModel.setMic(roomId, !micOn);
                 }
@@ -18349,16 +18349,15 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             }
         }
         if (shouldPublish) {
-            // Music-only publish: keep mic soft-muted unless seated with micOn.
-            // Avoid repeating mic/focus transitions on every seat-state refresh.
-            boolean desiredMicEnabled = onSeat && micOn;
+            // The requested local state is authoritative. Only moderation can force
+            // it off; a transient provider read must never rewrite the user's choice.
+            if (moderatorMuted && onSeat && micOn) {
+                micOn = false;
+                syncMicUi();
+            }
+            boolean desiredMicEnabled = onSeat && micOn && !moderatorMuted;
             if (RoomRtcEngine.getInstance().isMicEnabled() != desiredMicEnabled) {
                 RoomRtcEngine.getInstance().setMicEnabled(desiredMicEnabled);
-            }
-            boolean actualMicEnabled = RoomRtcEngine.getInstance().isMicEnabled();
-            if (micOn != actualMicEnabled) {
-                micOn = actualMicEnabled;
-                syncMicUi();
             }
             if (moderatorMuted && onSeat) {
                 rtcCanPublish = false;
@@ -19151,9 +19150,6 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 || (me.hostBadgeUrl == null || me.hostBadgeUrl.isEmpty())) {
             // keep as-is; SeatAdapter self-backfill covers empty URLs
         }
-        // Snapshot BEFORE mutating currentSeats — room observer uses wasOnSeat from currentSeats
-        // and would otherwise skip the open-mic path after optimistic sit.
-        boolean wasSeatedBefore = isOnSeat(currentSeats);
         List<RoomDtos.SeatDto> src = currentSeats != null ? currentSeats : new ArrayList<>();
         RoomDtos.SeatDto previousSelfSeat = findMySeat(src);
         // Mute belongs to the user, not the seat being left. Only honor a
@@ -19206,9 +19202,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         micOn = !shouldRemainMuted;
         try {
             RoomRtcEngine.getInstance().setMicEnabled(micOn);
-            micOn = RoomRtcEngine.getInstance().isMicEnabled();
         } catch (Exception micError) {
-            micOn = false;
+            // Keep the user's intended state; RTC reconnect will re-apply it.
             android.util.Log.w("VoiceRoom", "optimistic mic state apply failed", micError);
         }
         RoomDtos.SeatDto optimisticSelf = findMySeat(currentSeats);
