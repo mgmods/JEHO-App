@@ -136,9 +136,15 @@ public class NotificationsActivity extends ThemedActivity {
         int pad = Math.round(18 * getResources().getDisplayMetrics().density);
         content.setPadding(pad, pad, pad, pad);
         addShamCashReviewLine(content, "اسم المستخدم", notificationValue(n, "userName"));
-        addShamCashReviewLine(content, "ID الحساب", notificationValue(n, "userPublicId"));
+        String accountId = notificationValue(n, "userPublicId");
+        if (accountId == null) accountId = notificationValue(n, "userId");
+        addShamCashReviewLine(content, "ID الحساب", accountId);
         addShamCashReviewLine(content, "معرّف الطلب", orderId);
         addShamCashReviewLine(content, "الباقة", notificationValue(n, "sku"));
+        String packagePrice = notificationValue(n, "amountFiat");
+        String currency = notificationValue(n, "currency");
+        addShamCashReviewLine(content, "قيمة الباقة", packagePrice == null ? null
+                : packagePrice + " " + (currency == null ? "" : currency));
         addShamCashReviewLine(content, "الكوينز المستحقة", notificationValue(n, "totalCoins"));
         addShamCashReviewLine(content, "اسم المرسل في الحوالة", notificationValue(n, "senderName"));
         addShamCashReviewLine(content, "المبلغ المحوّل", notificationValue(n, "amountSent"));
