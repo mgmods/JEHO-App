@@ -686,50 +686,115 @@ public class MessageAdapter extends RecyclerView.Adapter<MessageAdapter.VH> {
         }
     }
 
-    /** Small agency-club identity chip shown with messages from active club members. */
+    /**
+     * Native role identities beside the sender name.
+     * Staff role is shown first when present, then the agency role. A dashboard
+     * image replaces its text in the exact measured text slot; it never renders
+     * image + label together and never changes the message layout.
+     */
     private void bindAgencyClubBadge(@NonNull VH holder, @NonNull ChatDtos.MessageDto msg, boolean mine) {
         if (!(holder.b.rowBadges instanceof LinearLayout)) return;
         LinearLayout row = (LinearLayout) holder.b.rowBadges;
         row.removeAllViews();
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
+
         AuthDtos.UserDto user = mine ? me : msg.sender;
-        AuthDtos.UserDto.AgencySnip agency = user != null ? user.agency : null;
-        AuthDtos.AgencyClubDto club = user != null ? user.agencyClub : null;
-        String role = agency != null && agency.role != null
-                ? agency.role.trim().toLowerCase(java.util.Locale.ROOT)
-                : (club != null && club.role != null
-                    ? club.role.trim().toLowerCase(java.util.Locale.ROOT) : "");
-        boolean female = user != null && "female".equalsIgnoreCase(user.gender);
-        String roleLabel;
-        if ("owner".equals(role) || "leader".equals(role)) {
-            roleLabel = female ? "قائدة الوكالة" : "قائد الوكالة";
-        } else if ("host".equals(role) || "member".equals(role)) {
-            roleLabel = female ? "مضيفة" : "مضيف";
-        } else {
+        if (user == null) {
             row.setVisibility(View.GONE);
             return;
         }
-        // Messages show a plain role label only: no dashboard image and no agency name.
-        TextView chip = new TextView(holder.itemView.getContext());
-        chip.setText("♛ " + roleLabel);
-        chip.setTextColor(0xFF805A19);
-        // Slightly reduce the badge footprint without changing its row, order,
-        // alignment, or surrounding message layout.
-        chip.setTextSize(9);
-        chip.setTypeface(null, android.graphics.Typeface.BOLD);
-        int horizontal = dp(holder, 8);
-        chip.setPadding(horizontal, dp(holder, 2), horizontal, dp(holder, 2));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFFFFF4D7);
-        bg.setCornerRadius(dp(holder, 10));
-        bg.setStroke(dp(holder, 1), 0xFFE6C477);
-        chip.setBackground(bg);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
-        row.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        row.setVisibility(View.VISIBLE);
-        row.addView(chip, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(holder, 19)));
+
+        String staffRole = StaffRoleHelper.normalize(user);
+        String agencyRole = "";
+        if (user.agency != null && user.agency.role != null) {
+            agencyRole = user.agency.role.trim().toLowerCase(java.util.Locale.ROOT);
+        }
+        if ((agencyRole.isEmpty() || "member".equals(agencyRole))
+                && user.agencyClub != null && user.agencyClub.role != null) {
+            agencyRole = user.agencyClub.role.trim().toLowerCase(java.util.Locale.ROOT);
+        }
+
+        if (StaffRoleHelper.isStaff(user)) {
+            addRoleIdentityChip(holder, row, staffRole, StaffRoleHelper.badgeAr(user));
+        }
+
+        if ("owner".equals(agencyRole) || "leader".equals(agencyRole)) {
+            addRoleIdentityChip(holder, row, "agencyLeader",
+                    StaffRoleHelper.genderizeLabel("قائد وكالة", user.gender));
+        } else if ("host".equals(agencyRole) || "member".equals(agencyRole)) {
+            addRoleIdentityChip(holder, row, "host",
+                    StaffRoleHelper.genderizeLabel("مضيف", user.gender));
+        }
+
+        row.setVisibility(row.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private void addRoleIdentityChip(@NonNull VH holder, @NonNull LinearLayout row,
+                                     @NonNull String identityRole, @NonNull String fallbackLabel) {
+        StaffIdentityConfigCache.RoleIdentity identity = StaffIdentityConfigCache.get(identityRole);
+        String label = identity.label == null || identity.label.trim().isEmpty()
+                ? fallbackLabel : identity.label.trim();
+
+        TextView measure = new TextView(holder.itemView.getContext());
+        measure.setText(label);
+        measure.setTextSize(9);
+        measure.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        measure.setIncludeFontPadding(false);
+        measure.setPadding(dp(holder, 7), dp(holder, 2), dp(holder, 7), dp(holder, 2));
+        measure.measure(
+                View.MeasureSpec.makeMeasureSpec(dp(holder, 180), View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int width = Math.max(dp(holder, 1), measure.getMeasuredWidth());
+        int height = Math.max(dp(holder, 18), measure.getMeasuredHeight());
+
+        String imageUrl = identity.badgeUrl == null ? "" : identity.badgeUrl.trim();
+        if (!imageUrl.isEmpty()) {
+            ImageView image = new ImageView(holder.itemView.getContext());
+            image.setTag("jeho_message_role_badge_" + identityRole);
+            image.setScaleType(ImageView.ScaleType.FIT_XY);
+            image.setContentDescription(label);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(width, height);
+            lp.setMargins(0, 0, dp(holder, 4), 0);
+            image.setLayoutParams(lp);
+            row.addView(image);
+            Glide.with(holder.itemView).load(
+                    com.Dramizo.Series.util.AssetCatalog.absoluteUrl(imageUrl)).into(image);
+        } else {
+            GradientDrawable bg = new GradientDrawable();
+            if ((StaffRoleHelper.SUPER.equals(identityRole) || StaffRoleHelper.ADMIN.equals(identityRole) || StaffRoleHelper.MANAGER.equals(identityRole))) {
+                bg.setColor(StaffRoleHelper.SUPER.equals(identityRole) ? 0xFFFFF3D0 : 0xFFEFF3F8);
+                bg.setStroke(dp(holder, 1),
+                        StaffRoleHelper.SUPER.equals(identityRole) ? 0xFFE5C26A : 0xFFD4DCE7);
+            } else {
+                bg.setColor(0xFFFFF4D7);
+                bg.setStroke(dp(holder, 1), 0xFFE6C477);
+            }
+            bg.setCornerRadius(dp(holder, 10));
+            measure.setBackground(bg);
+            measure.setText(label);
+            measure.setTextColor(StaffRoleHelper.isStaffRole(identityRole)
+                    ? (StaffRoleHelper.SUPER.equals(identityRole) ? 0xFF805A19 : 0xFF53627A)
+                    : 0xFF805A19);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(width, height);
+            lp.setMargins(0, 0, dp(holder, 4), 0);
+            measure.setLayoutParams(lp);
+            row.addView(measure);
+        }
+
+        StaffIdentityConfigCache.load(holder.itemView.getContext(), () -> {
+            int position = row.indexOfChild(row.findViewWithTag("jeho_message_role_badge_" + identityRole));
+            StaffIdentityConfigCache.RoleIdentity latest = StaffIdentityConfigCache.get(identityRole);
+            String latestImage = latest.badgeUrl == null ? "" : latest.badgeUrl.trim();
+            if (latestImage.isEmpty() || position < 0) return;
+            View old = row.getChildAt(position);
+            if (!(old instanceof ImageView)) return;
+            Glide.with(holder.itemView).load(
+                    com.Dramizo.Series.util.AssetCatalog.absoluteUrl(latestImage)).into((ImageView) old);
+        });
+    }
+    private int dp(@NonNull VH holder, int value) {
+        return Math.max(1, Math.round(value * holder.itemView.getResources().getDisplayMetrics().density));
     }
 
     /** Text / meta ink for light peer, rose me, and VIP skins. */
