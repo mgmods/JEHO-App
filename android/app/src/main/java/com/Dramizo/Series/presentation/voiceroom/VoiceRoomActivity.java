@@ -1084,18 +1084,14 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                         Toast.LENGTH_SHORT).show();
                 return;
             }
-            // The local intent is authoritative for the next tap; SDK reads can lag
-            // briefly during seat changes and must not make the button toggle twice.
+            // The local intent is authoritative for the next tap. The RTC engine
+            // applies capture asynchronously (especially LiveKit), so reading
+            // isMicEnabled() immediately after setMicEnabled() can return the
+            // previous state and falsely report "الميكروفون مشغول".
             RoomRtcEngine.getInstance().setMicEnabled(requestedMicOn);
-            boolean actualMicOn = RoomRtcEngine.getInstance().isMicEnabled();
-            if (requestedMicOn && !actualMicOn) {
-                micOn = false;
-                syncMicUi();
-                Toast.makeText(this, "الميكروفون مشغول من تطبيق آخر؛ سيُفتح عند تحريره", Toast.LENGTH_LONG).show();
-                return;
-            }
-            micOn = actualMicOn;
-            userChoseMute = !actualMicOn;
+            micOn = requestedMicOn;
+            userChoseMute = !requestedMicOn;
+            lastLocalMicChangeAtMs = System.currentTimeMillis();
             lastLocalMicChangeAtMs = System.currentTimeMillis();
             if (myUserId != null) getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
                     .edit().putBoolean(micPreferenceKey(), userChoseMute).apply();
@@ -12997,11 +12993,34 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     @NonNull
     private List<String> collectOccupiedMicUserIds() {
         List<String> out = new ArrayList<>();
-        if (currentSeats == null) return out;
-        for (RoomDtos.SeatDto seat : currentSeats) {
-            String uid = seatUserId(seat);
-            if (uid == null || uid.isEmpty()) continue;
-            if (!out.contains(uid)) out.add(uid);
+        if (currentSeats != null) {
+            for (RoomDtos.SeatDto seat : currentSeats) {
+                String uid = seatUserId(seat);
+                if (uid == null || uid.isEmpty()) continue;
+                if (!out.contains(uid)) out.add(uid);
+            }
+        }
+
+        // The persistent room owner may live on the fixed upper host stage and
+        // therefore have no numbered guest seat. Gift targeting must still treat
+        // that account as a valid destination; the animation resolver already
+        // knows how to resolve the upper host card/stage view.
+        RoomDtos.RoomDto room = viewModel != null ? viewModel.getRoom().getValue() : null;
+        String roomOwnerId = room != null ? room.hostId : null;
+        if ((roomOwnerId == null || roomOwnerId.isEmpty()) && roomHostId != null) {
+            roomOwnerId = roomHostId;
+        }
+        if (roomOwnerId != null && !roomOwnerId.isEmpty()
+                && !out.contains(roomOwnerId)) {
+            out.add(roomOwnerId);
+        }
+
+        // If a different user is the active broadcaster on the fixed host stage,
+        // keep that user a valid gift destination as well.
+        String activeHostId = room != null ? room.activeHostId : null;
+        if (activeHostId != null && !activeHostId.isEmpty()
+                && !out.contains(activeHostId)) {
+            out.add(activeHostId);
         }
         return out;
     }
