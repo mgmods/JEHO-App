@@ -149,7 +149,30 @@
     <div class="glass p-3 mb-3">
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
         <div>
-          <h5 class="mb-1">هوية أدوار الوكالة</h5>
+          <h5 class="mb-1">    <div class="glass p-3 mb-3">
+      <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap">
+        <div>
+          <h5 class="mb-1">زر فتح الوكالة داخل التطبيق</h5>
+          <div class="small text-muted">يتحكم هذا المفتاح بظهور زر «وكالة» للمستخدمين العاديين فقط، ولا يعطل الوكالة أو العضويات أو صلاحيات قائد/مضيف الوكالة.</div>
+        </div>
+        <div class="form-check form-switch">
+          <input id="agencyProfileButtonEnabled" v-model="profileAgencyButtonEnabled" class="form-check-input" type="checkbox" />
+          <label class="form-check-label fw-semibold" for="agencyProfileButtonEnabled">
+            {{ profileAgencyButtonEnabled ? 'تشغيل الزر' : 'إيقاف الزر' }}
+          </label>
+        </div>
+      </div>
+      <div class="small mt-2" :class="profileAgencyButtonEnabled ? 'text-success' : 'text-warning'">
+        {{ profileAgencyButtonEnabled ? 'الزر ظاهر للمستخدمين العاديين، ويظل ظاهراً تلقائياً لأصحاب أدوار الوكالة الفعالة.' : 'الزر مخفي عن المستخدمين العاديين فقط، ويظل ظاهراً تلقائياً لأصحاب أدوار الوكالة الفعالة.' }}
+      </div>
+      <div class="d-flex justify-content-end mt-3">
+        <button type="button" class="btn btn-aurora btn-sm" :disabled="profileAgencyButtonSaving" @click="saveProfileAgencyButton">
+          {{ profileAgencyButtonSaving ? 'جارٍ الحفظ…' : 'حفظ إعداد زر الوكالة' }}
+        </button>
+      </div>
+    </div>
+
+هوية أدوار الوكالة</h5>
           <div class="small text-muted">ارفع شارة قائد الوكالة وشارة المضيف أو ضع رابط الصورة. تُحفظ على الخادم وتبقى بعد تحديث الداشبورد.</div>
         </div>
         <span class="badge bg-light text-dark border">قائد الوكالة · مضيف</span>
@@ -502,6 +525,8 @@ const agencyRoleAssets = [
 const agencyRoleBadges = reactive({ leaderBadgeUrl: '', hostBadgeUrl: '' })
 const agencyRoleSaving = ref(false)
 const agencyRoleUploading = ref('')
+const profileAgencyButtonEnabled = ref(true)
+const profileAgencyButtonSaving = ref(false)
 
 const pricing = reactive({
   createPriceCoins: 50000,
@@ -731,6 +756,32 @@ function parseAgencyRoleBadges(raw) {
     agencyRoleBadges.leaderBadgeUrl = ''
     agencyRoleBadges.hostBadgeUrl = ''
   }
+}
+
+async function loadProfileAgencyButton() {
+  const { data, error: err } = await settingsApi.get()
+  if (err) { error.value = err.message; return }
+  const rows = Array.isArray(data) ? data : (data?.data || [])
+  const row = Array.isArray(rows) ? rows.find((item) => item?.key === 'features.profile_agency_button_enabled') : null
+  const raw = String(row?.value ?? 'true').trim().toLowerCase()
+  profileAgencyButtonEnabled.value = !['false', '0', 'no', 'off'].includes(raw)
+}
+
+async function saveProfileAgencyButton() {
+  profileAgencyButtonSaving.value = true
+  error.value = ''
+  try {
+    const { error: err } = await settingsApi.update({
+      'features.profile_agency_button_enabled': String(!!profileAgencyButtonEnabled.value),
+    })
+    if (err) throw new Error(err.message || 'تعذر حفظ إعداد زر الوكالة.')
+    await loadProfileAgencyButton()
+    success.value = 'تم حفظ إعداد ظهور زر الوكالة في التطبيق.'
+    toast().success(success.value)
+  } catch (e) {
+    error.value = e?.message || 'تعذر حفظ إعداد زر الوكالة.'
+    toast().danger(error.value)
+  } finally { profileAgencyButtonSaving.value = false }
 }
 
 async function loadAgencyRoleBadges() {
@@ -1166,6 +1217,7 @@ async function savePricing() {
 }
 
 onMounted(async () => {
+  await loadProfileAgencyButton()
   await Promise.all([loadPricing(), loadAgencyRoleBadges()])
   await Promise.all([load(), loadApplications()])
 })
