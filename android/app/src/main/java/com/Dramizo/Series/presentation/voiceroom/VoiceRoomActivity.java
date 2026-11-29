@@ -660,7 +660,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         isHost = getIntent().getBooleanExtra(EXTRA_IS_HOST, false);
         myUserId = ContainerProvider.from(this).getSessionManager().getUserId();
         userChoseMute = myUserId != null && getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
-                .getBoolean("muted:" + myUserId, false);
+                .getBoolean(micPreferenceKey(), false);
         refreshMysteriousManMedia();
         // Critical path: HTTP join overlaps layout inflate.
         // Prefer room join started from Home/Search before Activity open (RoomJoinPrefetch).
@@ -1090,7 +1090,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             userChoseMute = !actualMicOn;
             lastLocalMicChangeAtMs = System.currentTimeMillis();
             if (myUserId != null) getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
-                    .edit().putBoolean("muted:" + myUserId, userChoseMute).apply();
+                    .edit().putBoolean(micPreferenceKey(), userChoseMute).apply();
             if (roomId != null) viewModel.setMic(roomId, !actualMicOn);
             syncVoiceAudio(currentSeats);
             syncMicUi();
@@ -1699,7 +1699,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         if (session == null || exiting || isFinishing() || zegoLoggedIn) return;
         if (myUserId != null) {
             userChoseMute = getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
-                    .getBoolean("muted:" + myUserId, userChoseMute);
+                    .getBoolean(micPreferenceKey(), userChoseMute);
         }
         zegoLoggedIn = true;
         RoomRtcEngine.getInstance().applyJoinSession(
@@ -10295,6 +10295,14 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         ViewCompat.requestApplyInsets(binding.getRoot());
     }
 
+    /** Mute intent is scoped to the current room and account: seat hops preserve it,
+     * while a fresh room starts with the microphone open by default. */
+    private String micPreferenceKey() {
+        String roomKey = roomId != null && !roomId.trim().isEmpty() ? roomId.trim() : "unknown-room";
+        String userKey = myUserId != null && !myUserId.trim().isEmpty() ? myUserId.trim() : "unknown-user";
+        return "muted:" + roomKey + ":" + userKey;
+    }
+
     private void syncMicUi() {
         if (binding == null || binding.imgMicIcon == null) return;
         // Mic control only while seated (TikTok-style: viewers don't get a mic button).
@@ -13766,7 +13774,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         micOn = false;
         // Reload the account-level mute preference when the next room session attaches.
         userChoseMute = myUserId != null && getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
-                .getBoolean("muted:" + myUserId, false);
+                .getBoolean(micPreferenceKey(), false);
         lastSelfSeatConfirmedAtMs = 0L;
         zegoLoggedIn = false;
         realtimeJoined = false;
@@ -19170,11 +19178,11 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         RoomDtos.SeatDto optimisticSelf = findMySeat(currentSeats);
         if (optimisticSelf != null) {
             optimisticSelf.isMuted = !micOn;
-            optimisticSelf.isModeratorMuted = previousModeratorMuted;
+            optimisticSelf.isModeratorMuted = targetModeratorMuted;
         }
         lastLocalMicChangeAtMs = System.currentTimeMillis();
         if (myUserId != null) getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
-                .edit().putBoolean("muted:" + myUserId, userChoseMute).apply();
+                .edit().putBoolean(micPreferenceKey(), userChoseMute).apply();
         if (previousSelfSeat != null && !targetModeratorMuted && roomId != null) {
             // Only persist a mic toggle when a seat already exists. On a first climb,
             // takeSeat creates the authoritative row; a preceding setMic is invalid.
