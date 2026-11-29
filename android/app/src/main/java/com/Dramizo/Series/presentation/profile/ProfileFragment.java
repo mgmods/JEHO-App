@@ -920,15 +920,81 @@ public class ProfileFragment extends Fragment {
         String role = StaffRoleHelper.normalize(user);
         boolean isStaff = StaffRoleHelper.isStaff(user);
         if (binding.tvStaffBadge != null) {
+            String badgeRole = role;
+            String fallbackLabel = StaffRoleHelper.badgeAr(user);
+            com.Dramizo.Series.util.StaffIdentityConfigCache.RoleIdentity identity =
+                    com.Dramizo.Series.util.StaffIdentityConfigCache.get(badgeRole);
+            String label = identity.label == null || identity.label.trim().isEmpty()
+                    ? fallbackLabel : identity.label.trim();
+            ViewGroup parent = binding.tvStaffBadge.getParent() instanceof ViewGroup
+                    ? (ViewGroup) binding.tvStaffBadge.getParent() : null;
+            ImageView image = parent != null
+                    ? parent.findViewWithTag("jeho_profile_staff_role_badge_image") : null;
+            final ImageView[] imageRef = new ImageView[]{image};
+            binding.tvStaffBadge.setTag(badgeRole);
             if (isStaff) {
-                binding.tvStaffBadge.setVisibility(View.VISIBLE);
-                binding.tvStaffBadge.setText(StaffRoleHelper.badgeAr(user));
+                binding.tvStaffBadge.setText(label);
                 binding.tvStaffBadge.setBackgroundResource(
                         StaffRoleHelper.SUPER.equals(role)
                                 ? R.drawable.bg_chip_staff_super
                                 : R.drawable.bg_chip_staff_manager);
+                binding.tvStaffBadge.setVisibility(View.VISIBLE);
             } else {
                 binding.tvStaffBadge.setVisibility(View.GONE);
+                binding.tvStaffBadge.setText("");
+                if (imageRef[0] != null) {
+                    com.bumptech.glide.Glide.with(binding.tvStaffBadge).clear(imageRef[0]);
+                    imageRef[0].setVisibility(View.GONE);
+                }
+            }
+            if (isStaff) {
+                com.Dramizo.Series.util.StaffIdentityConfigCache.load(requireContext(), () -> {
+                    if (binding == null || !isAdded()
+                            || !badgeRole.equals(binding.tvStaffBadge.getTag())) return;
+                    com.Dramizo.Series.util.StaffIdentityConfigCache.RoleIdentity latest =
+                            com.Dramizo.Series.util.StaffIdentityConfigCache.get(badgeRole);
+                    String latestLabel = latest.label == null || latest.label.trim().isEmpty()
+                            ? fallbackLabel : latest.label.trim();
+                    String imageUrl = latest.badgeUrl == null ? "" : latest.badgeUrl.trim();
+                    if (!imageUrl.isEmpty() && parent != null) {
+                        binding.tvStaffBadge.setText(latestLabel);
+                        binding.tvStaffBadge.setIncludeFontPadding(false);
+                        binding.tvStaffBadge.measure(
+                                View.MeasureSpec.makeMeasureSpec(dp(180), View.MeasureSpec.AT_MOST),
+                                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                        int width = Math.max(1, binding.tvStaffBadge.getMeasuredWidth());
+                        int height = Math.max(1, binding.tvStaffBadge.getMeasuredHeight());
+                        ImageView target = imageRef[0];
+                        if (target == null) {
+                            target = new ImageView(requireContext());
+                            target.setTag("jeho_profile_staff_role_badge_image");
+                            target.setScaleType(ImageView.ScaleType.FIT_XY);
+                            ViewGroup.LayoutParams lp = new LinearLayout.LayoutParams(width, height);
+                            parent.addView(target, Math.max(0, parent.indexOfChild(binding.tvStaffBadge)), lp);
+                            imageRef[0] = target;
+                        } else {
+                            ViewGroup.LayoutParams lp = target.getLayoutParams();
+                            if (lp != null) {
+                                lp.width = width;
+                                lp.height = height;
+                                target.setLayoutParams(lp);
+                            }
+                        }
+                        target.setContentDescription(latestLabel);
+                        target.setVisibility(View.VISIBLE);
+                        binding.tvStaffBadge.setVisibility(View.GONE);
+                        com.bumptech.glide.Glide.with(binding.tvStaffBadge)
+                                .load(com.Dramizo.Series.util.AssetCatalog.absoluteUrl(imageUrl))
+                                .into(target);
+                    } else {
+                        if (imageRef[0] != null) {
+                            com.bumptech.glide.Glide.with(binding.tvStaffBadge).clear(imageRef[0]);
+                            imageRef[0].setVisibility(View.GONE);
+                        }
+                        binding.tvStaffBadge.setText(latestLabel);
+                        binding.tvStaffBadge.setVisibility(View.VISIBLE);
+                    }
+                });
             }
         }
         if (binding.btnOpenSuperAdminDashboard != null) {
