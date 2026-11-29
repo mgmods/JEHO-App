@@ -296,6 +296,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     /** True only after the user taps mute — survives refresh / WhatsApp return. */
     private boolean userChoseMute = false;
     private long lastLocalMicChangeAtMs = 0L;
+    /** Debounces duplicate taps while the RTC engine applies a local mic transition. */
+    private long lastMicToggleTapAtMs = 0L;
     /** Prevents transient seat refreshes from re-toggling the microphone on/off. */
     private boolean micStateInitializedForRoom = false;
     /** Last confirmed self-seat time; short stale-snapshot grace prevents mic publish flapping. */
@@ -1066,18 +1068,24 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         });
 
         binding.btnMic.setOnClickListener(v -> {
+            long tapNow = System.currentTimeMillis();
+            // Ignore duplicate taps while the SDK and the room roster are converging.
+            if (tapNow - lastMicToggleTapAtMs < 350L) return;
+            lastMicToggleTapAtMs = tapNow;
             RoomDtos.SeatDto mySeat = findMySeat(currentSeats);
             if (mySeat == null) {
                 Toast.makeText(this, "اصعد على مقعد قبل تشغيل المايك", Toast.LENGTH_SHORT).show();
                 return;
             }
-            if (!micOn && mySeat.isModeratorMuted) {
+            boolean requestedMicOn = !micOn;
+            if (requestedMicOn && mySeat.isModeratorMuted) {
                 Toast.makeText(this,
                         "الميكروفون مكتوم من المشرف حتى يسمح لك",
                         Toast.LENGTH_SHORT).show();
                 return;
             }
-            boolean requestedMicOn = !RoomRtcEngine.getInstance().isMicEnabled();
+            // The local intent is authoritative for the next tap; SDK reads can lag
+            // briefly during seat changes and must not make the button toggle twice.
             RoomRtcEngine.getInstance().setMicEnabled(requestedMicOn);
             boolean actualMicOn = RoomRtcEngine.getInstance().isMicEnabled();
             if (requestedMicOn && !actualMicOn) {
@@ -1553,10 +1561,15 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             if (nowOnSeat) lastSelfSeatConfirmedAtMs = System.currentTimeMillis();
             RoomDtos.SeatDto mySeat = findMySeat(seats);
 
+            // A stale roster snapshot can briefly report the previous seat after a hop.
+            // Never let it override a fresh local mic intent; moderator mute remains absolute.
+            boolean recentLocalMicIntent = lastLocalMicChangeAtMs > 0L
+                    && System.currentTimeMillis() - lastLocalMicChangeAtMs < 3000L;
             // New seat assignment: open mic unless moderator-muted or user already chose mute.
             boolean selfSeatChanged = nowOnSeat && mySeat != null
                     && (!wasOnSeat || previousSelfSeatIndex != mySeat.seatIndex);
-            if (nowOnSeat && (selfSeatChanged || !micStateInitializedForRoom)) {
+            if (nowOnSeat && (selfSeatChanged || !micStateInitializedForRoom)
+                    && !recentLocalMicIntent) {
                 boolean modMuted = mySeat != null && mySeat.isModeratorMuted;
                 try {
                     if (modMuted || userChoseMute) {
@@ -1572,7 +1585,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 }
                 micStateInitializedForRoom = true;
                 Toast.makeText(this, isHost ? "أنت المبدع على المايك" : "أنت على المايك الآن", Toast.LENGTH_SHORT).show();
-            } else if (!nowOnSeat && wasOnSeat) {
+            } else if (!nowOnSeat && wasOnSeat && !recentLocalMicIntent) {
                 micOn = false;
                 micStateInitializedForRoom = false;
                 // Keep the user's explicit mute preference across seat changes and room re-entry.
@@ -10316,13 +10329,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             updateHostMuteBadge();
             return;
         }
-        // The SDK is the source of truth. A local toggle can be rejected while another
-        // recorder owns capture; never paint an open mic until RTC confirms publishing input.
-        try {
-            micOn = RoomRtcEngine.getInstance().isMicEnabled();
-        } catch (Exception ignored) {
-            micOn = false;
-        }
+        // Keep the last confirmed local state. The click handler and RTC callbacks update
+        // this value; polling the SDK during a seat transition can briefly return stale state
+        // and make the icon flash open/closed even though the user did not toggle it.
         if (seatAdapter != null) seatAdapter.setSelfMicMuted(!micOn);
         lastMicUiState = micOn;
         binding.imgMicIcon.setImageResource(

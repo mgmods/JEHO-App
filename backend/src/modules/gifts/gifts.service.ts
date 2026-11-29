@@ -3546,9 +3546,15 @@ export class GiftsService implements OnModuleInit, OnModuleDestroy {
     let receiverIds: string[];
     if (dto.includeHost === true) {
       const occupiedSeats = await this.seatsRepo.find({ where: { roomId: dto.roomId } });
+      const explicitlySelectedIds = Array.isArray(dto.receiverIds) ? dto.receiverIds : [];
       receiverIds = [
-        ...new Set(occupiedSeats.map((seat) => String(seat.userId || '').trim()).filter(Boolean)),
+        ...new Set([
+          ...occupiedSeats.map((seat) => String(seat.userId || '').trim()),
+          ...explicitlySelectedIds.map((id) => String(id || '').trim()),
+        ].filter(Boolean)),
       ];
+      // Always deliver the all-mic host share to the persistent room owner, even
+      // when the owner is shown on the fixed upper stage and has no numbered seat.
       if (!receiverIds.includes(roomHostId)) receiverIds.push(roomHostId);
       // The active broadcaster may differ from the persistent room owner and
       // may be on the fixed host stage rather than a numbered seat. Include both.
