@@ -1489,7 +1489,7 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
                 && !roomAgencyId.isEmpty() && roomAgencyId.equals(memberAgencyId))) return;
 
         String label = StaffRoleHelper.genderizeLabel(
-                leader ? "قائد الوكالة" : "مضيف", user.gender);
+                leader ? "قائد وكالة" : "مضيف", user.gender);
         badge.setText(label);
         badge.setVisibility(View.VISIBLE);
     }
@@ -1513,7 +1513,7 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
                 ? (ViewGroup) holder.b.tvStaffSeatBadge.getParent() : null;
         ImageView roleImage = parent != null ? parent.findViewWithTag("jeho_staff_role_badge_image") : null;
         final ImageView[] roleImageRef = new ImageView[]{roleImage};
-        String role = resolveSeatIdentityRole(user);
+        String role = StaffRoleHelper.normalize(user);
         if (user == null || role.isEmpty() || StaffRoleHelper.NONE.equals(role)) {
             holder.b.tvStaffSeatBadge.setVisibility(View.GONE);
             holder.b.tvStaffSeatBadge.setTag(null);
@@ -1571,21 +1571,6 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
                 } catch (Exception ignored) { }
             }
         });
-    }
-
-    /** Resolve the configured visual identity for the room owner and agency leader as well as platform staff. */
-    private String resolveSeatIdentityRole(@Nullable AuthDtos.UserDto user) {
-        if (user == null) return StaffRoleHelper.NONE;
-        String staffRole = StaffRoleHelper.normalize(user);
-        if (!StaffRoleHelper.NONE.equals(staffRole)) return staffRole;
-        if (user.agency != null && "owner".equalsIgnoreCase(
-                user.agency.role == null ? "" : user.agency.role.trim())) {
-            return "agencyLeader";
-        }
-        if (hostUserId != null && user.id != null && hostUserId.equals(user.id)) {
-            return "host";
-        }
-        return StaffRoleHelper.NONE;
     }
 
     private void bindSpeaking(VH holder, boolean speaking) {
