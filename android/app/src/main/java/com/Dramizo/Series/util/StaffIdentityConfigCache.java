@@ -139,7 +139,7 @@ public final class StaffIdentityConfigCache {
         if (StaffRoleHelper.ADMIN.equals(role)) return new RoleIdentity("Admin", "#9AA8C7", "", "", "", "", "");
         if (StaffRoleHelper.MANAGER.equals(role)) return new RoleIdentity("Manager", "#37A889", "", "", "", "", "");
         if ("rechargeAgent".equals(role)) return new RoleIdentity("وكيل شحن", "#D8B35B", "", "", "", "", "");
-        if ("agencyLeader".equals(role)) return new RoleIdentity("قائد الوكالة", "#D8B35B", "", "", "", "", "");
+        if ("agencyLeader".equals(role)) return new RoleIdentity("قائد وكالة", "#D8B35B", "", "", "", "", "");
         if ("host".equals(role)) return new RoleIdentity("مضيف", "#37A889", "", "", "", "", "");
         return new RoleIdentity("", "#6B4CC2", "", "", "", "", "");
     }
