@@ -3812,13 +3812,13 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     const room = await this.roomsRepo.findOne({ where: { id: roomId } });
     if (!room) throw new NotFoundException('Room not found');
     // Owner may leave a seat when switching; closing the room is a separate path.
-    await this.clearUserSeat(roomId, userId);
+    const previousSeatIndex = await this.clearUserSeat(roomId, userId);
     this.notifyRoomUpdated(roomId);
     const member = await this.memberIdentity(userId);
     this.realtimeGateway.emitToRoom(roomId, 'room:event', {
       roomId,
       event: 'room:seat_left',
-      payload: { roomId, ...member },
+      payload: { roomId, ...member, seatIndex: previousSeatIndex },
       at: new Date().toISOString(),
     });
     void this.syncPersonalRoomEmptyState(roomId).catch(() => undefined);
@@ -3875,6 +3875,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     const seatLeftPayload = {
       ...member,
       userId,
+      seatIndex: removal.seatIndex,
       forced: true,
       reason: reason || 'moderator',
     };
@@ -3988,10 +3989,10 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     return result;
   }
 
-  private async clearUserSeat(roomId: string, userId: string) {
+  private async clearUserSeat(roomId: string, userId: string): Promise<number | null> {
     // Use the same per-user lock as takeSeat and setMic so leave cannot race
     // with a seat hop or a mute write and restore an obsolete seat row.
-    await this.dataSource.transaction(async (manager) => {
+    const previousSeatIndex = await this.dataSource.transaction(async (manager) => {
       await manager.query(
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
         [`room-seat-map:${roomId}`],
@@ -4000,6 +4001,11 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
         [`room-seat:${roomId}:${userId}`],
       );
+      const previousSeats = await manager.find(RoomSeat, {
+        where: { roomId, userId },
+        order: { seatIndex: 'ASC' },
+        lock: { mode: 'pessimistic_write' },
+      });
       await manager.update(
         RoomSeat,
         { roomId, userId },
@@ -4010,8 +4016,10 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
           isModeratorMuted: false,
         },
       );
+      return previousSeats.length ? Number(previousSeats[0].seatIndex) : null;
     });
     await this.seatSignalsRepo.delete({ roomId, userId });
+    return previousSeatIndex;
   }
 
   async setCohost(roomId: string, hostId: string, dto: SetCohostDto) {

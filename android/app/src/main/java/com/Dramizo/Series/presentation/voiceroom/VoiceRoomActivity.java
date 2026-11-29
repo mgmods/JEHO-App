@@ -17823,10 +17823,21 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             boolean forced = payload.has("forced")
                     && !payload.get("forced").isJsonNull()
                     && payload.get("forced").getAsBoolean();
+            int leftSeatIndex = memberInt(payload, "seatIndex", -1);
+            RoomDtos.SeatDto currentSelfSeatBeforeLeft = findMySeat(currentSeats);
+            // A delayed seat-left event for the previous seat must not evict the
+            // user's newer seat or reset their explicit microphone preference.
+            boolean staleSeatLeft = myUserId != null && sameUser(myUserId, leftId)
+                    && leftSeatIndex >= 0 && currentSelfSeatBeforeLeft != null
+                    && currentSelfSeatBeforeLeft.seatIndex != leftSeatIndex;
             if (leftId != null && currentSeats != null && !currentSeats.isEmpty()) {
                 List<RoomDtos.SeatDto> retainedSeats = new ArrayList<>();
                 for (RoomDtos.SeatDto existingSeat : currentSeats) {
-                    if (existingSeat == null || !sameUser(leftId, seatUserId(existingSeat))) {
+                    boolean sameMember = existingSeat != null
+                            && sameUser(leftId, seatUserId(existingSeat));
+                    boolean matchesLeftSeat = leftSeatIndex < 0
+                            || (existingSeat != null && existingSeat.seatIndex == leftSeatIndex);
+                    if (existingSeat == null || !sameMember || !matchesLeftSeat) {
                         retainedSeats.add(existingSeat);
                     }
                 }
@@ -17834,14 +17845,18 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 if (restoreSeatSnapshot != null) {
                     List<RoomDtos.SeatDto> retainedSnapshot = new ArrayList<>();
                     for (RoomDtos.SeatDto existingSeat : restoreSeatSnapshot) {
-                        if (existingSeat == null || !sameUser(leftId, seatUserId(existingSeat))) {
+                        boolean sameMember = existingSeat != null
+                                && sameUser(leftId, seatUserId(existingSeat));
+                        boolean matchesLeftSeat = leftSeatIndex < 0
+                                || (existingSeat != null && existingSeat.seatIndex == leftSeatIndex);
+                        if (existingSeat == null || !sameMember || !matchesLeftSeat) {
                             retainedSnapshot.add(existingSeat);
                         }
                     }
                     restoreSeatSnapshot = retainedSnapshot;
                 }
             }
-            if (myUserId != null && sameUser(myUserId, leftId)) {
+            if (myUserId != null && sameUser(myUserId, leftId) && !staleSeatLeft) {
                 // This is an explicit server seat-left event, unlike an empty refresh snapshot.
                 restoreSeatSnapshot = null;
                 restoreSeatSnapshotUntilMs = 0L;
@@ -17859,7 +17874,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 if (forced) {
                     Toast.makeText(this, "تم إنزالك من المايك", Toast.LENGTH_LONG).show();
                 }
-            } else if (leftId != null) {
+            } else if (leftId != null && !sameUser(myUserId, leftId)) {
                 RoomRtcEngine.getInstance().stopPlaying(RoomRtcEngine.audioStreamId(leftId));
             }
             String leftName = memberStr(payload, "displayName");
