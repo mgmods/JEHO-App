@@ -97,15 +97,19 @@ public final class RoomAudioSession {
                         .setAcceptsDelayedFocusGain(true)
                         .setWillPauseWhenDucked(false)
                         .build();
-                am.requestAudioFocus(focusRequest);
+                focusHeld = am.requestAudioFocus(focusRequest)
+                        == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
             } else {
-                am.requestAudioFocus(
+                focusHeld = am.requestAudioFocus(
                         null,
                         AudioManager.STREAM_VOICE_CALL,
-                        AudioManager.AUDIOFOCUS_GAIN);
+                        AudioManager.AUDIOFOCUS_GAIN)
+                        == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
             }
-            focusHeld = true;
-            am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+            // Never claim Android communication ownership when focus was denied.
+            // A stale MODE_IN_COMMUNICATION state can make Android report the
+            // microphone as busy even though no other app is recording.
+            if (focusHeld) am.setMode(AudioManager.MODE_IN_COMMUNICATION);
         } catch (Throwable ignored) {
         }
     }
