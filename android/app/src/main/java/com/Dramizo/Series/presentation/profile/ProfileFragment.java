@@ -702,9 +702,19 @@ public class ProfileFragment extends Fragment {
                     c.getWalletApi().rechargeAgentMe());
 
             MiscDtos.AgencyMineDto mine = agencyResult.success ? agencyResult.data : null;
+            String membershipStatus = mine == null || mine.membershipStatus == null
+                    ? "active" : mine.membershipStatus.trim().toLowerCase(java.util.Locale.ROOT);
+            String agencyStatus = mine == null || mine.agencyStatus == null
+                    ? (mine == null || mine.agency == null || mine.agency.status == null
+                        ? "active" : mine.agency.status.trim().toLowerCase(java.util.Locale.ROOT))
+                    : mine.agencyStatus.trim().toLowerCase(java.util.Locale.ROOT);
+            boolean activeMembership = "active".equals(membershipStatus)
+                    || "approved".equals(membershipStatus);
+            boolean activeAgency = "active".equals(agencyStatus)
+                    || "approved".equals(agencyStatus);
             boolean hasAgencyRole = mine != null && mine.agency != null
                     && mine.agency.id != null && !mine.agency.id.trim().isEmpty()
-                    && "active".equalsIgnoreCase(String.valueOf(mine.agency.status));
+                    && activeMembership && activeAgency;
 
             boolean hasRechargeAgentRole = false;
             if (agentResult.success && agentResult.data != null) {
@@ -739,9 +749,16 @@ public class ProfileFragment extends Fragment {
                     binding.btnRechargeAgent.setVisibility(showRechargeButton ? View.VISIBLE : View.GONE);
                 }
                 if (binding.btnQuickAgency != null) {
+                    String membership = finalMine == null || finalMine.membershipStatus == null
+                            ? "active" : finalMine.membershipStatus.trim();
+                    String agencyState = finalMine == null || finalMine.agencyStatus == null
+                            ? (finalMine == null || finalMine.agency == null || finalMine.agency.status == null
+                                ? "active" : finalMine.agency.status.trim())
+                            : finalMine.agencyStatus.trim();
                     boolean hasAgency = finalMine != null && finalMine.agency != null
                             && finalMine.agency.id != null && !finalMine.agency.id.isEmpty()
-                            && "active".equalsIgnoreCase(String.valueOf(finalMine.agency.status));
+                            && ("active".equalsIgnoreCase(membership) || "approved".equalsIgnoreCase(membership))
+                            && ("active".equalsIgnoreCase(agencyState) || "approved".equalsIgnoreCase(agencyState));
                     binding.btnQuickAgency.setVisibility(hasAgency ? View.VISIBLE : View.GONE);
                 }
             });
