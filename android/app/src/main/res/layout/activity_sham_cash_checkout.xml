@@ -132,7 +132,7 @@
                         android:layout_height="wrap_content"
                         android:paddingStart="9dp"
                         android:text="بيانات التحويل"
-                        android:textColor="#F2F6FB"
+                        android:textColor="#000000"
                         android:textSize="16sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -168,7 +168,7 @@
                         android:layout_marginTop="12dp"
                         android:text="فتح أو حفظ رمز QR"
                         android:textAllCaps="false"
-                        android:textColor="#DDFBF4"
+                        android:textColor="#000000"
                         android:textSize="13sp"
                         app:cornerRadius="13dp"
                         app:strokeColor="#477B9A8F"
@@ -179,7 +179,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="16dp"
                         android:text="@string/pay_sham_cash_name_label"
-                        android:textColor="#9FB2C4"
+                        android:textColor="#000000"
                         android:textSize="11sp" />
 
                     <TextView
@@ -190,7 +190,7 @@
                         android:background="@drawable/bg_sham_cash_account_box"
                         android:gravity="center"
                         android:padding="13dp"
-                        android:textColor="#F7FAFC"
+                        android:textColor="#000000"
                         android:textSize="17sp"
                         android:textStyle="bold" />
 
@@ -200,7 +200,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
                         android:text="@string/pay_sham_cash_account_label"
-                        android:textColor="#9FB2C4"
+                        android:textColor="#000000"
                         android:textSize="11sp" />
 
                     <LinearLayout
@@ -219,7 +219,7 @@
                             android:fontFamily="monospace"
                             android:gravity="center"
                             android:padding="12dp"
-                            android:textColor="#E8F4F5"
+                            android:textColor="#000000"
                             android:textIsSelectable="true"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -244,7 +244,7 @@
                         android:background="@drawable/bg_sham_cash_status"
                         android:gravity="center"
                         android:padding="10dp"
-                        android:textColor="#F3D58A"
+                        android:textColor="#000000"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
@@ -256,7 +256,7 @@
                         android:background="@drawable/bg_sham_cash_note"
                         android:gravity="start"
                         android:padding="13dp"
-                        android:textColor="#C4D3E1"
+                        android:textColor="#000000"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -277,7 +277,7 @@
                         android:layout_height="wrap_content"
                         android:paddingStart="9dp"
                         android:text="إرسال إثبات الدفع"
-                        android:textColor="#F2F6FB"
+                        android:textColor="#000000"
                         android:textSize="16sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -287,7 +287,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:text="أرفق إيصالاً واضحاً ثم أدخل بيانات التحويل لإرسال الطلب للمراجعة."
-                    android:textColor="#9FB2C4"
+                    android:textColor="#000000"
                     android:textSize="12sp" />
 
                 <LinearLayout
@@ -305,7 +305,7 @@
                         android:layout_height="52dp"
                         android:text="اختيار صورة الإيصال أو PDF"
                         android:textAllCaps="false"
-                        android:textColor="#DDFBF4"
+                        android:textColor="#000000"
                         android:textSize="13sp"
                         app:cornerRadius="13dp"
                         app:strokeColor="#477B9A8F"
@@ -320,7 +320,7 @@
                         android:gravity="center"
                         android:padding="11dp"
                         android:text="لم يتم اختيار إيصال بعد"
-                        android:textColor="#AFC0D0"
+                        android:textColor="#000000"
                         android:textSize="12sp" />
 
                     <TextView
@@ -328,7 +328,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="16dp"
                         android:text="اسم المرسل كما يظهر في الحوالة *"
-                        android:textColor="#EAF1F7"
+                        android:textColor="#000000"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
@@ -341,8 +341,8 @@
                         android:hint="اكتب اسم المرسل"
                         android:inputType="textPersonName"
                         android:paddingHorizontal="14dp"
-                        android:textColor="#F5F8FB"
-                        android:textColorHint="#8499AC"
+                        android:textColor="#000000"
+                        android:textColorHint="#555555"
                         android:textSize="14sp" />
 
                     <TextView
@@ -350,7 +350,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
                         android:text="المبلغ المرسل *"
-                        android:textColor="#EAF1F7"
+                        android:textColor="#000000"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
@@ -363,8 +363,8 @@
                         android:hint="أدخل المبلغ"
                         android:inputType="numberDecimal"
                         android:paddingHorizontal="14dp"
-                        android:textColor="#F5F8FB"
-                        android:textColorHint="#8499AC"
+                        android:textColor="#000000"
+                        android:textColorHint="#555555"
                         android:textSize="14sp" />
 
                     <TextView
@@ -372,7 +372,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
                         android:text="رقم العملية (اختياري)"
-                        android:textColor="#EAF1F7"
+                        android:textColor="#000000"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
@@ -385,8 +385,8 @@
                         android:hint="رقم عملية التحويل إن وجد"
                         android:inputType="text"
                         android:paddingHorizontal="14dp"
-                        android:textColor="#F5F8FB"
-                        android:textColorHint="#8499AC"
+                        android:textColor="#000000"
+                        android:textColorHint="#555555"
                         android:textSize="14sp" />
 
                     <TextView
@@ -394,7 +394,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
                         android:text="ملاحظة (اختيارية)"
-                        android:textColor="#EAF1F7"
+                        android:textColor="#000000"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
@@ -408,8 +408,8 @@
                         android:hint="أضف ملاحظة اختيارية"
                         android:inputType="textMultiLine|textCapSentences"
                         android:padding="14dp"
-                        android:textColor="#F5F8FB"
-                        android:textColorHint="#8499AC"
+                        android:textColor="#000000"
+                        android:textColorHint="#555555"
                         android:textSize="14sp" />
                 </LinearLayout>
 
@@ -483,7 +483,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:text="يرجى الانتظار..."
-                android:textColor="#EAF1F7"
+                android:textColor="#000000"
                 android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
