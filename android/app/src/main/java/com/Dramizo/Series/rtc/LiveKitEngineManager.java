@@ -22,6 +22,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 import io.livekit.android.ConnectOptions;
 import io.livekit.android.LiveKit;
@@ -62,6 +63,8 @@ public final class LiveKitEngineManager {
     private final Set<String> syntheticPlaying = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final AtomicBoolean connected = new AtomicBoolean(false);
     private final AtomicBoolean connectInFlight = new AtomicBoolean(false);
+    /** Invalidates delayed RTC mic commands when the user changes mic state again. */
+    private final AtomicLong micCommandVersion = new AtomicLong(0L);
     @Nullable private ScheduledFuture<?> remotePollTask;
     @Nullable private ScheduledFuture<?> speakPollTask;
 
@@ -598,6 +601,7 @@ public final class LiveKitEngineManager {
 
     public void setMicEnabled(boolean enabled) {
         micEnabled = enabled;
+        final long commandVersion = micCommandVersion.incrementAndGet();
         // Remember intent even before startPublishing — when already CONNECTED apply immediately
         // so take-seat mic does not sit muted until a later publish race.
         if (!connected.get() && !publishing && pendingPublishStreamId == null) {
@@ -607,10 +611,14 @@ public final class LiveKitEngineManager {
             // Connected as audience: keep track off; intent stored in micEnabled.
             return;
         }
-        io.execute(() -> applyMicOnEngine(enabled));
+        io.execute(() -> applyMicOnEngine(enabled, commandVersion));
     }
 
     private void applyMicOnEngine(boolean enabled) {
+        applyMicOnEngine(enabled, micCommandVersion.get());
+    }
+
+    private void applyMicOnEngine(boolean enabled, long commandVersion) {
         Room r = room;
         if (r == null || !connected.get()) {
             Log.w(TAG, "applyMic deferred — not connected yet mic=" + enabled);
@@ -619,6 +627,9 @@ public final class LiveKitEngineManager {
         // Retry — WebRTC capture can fail once right after connect on mid-range devices.
         Throwable last = null;
         for (int attempt = 1; attempt <= 3; attempt++) {
+            // A queued enable/disable can become obsolete while a previous SDK call
+            // is retrying. Never let an old command undo the user's latest choice.
+            if (commandVersion != micCommandVersion.get()) return;
             try {
                 LocalParticipant local = r.getLocalParticipant();
                 if (local == null) {
@@ -635,6 +646,9 @@ public final class LiveKitEngineManager {
                                 throw new RuntimeException(e);
                             }
                         });
+                // If the user changed state while the SDK call was in flight, stop
+                // this stale command immediately; the newer command is already queued.
+                if (commandVersion != micCommandVersion.get()) return;
                 // LiveKit returns false when the track could not be enabled/published.
                 // Do not report a successful mic activation in that case: retry below.
                 if (result instanceof Boolean && !((Boolean) result)) {
@@ -746,7 +760,8 @@ public final class LiveKitEngineManager {
         publishing = false;
         publishingStreamId = null;
         pendingPublishStreamId = null;
-        io.execute(() -> applyMicOnEngine(false));
+        final long commandVersion = micCommandVersion.incrementAndGet();
+        io.execute(() -> applyMicOnEngine(false, commandVersion));
     }
 
     public boolean isPublishing() {
