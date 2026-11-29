@@ -3550,6 +3550,10 @@ export class GiftsService implements OnModuleInit, OnModuleDestroy {
         ...new Set(occupiedSeats.map((seat) => String(seat.userId || '').trim()).filter(Boolean)),
       ];
       if (!receiverIds.includes(roomHostId)) receiverIds.push(roomHostId);
+      // The active broadcaster may differ from the persistent room owner and
+      // may be on the fixed host stage rather than a numbered seat. Include both.
+      const activeHostId = String(room.activeHostId || '').trim();
+      if (activeHostId && !receiverIds.includes(activeHostId)) receiverIds.push(activeHostId);
     } else {
       receiverIds = [
         ...new Set((Array.isArray(dto.receiverIds) ? dto.receiverIds : [])

@@ -467,7 +467,10 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
             return;
         }
         RoomDtos.SeatDto currentSeat = items.get(seatPos);
-        if (speaking && currentSeat != null && (currentSeat.isMuted || currentSeat.isModeratorMuted)) {
+        boolean selfSeat = selfUserId != null && selfUserId.equals(key);
+        boolean mutedForSeat = currentSeat != null && (currentSeat.isModeratorMuted
+                || (selfSeat ? selfMicMuted : currentSeat.isMuted));
+        if (speaking && mutedForSeat) {
             speaking = false;
             level0to100 = 0f;
         }
@@ -624,8 +627,9 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
                     holder.voiceWaveUrl = seat.user != null ? seat.user.voiceWaveUrl : null;
                     boolean match = userId != null
                             && speakingUsers.contains(userId)
-                            && seat != null && !seat.isMuted && !seat.isModeratorMuted
-                            && !(selfMicMuted && selfUserId != null && selfUserId.equals(userId))
+                            && seat != null && !seat.isModeratorMuted
+                            && (selfUserId != null && selfUserId.equals(userId)
+                                    ? !selfMicMuted : !seat.isMuted)
                             && !activeReactions.containsKey(userId);
                     bindSpeaking(holder, match);
                     if (match && (holder.voiceWaveUrl == null || holder.voiceWaveUrl.trim().isEmpty())) {
@@ -698,11 +702,10 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
                     bindGiftSelection(holder, userId);
                 } else if ("mute".equals(p)) {
                     if (holder.b.imgMuted != null) {
-                        boolean show = seat != null && (seat.isMuted || seat.isModeratorMuted);
-                        if (!show && selfMicMuted && userId != null && selfUserId != null
-                                && selfUserId.equals(userId)) {
-                            show = true;
-                        }
+                        boolean isSelfSeat = userId != null && selfUserId != null
+                                && selfUserId.equals(userId);
+                        boolean show = seat != null && (seat.isModeratorMuted
+                                || (isSelfSeat ? selfMicMuted : seat.isMuted));
                         holder.b.imgMuted.setImageResource(R.drawable.ic_asset_mic_close);
                         holder.b.imgMuted.setVisibility(show ? View.VISIBLE : View.GONE);
                     }
@@ -877,9 +880,10 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
             if (holder.b.tvStatus != null) {
                 holder.b.tvStatus.setVisibility(View.GONE);
             }
-            if ((seat.isMuted || seat.isModeratorMuted
-                    || (selfMicMuted && selfUserId != null && selfUserId.equals(userId)))
-                    && holder.b.imgMuted != null) {
+            boolean isSelfSeat = userId != null && selfUserId != null
+                    && selfUserId.equals(userId);
+            boolean showMuted = seat.isModeratorMuted || (isSelfSeat ? selfMicMuted : seat.isMuted);
+            if (showMuted && holder.b.imgMuted != null) {
                 holder.b.imgMuted.setImageResource(R.drawable.ic_asset_mic_close);
                 holder.b.imgMuted.setVisibility(View.VISIBLE);
             }

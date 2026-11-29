@@ -1508,7 +1508,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 seats = new ArrayList<>(currentSeats);
             }
             seats = reconcilePendingSelfSeat(seats);
-            boolean wasOnSeat = isOnSeat(currentSeats);
+            RoomDtos.SeatDto previousMySeat = findMySeat(currentSeats);
+            int previousSelfSeatIndex = previousMySeat != null ? previousMySeat.seatIndex : -1;
+            boolean wasOnSeat = previousMySeat != null;
             // Room snapshots can briefly omit a self seat while the room API and realtime
             // roster converge. Keep the last confirmed local seat for a short grace window;
             // explicit room:seat_left events clear this latch immediately.
@@ -1527,7 +1529,11 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             if (!wasOnSeat && resumedFromActiveSession) {
                 RoomDtos.RoomDto cachedRoom = ActiveRoomSession.get().latestRoom();
                 if (cachedRoom != null && cachedRoom.seats != null) {
-                    wasOnSeat = isOnSeat(cachedRoom.seats);
+                    RoomDtos.SeatDto cachedSelfSeat = findMySeat(cachedRoom.seats);
+                    if (cachedSelfSeat != null) {
+                        wasOnSeat = true;
+                        previousSelfSeatIndex = cachedSelfSeat.seatIndex;
+                    }
                 }
             }
             currentSeats = seats;
@@ -1548,7 +1554,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             RoomDtos.SeatDto mySeat = findMySeat(seats);
 
             // New seat assignment: open mic unless moderator-muted or user already chose mute.
-            if (nowOnSeat && !wasOnSeat && !micStateInitializedForRoom) {
+            boolean selfSeatChanged = nowOnSeat && mySeat != null
+                    && (!wasOnSeat || previousSelfSeatIndex != mySeat.seatIndex);
+            if (nowOnSeat && (selfSeatChanged || !micStateInitializedForRoom)) {
                 boolean modMuted = mySeat != null && mySeat.isModeratorMuted;
                 try {
                     if (modMuted || userChoseMute) {
@@ -12031,8 +12039,39 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         String liveHostId = resolveLiveHostId(room);
         java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
 
-        // 1) Pin the live host first when giftable (skip if that host is me).
-        if (liveHostId != null && !liveHostId.isEmpty()
+        // 1) The persistent room owner is always a separate gift target,
+        // even when a different co-host is currently broadcasting on stage.
+        String roomOwnerId = room != null && room.hostId != null && !room.hostId.isEmpty()
+                ? room.hostId : (roomHostId != null && !roomHostId.isEmpty() ? roomHostId : liveHostId);
+        if (roomOwnerId != null && !roomOwnerId.isEmpty()
+                && (myUserId == null || !myUserId.equals(roomOwnerId) || selfGiftAllowed)) {
+            RoomDtos.SeatDto ownerSeat = null;
+            if (currentSeats != null) {
+                for (RoomDtos.SeatDto candidate : currentSeats) {
+                    if (candidate != null && sameUser(roomOwnerId, seatUserId(candidate))) {
+                        ownerSeat = candidate;
+                        break;
+                    }
+                }
+            }
+            AuthDtos.UserDto ownerProfile = ownerSeat != null && ownerSeat.user != null
+                    ? ownerSeat.user : (room != null ? room.host : null);
+            String ownerName = ownerProfile != null
+                    ? firstNonEmpty(ownerProfile.displayName, ownerProfile.username, "صاحب الروم")
+                    : "صاحب الروم";
+            String ownerAvatar = ownerProfile != null ? ownerProfile.avatarUrl : null;
+            String ownerHostBadge = ownerProfile != null ? ownerProfile.hostBadgeUrl : null;
+            String ownerVipBadge = ownerProfile != null ? ownerProfile.vipBadgeUrl : null;
+            int ownerSeatIndex = ownerSeat != null ? ownerSeat.seatIndex : -1;
+            long ownerSupport = seatAdapter != null ? seatAdapter.getGiftCoins(roomOwnerId) : 0L;
+            int ownerLevel = ownerProfile != null ? Math.max(0, ownerProfile.level) : 0;
+            out.add(new GiftRecipient(roomOwnerId, ownerName, ownerAvatar,
+                    ownerHostBadge, ownerVipBadge, ownerSeatIndex, true, ownerSupport, ownerLevel));
+            seen.add(roomOwnerId);
+        }
+
+        // 2) Also expose the live stage host when it differs from the persistent owner.
+        if (liveHostId != null && !liveHostId.isEmpty() && !seen.contains(liveHostId)
                 && (myUserId == null || !myUserId.equals(liveHostId) || selfGiftAllowed)) {
             String name = null;
             String avatar = null;
@@ -12180,8 +12219,14 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     @Nullable
     public String getDefaultGiftReceiverId() {
         RoomDtos.RoomDto room = viewModel != null ? viewModel.getRoom().getValue() : null;
+        String roomOwnerId = room != null && room.hostId != null && !room.hostId.isEmpty()
+                ? room.hostId : roomHostId;
+        // Prefer the persistent room owner, not a temporary active broadcaster.
+        if (roomOwnerId != null && !roomOwnerId.isEmpty()
+                && (myUserId == null || !myUserId.equals(roomOwnerId))) {
+            return roomOwnerId;
+        }
         String liveHostId = resolveLiveHostId(room);
-        // Never default to yourself — room owner cannot self-support.
         if (liveHostId != null && !liveHostId.isEmpty()
                 && (myUserId == null || !myUserId.equals(liveHostId))) {
             return liveHostId;
@@ -19066,11 +19111,11 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         boolean wasSeatedBefore = isOnSeat(currentSeats);
         List<RoomDtos.SeatDto> src = currentSeats != null ? currentSeats : new ArrayList<>();
         RoomDtos.SeatDto previousSelfSeat = findMySeat(src);
-        // Carry seat mute only when RTC confirms the microphone is actually off;
-        // this restores a deliberate mute without trusting a stale server echo.
-        boolean previousSeatMuted = previousSelfSeat != null && previousSelfSeat.isMuted && !micOn;
+        // Carry only the user's explicit mute choice (plus moderator mute).
+        // A stale isMuted flag from the previous seat must never turn off an
+        // otherwise-open microphone when hopping to another seat.
         boolean previousModeratorMuted = previousSelfSeat != null && previousSelfSeat.isModeratorMuted;
-        boolean shouldRemainMuted = userChoseMute || previousSeatMuted || previousModeratorMuted;
+        boolean shouldRemainMuted = userChoseMute || previousModeratorMuted;
         List<RoomDtos.SeatDto> next = new ArrayList<>(src.size());
         boolean placed = false;
         for (RoomDtos.SeatDto s : src) {
