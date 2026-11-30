@@ -1,5 +1,6 @@
 package com.Dramizo.Series.presentation.wallet;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -587,10 +588,18 @@ public class RechargeAgentActivity extends ThemedActivity {
                                 + "\n" + formatLong(row.get("diamonds")) + " ألماس · "
                                 + status;
                         listWithdraws.addView(label(line, 13, 0xFF1A1A1A));
+                        String wid = string(row.get("id"));
+                        Button details = outlinedButton("تفاصيل العملية / الإيصال");
+                        details.setOnClickListener(v2 -> {
+                            Intent intent = new Intent(this, AgentWithdrawDetailsActivity.class);
+                            intent.putExtra(AgentWithdrawDetailsActivity.EXTRA_WITHDRAW_ID, wid);
+                            intent.putExtra(AgentWithdrawDetailsActivity.EXTRA_AGENT_VIEW, true);
+                            startActivity(intent);
+                        });
+                        listWithdraws.addView(details);
                         if ("pending".equalsIgnoreCase(status) || "approved".equalsIgnoreCase(status)) {
                             LinearLayout actions = new LinearLayout(this);
                             actions.setOrientation(LinearLayout.HORIZONTAL);
-                            String wid = string(row.get("id"));
                             if ("pending".equalsIgnoreCase(status)) {
                                 Button accept = goldButton("قبول الطلب");
                                 Button reject = outlinedButton("رفض");
