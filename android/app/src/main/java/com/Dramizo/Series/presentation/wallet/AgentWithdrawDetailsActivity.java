@@ -77,6 +77,13 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         title.setGravity(Gravity.CENTER);
         root.addView(title, new LinearLayout.LayoutParams(-1, dp(52)));
 
+        pdfButton = new Button(this);
+        pdfButton.setText("تحميل ومشاركة إيصال PDF");
+        pdfButton.setEnabled(false);
+        pdfButton.setVisibility(View.GONE);
+        pdfButton.setOnClickListener(v -> saveReceiptPdf());
+        root.addView(pdfButton, new LinearLayout.LayoutParams(-1, dp(52)));
+
         ScrollView scroll = new ScrollView(this);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -90,12 +97,6 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         chatButton.setEnabled(false);
         chatButton.setOnClickListener(v -> openAgentChat());
         root.addView(chatButton, new LinearLayout.LayoutParams(-1, dp(52)));
-
-        pdfButton = new Button(this);
-        pdfButton.setText("حفظ إيصال العملية PDF");
-        pdfButton.setEnabled(false);
-        pdfButton.setOnClickListener(v -> saveReceiptPdf());
-        root.addView(pdfButton, new LinearLayout.LayoutParams(-1, dp(52)));
 
         agentActions = new LinearLayout(this);
         agentActions.setOrientation(LinearLayout.HORIZONTAL);
@@ -132,31 +133,24 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
 
     private void renderDetails() {
         content.removeAllViews();
+        String status = value("status", "pending");
         addSection("رقم العملية", value("receiptNumber", withdrawId));
-        addSection("الحالة", statusLabel(value("status", "pending")));
+        addSection("الحالة", statusLabel(status));
+        addSection("اسم صاحب الطلب", first(map("user"), "displayName", "username"));
         addSection("مبلغ السحب", String.format(Locale.US, "$%.2f", number("amountFiat")));
-        addSection("الألماسات", String.format(Locale.US, "%,d", (long) number("diamonds")));
+        addSection("الألماسات المحجوزة / المخصومة", String.format(Locale.US, "%,d", (long) number("diamonds")));
         addSection("عمولة الوكيل", String.format(Locale.US, "$%.2f", number("commissionFiat")));
-        addSection("صافي المبلغ المدفوع", String.format(Locale.US, "$%.2f", number("netPayoutFiat")));
+        addSection("صافي المبلغ للمستخدم", String.format(Locale.US, "$%.2f", number("netPayoutFiat")));
+        addSection("تاريخ الطلب", value("createdAt", "—"));
+
+        boolean agentView = getIntent() != null && getIntent().getBooleanExtra(EXTRA_AGENT_VIEW, false);
         Map<String, Object> user = map("user");
         Map<String, Object> agent = map("agent");
-        addSection("المستخدم", first(user, "displayName", "username", "id"));
-        addSection("معرّف المستخدم", first(user, "publicId", "id"));
-        addSection("وكيل الشحن", first(agent, "displayName", "username", "id"));
-        addSection("معرّف الوكيل", first(agent, "publicId", "id"));
-        addSection("تاريخ إنشاء الطلب", value("createdAt", "—"));
-        addSection("موافقة الوكيل", value("agentAcceptedAt", "بانتظار رد الوكيل"));
-        addSection("تاريخ تأكيد الدفع", value("paymentConfirmedAt", "لم يتم التأكيد بعد"));
-        addSection("مراحل العملية", timelineSummary());
-        addSection("آخر تحديث", value("updatedAt", "—"));
-        addSection("ملاحظة العملية", value("adminNote", "—"));
-        boolean agentView = getIntent() != null && getIntent().getBooleanExtra(EXTRA_AGENT_VIEW, false);
         String chatPeerId = agentView ? first(user, "id") : first(agent, "id");
         chatButton.setEnabled(!chatPeerId.isEmpty() && !"—".equals(chatPeerId));
-        String status = value("status", "pending");
-        boolean isAgent = getIntent() != null && getIntent().getBooleanExtra(EXTRA_AGENT_VIEW, false);
+
         agentActions.removeAllViews();
-        if (isAgent && "pending".equalsIgnoreCase(status)) {
+        if (agentView && "pending".equalsIgnoreCase(status)) {
             agentActions.setVisibility(View.VISIBLE);
             agentActions.addView(acceptButton, new LinearLayout.LayoutParams(0, dp(54), 1));
             agentActions.addView(rejectButton, new LinearLayout.LayoutParams(0, dp(54), 1));
@@ -164,7 +158,7 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
             rejectButton.setEnabled(true);
             acceptButton.setOnClickListener(v -> reviewAgentRequest(true, false));
             rejectButton.setOnClickListener(v -> reviewAgentRequest(false, false));
-        } else if (isAgent && "approved".equalsIgnoreCase(status)) {
+        } else if (agentView && "approved".equalsIgnoreCase(status)) {
             agentActions.setVisibility(View.VISIBLE);
             completeButton.setEnabled(true);
             rejectButton.setEnabled(true);
@@ -175,7 +169,14 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         } else {
             agentActions.setVisibility(View.GONE);
         }
-        pdfButton.setEnabled("paid".equalsIgnoreCase(status));
+
+        Map<String, Object> snapshot = map("receiptSnapshot");
+        boolean paid = "paid".equalsIgnoreCase(status)
+                || !value("paymentConfirmedAt", "").trim().isEmpty()
+                || !snapshot.isEmpty();
+        pdfButton.setVisibility(paid ? View.VISIBLE : View.GONE);
+        pdfButton.setEnabled(paid);
+        pdfButton.setText("تحميل ومشاركة إيصال PDF");
     }
 
     private void reviewAgentRequest(boolean accept, boolean complete) {
@@ -200,8 +201,15 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
                         : "تم رفض الطلب وتحرير الألماسات")
                         : (result != null && result.error != null ? result.error : "تعذرت معالجة الطلب"),
                         Toast.LENGTH_LONG).show();
-                if (ok) loadDetails();
-                else {
+                if (ok) {
+                    if (complete && details != null) {
+                        details.put("status", "paid");
+                        details.put("paymentConfirmedAt", new java.util.Date().toString());
+                        pdfButton.setVisibility(View.VISIBLE);
+                        pdfButton.setEnabled(true);
+                    }
+                    loadDetails();
+                } else {
                     if (acceptButton != null) acceptButton.setEnabled(true);
                     if (rejectButton != null) rejectButton.setEnabled(true);
                     if (completeButton != null) completeButton.setEnabled(true);
@@ -281,56 +289,53 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
     }
 
     private void saveReceiptPdf() {
-        if (details == null || !"paid".equalsIgnoreCase(value("status", ""))) {
+        if (details == null || !("paid".equalsIgnoreCase(value("status", ""))
+                || !value("paymentConfirmedAt", "").trim().isEmpty()
+                || !map("receiptSnapshot").isEmpty())) {
             Toast.makeText(this, "يصدر الإيصال النهائي بعد تأكيد الدفع فقط", Toast.LENGTH_LONG).show();
             return;
         }
         PdfDocument pdf = new PdfDocument();
-        PdfDocument.Page page = pdf.startPage(new PdfDocument.PageInfo.Builder(595, 842, 1).create());
-        Canvas canvas = page.getCanvas();
-        Paint heading = new Paint(Paint.ANTI_ALIAS_FLAG);
-        heading.setColor(0xFF8A6818);
-        heading.setTextSize(24);
-        heading.setTextAlign(Paint.Align.CENTER);
-        canvas.drawText("JEHO CHAT", 297, 58, heading);
-
-        Map<String, Object> snap = map("receiptSnapshot");
-        String receiptNo = first(snap, "receiptNumber");
-        if ("—".equals(receiptNo)) receiptNo = value("receiptNumber", withdrawId);
-        String receipt = "إيصال عملية سحب عبر وكيل الشحن\n"
-                + "رقم العملية: " + receiptNo + "\n"
-                + "الحالة: مكتملة ومدفوعة\n"
-                + "اسم المستخدم: " + snapshotFirst(snap, "userName", first(map("user"), "displayName", "username")) + "\n"
-                + "معرّف المستخدم: " + snapshotFirst(snap, "userPublicId", first(map("user"), "publicId", "id")) + "\n"
-                + "اسم الوكيل: " + snapshotFirst(snap, "agentName", first(map("agent"), "displayName", "username")) + "\n"
-                + "معرّف الوكيل: " + snapshotFirst(snap, "agentPublicId", first(map("agent"), "publicId", "id")) + "\n"
-                + "مبلغ السحب: " + String.format(Locale.US, "$%.2f", snapshotNumber(snap, "amountFiat", number("amountFiat"))) + "\n"
-                + "الألماسات المخصومة: " + String.format(Locale.US, "%,d", (long) snapshotNumber(snap, "diamonds", number("diamonds"))) + "\n"
-                + "عمولة الوكيل: " + String.format(Locale.US, "$%.2f", snapshotNumber(snap, "commissionFiat", number("commissionFiat"))) + "\n"
-                + "صافي المبلغ المدفوع: " + String.format(Locale.US, "$%.2f", snapshotNumber(snap, "netPayoutFiat", number("netPayoutFiat"))) + "\n"
-                + "تاريخ إنشاء الطلب: " + snapshotFirst(snap, "createdAt", value("createdAt", "—")) + "\n"
-                + "تاريخ تأكيد الدفع: " + snapshotFirst(snap, "paymentConfirmedAt", value("paymentConfirmedAt", "—")) + "\n"
-                + "آخر تحديث: " + snapshotFirst(snap, "updatedAt", value("updatedAt", "—")) + "\n"
-                + "مرجع العملية: " + withdrawId + "\n"
-                + "مرجع الدفع: " + snapshotFirst(snap, "paymentReference", "—") + "\n"
-                + "تم إنشاء هذا الإيصال من JEHO CHAT.";
-        TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        textPaint.setColor(0xFF202020);
-        textPaint.setTextSize(15);
-        StaticLayout layout = StaticLayout.Builder.obtain(receipt, 0, receipt.length(), textPaint, 535)
-                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                .setTextDirection(TextDirectionHeuristics.RTL)
-                .setIncludePad(true)
-                .build();
-        canvas.save();
-        canvas.translate(30, 95);
-        layout.draw(canvas);
-        canvas.restore();
-        pdf.finishPage(page);
-
+        Uri uri = null;
         try {
-            String filename = "JEHO-" + value("receiptNumber", withdrawId) + ".pdf";
-            Uri uri;
+            PdfDocument.Page page = pdf.startPage(new PdfDocument.PageInfo.Builder(595, 842, 1).create());
+            Canvas canvas = page.getCanvas();
+            Paint heading = new Paint(Paint.ANTI_ALIAS_FLAG);
+            heading.setColor(0xFF8A6818);
+            heading.setTextSize(25);
+            heading.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText("JEHO CHAT", 297, 58, heading);
+
+            Map<String, Object> snap = map("receiptSnapshot");
+            String receiptNo = snapshotFirst(snap, "receiptNumber", value("receiptNumber", withdrawId));
+            String receipt = "إيصال سحب عبر وكيل الشحن\n"
+                    + "رقم الإيصال: " + receiptNo + "\n"
+                    + "الحالة: مدفوع ومكتمل\n"
+                    + "المستخدم: " + snapshotFirst(snap, "userName", first(map("user"), "displayName", "username")) + "\n"
+                    + "معرّف المستخدم: " + snapshotFirst(snap, "userPublicId", first(map("user"), "publicId", "id")) + "\n"
+                    + "الوكيل: " + snapshotFirst(snap, "agentName", first(map("agent"), "displayName", "username")) + "\n"
+                    + "مبلغ السحب: " + String.format(Locale.US, "$%.2f", snapshotNumber(snap, "amountFiat", number("amountFiat"))) + "\n"
+                    + "الألماسات: " + String.format(Locale.US, "%,d", (long) snapshotNumber(snap, "diamonds", number("diamonds"))) + "\n"
+                    + "العمولة: " + String.format(Locale.US, "$%.2f", snapshotNumber(snap, "commissionFiat", number("commissionFiat"))) + "\n"
+                    + "صافي المدفوع للمستخدم: " + String.format(Locale.US, "$%.2f", snapshotNumber(snap, "netPayoutFiat", number("netPayoutFiat"))) + "\n"
+                    + "تاريخ الدفع: " + snapshotFirst(snap, "paymentConfirmedAt", value("paymentConfirmedAt", "—")) + "\n"
+                    + "مرجع العملية: " + withdrawId + "\n"
+                    + "تم إصدار هذا الإيصال من JEHO CHAT.";
+            TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+            textPaint.setColor(0xFF202020);
+            textPaint.setTextSize(17);
+            StaticLayout layout = StaticLayout.Builder.obtain(receipt, 0, receipt.length(), textPaint, 535)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setTextDirection(TextDirectionHeuristics.RTL)
+                    .setIncludePad(true)
+                    .build();
+            canvas.save();
+            canvas.translate(30, 105);
+            layout.draw(canvas);
+            canvas.restore();
+            pdf.finishPage(page);
+
+            String filename = "JEHO-" + receiptNo.replaceAll("[^A-Za-z0-9_-]", "_") + ".pdf";
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentValues values = new ContentValues();
                 values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
@@ -349,11 +354,21 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
                 OutputStream out = new java.io.FileOutputStream(file);
                 pdf.writeTo(out);
                 out.close();
-                uri = Uri.fromFile(file);
+                uri = androidx.core.content.FileProvider.getUriForFile(
+                        this, getPackageName() + ".fileprovider", file);
             }
-            Toast.makeText(this, "تم حفظ الإيصال في مجلد التنزيلات", Toast.LENGTH_LONG).show();
+
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("application/pdf");
+            share.putExtra(Intent.EXTRA_STREAM, uri);
+            share.putExtra(Intent.EXTRA_SUBJECT, "إيصال عملية السحب - JEHO CHAT");
+            share.putExtra(Intent.EXTRA_TEXT, "إيصال عملية السحب رقم " + receiptNo);
+            share.setClipData(android.content.ClipData.newUri(getContentResolver(), "إيصال السحب", uri));
+            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(share, "إرسال إيصال السحب"));
+            Toast.makeText(this, "تم حفظ الإيصال — اختر المحادثة أو التطبيق لإرساله", Toast.LENGTH_LONG).show();
         } catch (Exception e) {
-            Toast.makeText(this, e.getMessage() != null ? e.getMessage() : "تعذر حفظ الإيصال", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, e.getMessage() != null ? e.getMessage() : "تعذر إنشاء أو مشاركة الإيصال", Toast.LENGTH_LONG).show();
         } finally {
             pdf.close();
         }
