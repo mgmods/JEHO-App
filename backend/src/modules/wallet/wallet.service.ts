@@ -767,8 +767,9 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
         where: { userId: fromUserId },
         lock: { mode: 'pessimistic_write' },
       });
-      if (!sender || Number(sender.diamonds) < diamonds) {
-        throw new BadRequestException('رصيد الماس غير كافٍ');
+      const senderAvailable = Number(sender?.diamonds || 0) - Number(sender?.reservedDiamonds || 0);
+      if (!sender || senderAvailable < diamonds) {
+        throw new BadRequestException('رصيد الماس المتاح غير كافٍ');
       }
       let receiver = await manager.findOne(Wallet, {
         where: { userId: toUserId },
