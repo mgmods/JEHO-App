@@ -114,7 +114,7 @@ function buildHarness() {
     notifications,
   });
 
-  return { wallet, transactions, walletService, agentService, get request() { return currentRequest; } };
+  return { wallet, transactions, walletService, agentService, get request(): any { return currentRequest; } };
 }
 
 describe('JEHO agent withdrawal end-to-end lifecycle', () => {
@@ -131,12 +131,12 @@ describe('JEHO agent withdrawal end-to-end lifecycle', () => {
     assert.equal(h.wallet.diamonds, 500000, 'request must not debit the wallet');
     assert.equal(h.wallet.reservedDiamonds, 200000, 'request must hold the requested diamonds');
     assert.equal(h.transactions.length, 0, 'request must not create a debit transaction');
-    assert.equal(Number(created.payoutDetails.commissionFiat), 0.25);
-    assert.equal(Number(created.payoutDetails.netPayoutFiat), 9.75);
+    assert.equal(Number((created.payoutDetails as any).commissionFiat), 0.25);
+    assert.equal(Number((created.payoutDetails as any).netPayoutFiat), 9.75);
 
     const accepted = await h.agentService.acceptWithdraw('agent-user-0001', created.id);
     assert.equal(accepted.status, WithdrawStatus.APPROVED);
-    assert.ok(h.request.payoutDetails.agentAcceptedAt);
+    assert.ok((h.request.payoutDetails as any).agentAcceptedAt);
 
     const completed = await h.agentService.completeWithdraw('agent-user-0001', created.id, 'TX-REF-001');
     assert.equal(completed.status, WithdrawStatus.PAID);
@@ -146,9 +146,9 @@ describe('JEHO agent withdrawal end-to-end lifecycle', () => {
     assert.equal(h.transactions.length, 1);
     assert.equal(h.transactions[0].amount, -200000);
     assert.equal(h.transactions[0].referenceType, 'agent_withdraw_complete');
-    assert.equal(h.request.payoutDetails.receiptSnapshot.paymentReference, 'TX-REF-001');
-    assert.equal(h.request.payoutDetails.receiptSnapshot.userName, 'Cashout User');
-    assert.ok(h.request.payoutDetails.receiptSnapshot.receiptNumber);
+    assert.equal((h.request.payoutDetails as any).receiptSnapshot.paymentReference, 'TX-REF-001');
+    assert.equal((h.request.payoutDetails as any).receiptSnapshot.userName, 'Cashout User');
+    assert.ok((h.request.payoutDetails as any).receiptSnapshot.receiptNumber);
 
     await assert.rejects(
       () => h.agentService.completeWithdraw('agent-user-0001', created.id),
