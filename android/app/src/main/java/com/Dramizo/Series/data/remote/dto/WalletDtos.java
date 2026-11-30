@@ -252,6 +252,7 @@ public final class WalletDtos {
         @SerializedName("diamonds") public long diamonds;
         @SerializedName("amountFiat") public double amountFiat;
         @SerializedName("method") public String method;
+        @SerializedName("agentId") public String agentId;
         @SerializedName("status") public String status;
         @SerializedName("adminNote") public String adminNote;
         @SerializedName("createdAt") public String createdAt;
