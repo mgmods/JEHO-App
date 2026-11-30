@@ -287,6 +287,16 @@
             android:theme="@style/Theme.AuraLive.Fullscreen" 
             android:screenOrientation="portrait" />
 
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/jeho_file_paths" />
+        </provider>
+
         <service
             android:name=".fcm.AuraMessagingService"
             android:exported="false">
