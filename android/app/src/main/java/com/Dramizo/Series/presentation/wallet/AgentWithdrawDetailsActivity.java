@@ -62,6 +62,22 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         loadDetails();
     }
 
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String nextId = intent != null ? intent.getStringExtra(EXTRA_WITHDRAW_ID) : null;
+        if (nextId == null || nextId.trim().isEmpty()) return;
+        if (!nextId.equals(withdrawId)) {
+            withdrawId = nextId;
+            details = null;
+            content.removeAllViews();
+            pdfButton.setVisibility(View.GONE);
+            pdfButton.setEnabled(false);
+            agentActions.setVisibility(View.GONE);
+        }
+        loadDetails();
+    }
+
     private void buildScreen() {
         int pad = dp(18);
         LinearLayout root = new LinearLayout(this);
