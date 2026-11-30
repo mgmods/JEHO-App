@@ -104,6 +104,9 @@ public interface WalletApi {
     @GET("recharge-agents/withdraws")
     Call<ApiResponse<Map<String, Object>>> agentWithdraws();
 
+    @GET("recharge-agents/withdraws/{id}")
+    Call<ApiResponse<Map<String, Object>>> agentWithdrawDetails(@retrofit2.http.Path("id") String id);
+
     @POST("recharge-agents/withdraws/{id}/complete")
     Call<ApiResponse<Map<String, Object>>> agentCompleteWithdraw(
             @retrofit2.http.Path("id") String id, @Body Map<String, Object> body);
