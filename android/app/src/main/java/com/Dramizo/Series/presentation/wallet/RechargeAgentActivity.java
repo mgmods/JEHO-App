@@ -586,7 +586,10 @@ public class RechargeAgentActivity extends ThemedActivity {
                         String line = string(u.get("displayName"))
                                 + " · ID " + string(u.get("publicId"))
                                 + "\n" + formatLong(row.get("diamonds")) + " ألماس · "
-                                + status;
+                                + String.format(Locale.US, "$%.2f", decimal(row.get("amountFiat")))
+                                + " · صافي " + String.format(Locale.US, "$%.2f", decimal(row.get("netPayoutFiat")))
+                                + "\nالعمولة " + String.format(Locale.US, "$%.2f", decimal(row.get("commissionFiat")))
+                                + " · " + status;
                         listWithdraws.addView(label(line, 13, 0xFF1A1A1A));
                         String wid = string(row.get("id"));
                         Button details = outlinedButton("تفاصيل العملية / الإيصال");
@@ -603,8 +606,10 @@ public class RechargeAgentActivity extends ThemedActivity {
                             if ("pending".equalsIgnoreCase(status)) {
                                 Button accept = goldButton("قبول الطلب");
                                 Button reject = outlinedButton("رفض");
-                                accept.setOnClickListener(v2 ->
-                                        agentAcceptWithdrawAction(wid, loadWithdrawsHolder[0]));
+                                accept.setOnClickListener(v2 -> {
+                                    accept.setEnabled(false);
+                                    agentAcceptWithdrawAction(wid, accept, loadWithdrawsHolder[0]);
+                                });
                                 reject.setOnClickListener(v2 ->
                                         agentReviewWithdraw(wid, false, loadWithdrawsHolder[0]));
                                 actions.addView(accept);
@@ -699,16 +704,18 @@ public class RechargeAgentActivity extends ThemedActivity {
         return et.getText().toString().trim();
     }
 
-    private void agentAcceptWithdrawAction(String id, Runnable onDone) {
+    private void agentAcceptWithdrawAction(String id, Button actionButton, Runnable onDone) {
         container.getIoExecutor().execute(() -> {
             Result<Map<String, Object>> r = ApiCall.execute(
                     container.getWalletApi().agentAcceptWithdraw(id));
             runOnUiThread(() -> {
-                Toast.makeText(this,
-                        r.success ? "تم قبول الطلب، وبعد تسليم المبلغ اضغط تأكيد الدفع"
-                                : (r.error != null ? r.error : getString(R.string.error_generic)),
-                        Toast.LENGTH_LONG).show();
-                if (r.success && onDone != null) onDone.run();
+                boolean ok = r != null && r.success;
+                if (actionButton != null) actionButton.setEnabled(!ok);
+                String message = ok
+                        ? "تم قبول الطلب، وبعد تسليم المبلغ اضغط تأكيد الدفع"
+                        : (r != null && r.error != null ? r.error : getString(R.string.error_generic));
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                if (ok && onDone != null) onDone.run();
             });
         });
     }
@@ -719,11 +726,12 @@ public class RechargeAgentActivity extends ThemedActivity {
                     ? container.getWalletApi().agentCompleteWithdraw(id, new HashMap<>())
                     : container.getWalletApi().agentRejectWithdraw(id, new HashMap<>()));
             runOnUiThread(() -> {
+                boolean ok = r != null && r.success;
                 Toast.makeText(this,
-                        r.success ? (complete ? "تم تأكيد الدفع" : "تم الرفض وإرجاع الألماس")
-                                : (r.error != null ? r.error : getString(R.string.error_generic)),
+                        ok ? (complete ? "تم تأكيد الدفع" : "تم الرفض وإرجاع الألماس")
+                                : (r != null && r.error != null ? r.error : getString(R.string.error_generic)),
                         Toast.LENGTH_LONG).show();
-                if (r.success && onDone != null) onDone.run();
+                if (ok && onDone != null) onDone.run();
             });
         });
     }
