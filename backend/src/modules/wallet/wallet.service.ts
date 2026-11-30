@@ -1121,10 +1121,10 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
       // agent gets the actionable, normal in-app + realtime + push notification.
       await this.notifications.notifyUser(
         userId,
-        NotificationType.WALLET,
+        NotificationType.CHAT,
         'تم تسجيل طلب السحب',
         `تم تسجيل طلبك لدى وكيل الشحن. رقم العملية: ${request.request.id}`,
-        { ...payload, officialNews: true, action: 'agent_withdraw_request', deepLink: 'agent_withdraw', withdrawId: request.request.id },
+        { ...payload, notificationKind: 'agent_withdraw_confirmation', deepLink: 'agent_withdraw', withdrawId: request.request.id },
       );
       const agentNotice = await this.notifications.notifyUser(
         agent.userId,
