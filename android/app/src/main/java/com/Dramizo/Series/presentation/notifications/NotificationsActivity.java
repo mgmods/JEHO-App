@@ -54,6 +54,12 @@ public class NotificationsActivity extends ThemedActivity {
         adapter = new NotificationAdapter(n -> {
             if (n != null && n.id != null && !n.isRead) vm.markRead(n.id);
             if (isShamCashReceiptNotification(n)) {
+                com.Dramizo.Series.data.remote.dto.AuthDtos.UserDto currentUser =
+                        ContainerProvider.from(this).getSessionManager().getUser();
+                if (currentUser == null || !"super".equalsIgnoreCase(currentUser.staffRole)) {
+                    Toast.makeText(this, "طلبات حوالات شام كاش متاحة للسوبر أدمن فقط", Toast.LENGTH_LONG).show();
+                    return;
+                }
                 showShamCashReceiptReview(n);
                 return;
             }
@@ -135,6 +141,7 @@ public class NotificationsActivity extends ThemedActivity {
         content.setOrientation(android.widget.LinearLayout.VERTICAL);
         int pad = Math.round(18 * getResources().getDisplayMetrics().density);
         content.setPadding(pad, pad, pad, pad);
+        content.setBackgroundColor(android.graphics.Color.WHITE);
         addShamCashReviewLine(content, "اسم المستخدم", notificationValue(n, "userName"));
         String accountId = notificationValue(n, "userPublicId");
         if (accountId == null) accountId = notificationValue(n, "userId");
@@ -160,6 +167,7 @@ public class NotificationsActivity extends ThemedActivity {
                     -1, Math.round(220 * getResources().getDisplayMetrics().density));
             imageLp.topMargin = Math.round(12 * getResources().getDisplayMetrics().density);
             content.addView(preview, imageLp);
+            preview.setOnClickListener(v -> showShamCashReceiptImage(receiptUrl));
             com.bumptech.glide.Glide.with(this)
                     .load(com.Dramizo.Series.util.AssetCatalog.absoluteUrl(receiptUrl))
                     .placeholder(R.drawable.ic_notification)
@@ -184,14 +192,25 @@ public class NotificationsActivity extends ThemedActivity {
             content.addView(openFile, new android.widget.LinearLayout.LayoutParams(-1, -2));
         }
 
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.setBackgroundColor(android.graphics.Color.WHITE);
+        scroll.addView(content);
         androidx.appcompat.app.AlertDialog dialog = new androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("مراجعة طلب شحن شام كاش")
-                .setView(content)
+                .setView(scroll)
                 .setPositiveButton("موافقة وشحن", null)
                 .setNegativeButton("رفض الإيصال", null)
                 .setNeutralButton("إغلاق", null)
                 .create();
         dialog.setOnShowListener(ignored -> {
+            if (dialog.getWindow() != null) {
+                dialog.getWindow().setBackgroundDrawable(
+                        new android.graphics.drawable.ColorDrawable(android.graphics.Color.WHITE));
+            }
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setTextColor(0xFF087F55);
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE).setTextColor(0xFFB42318);
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL).setTextColor(0xFF344054);
             dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v ->
                     respondToShamCashReceipt(orderId, true, dialog));
             dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v ->
@@ -200,11 +219,32 @@ public class NotificationsActivity extends ThemedActivity {
         dialog.show();
     }
 
+    private void showShamCashReceiptImage(String receiptUrl) {
+        android.widget.ImageView image = new android.widget.ImageView(this);
+        image.setBackgroundColor(android.graphics.Color.WHITE);
+        image.setAdjustViewBounds(true);
+        image.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        androidx.appcompat.app.AlertDialog preview = new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setView(image).setPositiveButton("إغلاق", null).create();
+        com.bumptech.glide.Glide.with(this)
+                .load(com.Dramizo.Series.util.AssetCatalog.absoluteUrl(receiptUrl))
+                .placeholder(R.drawable.ic_notification)
+                .error(R.drawable.ic_notification)
+                .fitCenter().into(image);
+        preview.show();
+        if (preview.getWindow() != null) {
+            preview.getWindow().setBackgroundDrawable(
+                    new android.graphics.drawable.ColorDrawable(android.graphics.Color.WHITE));
+            preview.getWindow().setLayout(
+                    (int) (getResources().getDisplayMetrics().widthPixels * 0.94f), -2);
+        }
+    }
+
     private void addShamCashReviewLine(android.widget.LinearLayout parent, String label, String value) {
         if (value == null || value.trim().isEmpty()) return;
         android.widget.TextView line = new android.widget.TextView(this);
         line.setText(label + ": " + value);
-        line.setTextColor(0xFFE7EEF7);
+        line.setTextColor(0xFF172033);
         line.setTextSize(14);
         line.setPadding(0, 0, 0, Math.round(7 * getResources().getDisplayMetrics().density));
         parent.addView(line, new android.widget.LinearLayout.LayoutParams(-1, -2));
