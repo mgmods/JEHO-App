@@ -199,6 +199,15 @@ public class BagActivity extends ThemedActivity {
                 return;
             }
             final int diamonds = amount;
+            if (currentWallet != null) {
+                long available = (currentWallet.availableDiamonds + currentWallet.reservedDiamonds) > 0
+                        ? currentWallet.availableDiamonds : currentWallet.diamonds;
+                if (diamonds > available) {
+                    Toast.makeText(this, String.format(Locale.US,
+                            "المتاح للسحب حالياً %,d ألماس فقط", available), Toast.LENGTH_LONG).show();
+                    return;
+                }
+            }
             if (withdrawViaAgent) {
                 if (selectedAgentId == null || selectedAgentId.isEmpty()) {
                     Toast.makeText(this, "اختر وكيل شحن للسحب", Toast.LENGTH_SHORT).show();
