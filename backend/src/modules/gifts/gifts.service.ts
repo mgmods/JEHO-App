@@ -4109,10 +4109,11 @@ export class GiftsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Global toast for OUR lucky gifts only (catalog lucky_* rolls) — not invented Mikoo packs.
+   * Room-only toast for OUR lucky gifts (catalog lucky_* rolls). Never notify followers,
+   * friends, or users who are not currently in the room where the win happened.
    */
   private async broadcastLuckyCelebration(opts: {
-    roomId?: string;
+    roomId: string;
     senderId: string;
     displayName?: string;
     avatarUrl?: string;
@@ -4146,7 +4147,7 @@ export class GiftsService implements OnModuleInit, OnModuleDestroy {
     }
     const isHighWin = (minMultiplier > 0 && mul >= minMultiplier)
       || (minCoins > 0 && won >= minCoins);
-    if (!this.realtime || !isHighWin) return;
+    if (!this.realtime || !opts.roomId || !isHighWin) return;
     const name = (opts.displayName || 'لاعب').trim() || 'لاعب';
     const soft = mul > 0 && mul < 1;
     const times = Math.max(1, Math.round(mul));
@@ -4160,7 +4161,8 @@ export class GiftsService implements OnModuleInit, OnModuleDestroy {
       : soft
         ? `مبروك ${name} حصل على ${won} · مردود جزئي`
         : `مبروك ${name} حصل على ${won}${times >= 2 ? ` · ×${times}` : ''}`;
-    this.realtime.emitToAll('celebration:toast', {
+    // Keep the existing in-room celebration UI, but never fan it out to all users.
+    this.realtime.emitToRoom(opts.roomId, 'celebration:toast', {
       kind: 'lucky_hit',
       id: opts.eventId || `lucky:${opts.senderId}:${Date.now()}`,
       userId: opts.senderId,
@@ -4171,7 +4173,7 @@ export class GiftsService implements OnModuleInit, OnModuleDestroy {
       multiplier: mul,
       coinsWon: won,
       stake,
-      roomId: opts.roomId || null,
+      roomId: opts.roomId,
       title,
       body,
       at: new Date().toISOString(),
