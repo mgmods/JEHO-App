@@ -12,6 +12,7 @@ import com.Dramizo.Series.presentation.main.MainActivity;
 import com.Dramizo.Series.presentation.notifications.OfficialNewsActivity;
 import com.Dramizo.Series.presentation.notifications.NotificationsActivity;
 import com.Dramizo.Series.presentation.profile.ProfileActivity;
+import com.Dramizo.Series.presentation.wallet.AgentWithdrawDetailsActivity;
 import com.Dramizo.Series.presentation.voiceroom.VoiceRoomActivity;
 
 import java.util.Map;
@@ -71,6 +72,19 @@ public final class NotificationRouter {
             put(i, NotificationsActivity.EXTRA_CP_REQUEST_ID, first(data, "requestId"));
             put(i, NotificationsActivity.EXTRA_CP_REQUEST_TITLE, first(data, "title"));
             put(i, NotificationsActivity.EXTRA_CP_REQUEST_BODY, first(data, "body"));
+            i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            return i;
+        }
+
+        // A new agent-withdraw request belongs to the selected recharge agent.
+        // Open the actionable operation directly; do not fall through to Official News.
+        boolean agentWithdrawRequest = "agent_withdraw_request".equalsIgnoreCase(normalizedAction)
+                || "agent_withdraw_request".equalsIgnoreCase(notificationKind);
+        String withdrawId = first(data, "withdrawId", "withdraw_id");
+        if (agentWithdrawRequest && !TextUtils.isEmpty(withdrawId)) {
+            Intent i = new Intent(context, AgentWithdrawDetailsActivity.class);
+            i.putExtra(AgentWithdrawDetailsActivity.EXTRA_WITHDRAW_ID, withdrawId);
+            i.putExtra(AgentWithdrawDetailsActivity.EXTRA_AGENT_VIEW, true);
             i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             return i;
         }
