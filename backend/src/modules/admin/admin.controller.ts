@@ -980,9 +980,10 @@ export class AdminController {
   @ApiOperation({ summary: 'Cancel a pending recharge order' })
   cancelRecharge(
     @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('sub') adminId: string,
     @Body() body?: { note?: string },
   ) {
-    return this.adminService.cancelRechargeOrder(id, body?.note);
+    return this.adminService.cancelRechargeOrder(id, body?.note, adminId);
   }
 
   @UseGuards(JwtAuthGuard, AdminGuard)

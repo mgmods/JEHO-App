@@ -87,7 +87,9 @@ jobs:
           context: ./backend
           file: ./backend/Dockerfile
           push: true
+          platforms: linux/amd64
           tags: |
+            ghcr.io/mgmods/jeho-own-backend:ghaymah-latest
             ghcr.io/mgmods/jeho-own-backend:ghaymah-candidate
             ghcr.io/mgmods/jeho-own-backend:ghaymah-${{ github.sha }}
           labels: |
@@ -185,3 +187,7 @@ jobs:
 # Explicit rebuild trigger: publish the latest MG-JEHO backend and admin dashboard without deploying.
 
 # 2026-11-29: run integrated JEHO release validation on current MG-JEHO head.
+
+# 2026-11-30: publish a Ghaymah-compatible stable tag and explicitly target linux/amd64.
+
+# 2026-11-30: rebuild Ghaymah candidate from the latest consolidated MG-JEHO source.

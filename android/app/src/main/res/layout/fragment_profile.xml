@@ -163,17 +163,43 @@
                             app:tint="#FF9B92B5" />
                     </LinearLayout>
 
-                    <TextView
-                        android:id="@+id/tvStaffBadge"
+                    <LinearLayout
+                        android:id="@+id/rowRoleBadges"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="5dp"
-                        android:includeFontPadding="false"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="4dp"
-                        android:textColor="@android:color/white"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
+                        android:gravity="start|center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/tvStaffBadge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:includeFontPadding="false"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="4dp"
+                            android:textColor="@android:color/white"
+                            android:textSize="11sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+
+                        <TextView
+                            android:id="@+id/tvMyAgencyRoleBadge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:background="@drawable/bg_agency_affiliation_badge"
+                            android:ellipsize="end"
+                            android:gravity="center"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:paddingHorizontal="7dp"
+                            android:paddingVertical="3dp"
+                            android:textColor="#FFFFE4A6"
+                            android:textSize="9sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+                    </LinearLayout>
 
                     <LinearLayout
                         android:id="@+id/rowCountry"
@@ -199,23 +225,6 @@
                             android:includeFontPadding="false"
                             android:textColor="#FF777777"
                             android:textSize="11sp"
-                            android:visibility="gone" />
-
-                        <TextView
-                            android:id="@+id/tvMyAgencyRoleBadge"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:background="@drawable/bg_agency_affiliation_badge"
-                            android:ellipsize="end"
-                            android:gravity="center"
-                            android:includeFontPadding="false"
-                            android:maxLines="1"
-                            android:paddingHorizontal="7dp"
-                            android:paddingVertical="3dp"
-                            android:textColor="#FFFFE4A6"
-                            android:textSize="9sp"
-                            android:textStyle="bold"
                             android:visibility="gone" />
 
                     </LinearLayout>

@@ -1472,6 +1472,10 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
         badge.setText("");
         badge.setVisibility(View.GONE);
         if (user == null) return;
+        // On microphone seats platform staff identity has priority over agency identity.
+        // Agency role remains available in profile/chat, but never appears under the
+        // staff role on the seat.
+        if (StaffRoleHelper.isStaff(user)) return;
 
         com.Dramizo.Series.data.remote.dto.AuthDtos.UserDto.AgencySnip agency = user.agency;
         com.Dramizo.Series.data.remote.dto.AuthDtos.AgencyClubDto club = user.agencyClub;
@@ -1506,7 +1510,10 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
             String imageUrl = identity.badgeUrl == null ? "" : identity.badgeUrl.trim();
             if (!imageUrl.isEmpty() && parent != null) {
                 badge.setText(label);
-                int maxWidth = Math.max(1, Math.round(104 * holder.itemView.getResources()
+                // The dashboard image occupies exactly the measured text chip slot.
+                badge.setText(label);
+                badge.setIncludeFontPadding(false);
+                int maxWidth = Math.max(1, Math.round(180 * holder.itemView.getResources()
                         .getDisplayMetrics().density));
                 badge.measure(
                         View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
@@ -1595,10 +1602,18 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
                 if (target == null) {
                     target = new ImageView(holder.itemView.getContext());
                     target.setTag("jeho_staff_role_badge_image");
-                    target.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                    int size = Math.round(16 * holder.itemView.getResources().getDisplayMetrics().density);
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
-                    lp.topMargin = Math.round(2 * holder.itemView.getResources().getDisplayMetrics().density);
+                    target.setScaleType(ImageView.ScaleType.FIT_XY);
+                    // Match the exact measured text badge footprint; the dashboard image
+                    // replaces the text instead of adding a second badge.
+                    holder.b.tvStaffSeatBadge.setText(label);
+                    holder.b.tvStaffSeatBadge.setIncludeFontPadding(false);
+                    int maxWidth = Math.max(1, Math.round(180 * holder.itemView.getResources().getDisplayMetrics().density));
+                    holder.b.tvStaffSeatBadge.measure(
+                            View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
+                            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                    int width = Math.max(1, holder.b.tvStaffSeatBadge.getMeasuredWidth());
+                    int height = Math.max(1, holder.b.tvStaffSeatBadge.getMeasuredHeight());
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(width, height);
                     int index = Math.max(0, parent.indexOfChild(holder.b.tvStaffSeatBadge));
                     parent.addView(target, index, lp);
                     roleImageRef[0] = target;

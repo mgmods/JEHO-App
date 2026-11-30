@@ -46,6 +46,12 @@ public final class StaffRoleHelper {
         return SUPER.equals(r) || ADMIN.equals(r) || MANAGER.equals(r);
     }
 
+    /** Same staff-role check for an already-normalized role key used by UI badge renderers. */
+    public static boolean isStaffRole(@Nullable String role) {
+        String r = normalize(role);
+        return SUPER.equals(r) || ADMIN.equals(r) || MANAGER.equals(r);
+    }
+
     public static boolean isSuper(@Nullable AuthDtos.UserDto user) {
         return SUPER.equals(normalize(user));
     }

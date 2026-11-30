@@ -3825,29 +3825,32 @@ export class AdminService {
   }
 
   async completeRechargeOrder(orderId: string, providerPaymentId?: string, note?: string, adminId?: string) {
-    const order = await this.rechargeRepo.findOne({ where: { id: orderId } });
-    if (!order) throw new NotFoundException('طلب الشحن غير موجود');
-    if (order.status !== RechargeStatus.PENDING) {
-      throw new BadRequestException('الطلب ليس معلّقاً');
+    const existing = await this.rechargeRepo.findOne({ where: { id: orderId } });
+    if (!existing) throw new NotFoundException('طلب الشحن غير موجود');
+    let completed: RechargeOrder;
+    if (existing.provider === 'sham_cash') {
+      completed = await this.walletService.completeShamCashRecharge(
+        orderId,
+        providerPaymentId || `sham_cash_admin_${orderId}`,
+        note,
+        adminId,
+      );
+    } else {
+      if (existing.status !== RechargeStatus.PENDING) {
+        throw new BadRequestException('الطلب ليس معلّقاً');
+      }
+      completed = await this.walletService.completeRecharge(
+        orderId,
+        providerPaymentId || `admin_confirm_${Date.now()}`,
+      );
+      completed.providerPayload = {
+        ...((completed.providerPayload || {}) as Record<string, any>),
+        ...(note ? { adminNote: note } : {}),
+        confirmedAt: new Date().toISOString(),
+        ...(adminId ? { confirmedBy: adminId } : {}),
+      };
+      await this.rechargeRepo.save(completed);
     }
-    const payload = (order.providerPayload || {}) as Record<string, any>;
-    if (order.provider === 'sham_cash' && !payload.receiptSubmittedAt) {
-      throw new BadRequestException('لا يمكن اعتماد طلب شام كاش قبل استلام الإيصال');
-    }
-
-    const completed = await this.walletService.completeRecharge(
-      orderId,
-      providerPaymentId || `admin_confirm_${Date.now()}`,
-    );
-    completed.providerPayload = {
-      ...((completed.providerPayload || {}) as Record<string, any>),
-      ...(note ? { adminNote: note } : {}),
-      confirmedAt: new Date().toISOString(),
-      ...(adminId ? { confirmedBy: adminId } : {}),
-      ...(completed.provider === 'sham_cash' ? { receiptStatus: 'approved' } : {}),
-    };
-    await this.rechargeRepo.save(completed);
-
     if (completed.provider === 'sham_cash') {
       await this.notificationsService.notifyUser(
         completed.userId,
@@ -3868,30 +3871,45 @@ export class AdminService {
     return completed;
   }
 
-  async cancelRechargeOrder(orderId: string, note?: string) {
-    const order = await this.rechargeRepo.findOne({ where: { id: orderId } });
-    if (!order) throw new NotFoundException('طلب الشحن غير موجود');
-    if (order.status !== RechargeStatus.PENDING) {
-      throw new BadRequestException('الطلب ليس معلّقاً');
+  async cancelRechargeOrder(orderId: string, note?: string, adminId?: string) {
+    const initial = await this.rechargeRepo.findOne({ where: { id: orderId } });
+    if (!initial) throw new NotFoundException('طلب الشحن غير موجود');
+    let saved: RechargeOrder;
+    let hadReceipt = false;
+    if (initial.provider === 'sham_cash') {
+      saved = await this.dataSource.transaction(async (manager) => {
+        const order = await manager.findOne(RechargeOrder, {
+          where: { id: orderId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!order || order.provider !== 'sham_cash') throw new NotFoundException('طلب شام كاش غير موجود');
+        if (order.status !== RechargeStatus.PENDING) {
+          throw new BadRequestException('تمت معالجة طلب الشحن مسبقاً');
+        }
+        const payload = (order.providerPayload || {}) as Record<string, any>;
+        hadReceipt = !!payload.receiptSubmittedAt;
+        order.status = RechargeStatus.CANCELLED;
+        order.providerPayload = {
+          ...payload,
+          receiptStatus: 'rejected',
+          rejectionReason: String(note || 'تعذر التحقق من التحويل').trim().slice(0, 300),
+          rejectedAt: new Date().toISOString(),
+          ...(adminId ? { rejectedBy: adminId } : {}),
+        };
+        return manager.save(order);
+      });
+    } else {
+      if (initial.status !== RechargeStatus.PENDING) throw new BadRequestException('الطلب ليس معلّقاً');
+      initial.status = RechargeStatus.CANCELLED;
+      saved = await this.rechargeRepo.save(initial);
     }
-    order.status = RechargeStatus.CANCELLED;
-    const payload = (order.providerPayload || {}) as Record<string, any>;
-    if (order.provider === 'sham_cash') {
-      order.providerPayload = {
-        ...payload,
-        receiptStatus: 'rejected',
-        rejectionReason: String(note || 'تعذر التحقق من التحويل').trim().slice(0, 300),
-        rejectedAt: new Date().toISOString(),
-      };
-    }
-    const saved = await this.rechargeRepo.save(order);
-    if (order.provider === 'sham_cash' && payload.receiptSubmittedAt) {
+    if (saved.provider === 'sham_cash' && hadReceipt) {
       await this.notificationsService.notifyUser(
-        order.userId,
+        saved.userId,
         NotificationType.WALLET,
         'تعذر قبول إيصال التحويل',
         String(note || 'تعذر التحقق من إيصال شام كاش. يرجى مراجعة الإدارة وإعادة إرسال طلب جديد.').trim().slice(0, 300),
-        { kind: 'sham_cash_payment_rejected', orderId: order.id, targetUserId: order.userId, userId: order.userId },
+        { kind: 'sham_cash_payment_rejected', orderId: saved.id, targetUserId: saved.userId, userId: saved.userId },
       );
     }
     return saved;
