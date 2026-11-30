@@ -86,8 +86,9 @@ public final class NotificationRouter {
         if (agentWithdraw && !TextUtils.isEmpty(withdrawId)) {
             Intent i = new Intent(context, AgentWithdrawDetailsActivity.class);
             i.putExtra(AgentWithdrawDetailsActivity.EXTRA_WITHDRAW_ID, withdrawId);
-            boolean assignedAgentRequest = "agent_withdraw_request".equalsIgnoreCase(notificationKind)
-                    || "agent_withdraw_request".equalsIgnoreCase(normalizedAction);
+            boolean assignedAgentRequest = notificationKind != null
+                    ? "agent_withdraw_request".equalsIgnoreCase(notificationKind)
+                    : "agent_withdraw_request".equalsIgnoreCase(normalizedAction);
             i.putExtra(AgentWithdrawDetailsActivity.EXTRA_AGENT_VIEW, assignedAgentRequest);
             i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             return i;
