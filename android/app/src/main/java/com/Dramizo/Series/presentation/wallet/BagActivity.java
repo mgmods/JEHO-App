@@ -1268,6 +1268,15 @@ public class BagActivity extends ThemedActivity {
             holder.b.tvWithdrawPayout.setText(w.adminNote != null && !w.adminNote.isEmpty()
                     ? w.adminNote
                     : holder.itemView.getContext().getString(R.string.withdrawal_pending_note));
+            holder.itemView.setOnClickListener(v -> {
+                if ("agent".equalsIgnoreCase(w.method) && w.id != null && !w.id.isEmpty()) {
+                    Intent intent = new Intent(v.getContext(), AgentWithdrawDetailsActivity.class);
+                    intent.putExtra(AgentWithdrawDetailsActivity.EXTRA_WITHDRAW_ID, w.id);
+                    v.getContext().startActivity(intent);
+                } else {
+                    Toast.makeText(v.getContext(), "تفاصيل هذا المسار غير متاحة من هذه الشاشة", Toast.LENGTH_SHORT).show();
+                }
+            });
         }
 
         @Override public int getItemCount() { return items.size(); }
