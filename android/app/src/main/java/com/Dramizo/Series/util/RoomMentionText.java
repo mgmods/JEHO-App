@@ -90,6 +90,18 @@ public final class RoomMentionText {
                 view.invalidate();
             });
             view.setTag(R.id.tag_vip_name_animator, animator);
+            view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View attached) { }
+
+                @Override public void onViewDetachedFromWindow(View detached) {
+                    Object current = view.getTag(R.id.tag_vip_name_animator);
+                    if (current == animator) {
+                        animator.cancel();
+                        view.setTag(R.id.tag_vip_name_animator, null);
+                    }
+                    view.removeOnAttachStateChangeListener(this);
+                }
+            });
             animator.start();
         }
     }
