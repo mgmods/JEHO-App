@@ -2916,6 +2916,19 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         return out;
     }
 
+    private void refreshRoomChatMentionRows() {
+        if (binding == null || binding.chatLog == null) return;
+        java.util.Map<String, java.util.Map<String, Object>> styles = roomMentionStyles();
+        for (int i = 0; i < binding.chatLog.getChildCount(); i++) {
+            View row = binding.chatLog.getChildAt(i);
+            if (row == null) continue;
+            TextView line = row.findViewById(R.id.tvChatLine);
+            if (line == null) continue;
+            Object raw = line.getTag(R.id.tag_room_chat_raw_text);
+            if (raw instanceof String) RoomMentionText.setText(line, (String) raw, styles);
+        }
+    }
+
     /** Room-local agency identity for the chat name chip. */
     @Nullable
     private String agencyRoleLabelForRoomUser(@Nullable String userId) {
@@ -3190,6 +3203,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             if (vipChip != null) vipChip.setVisibility(View.GONE);
         }
         if (meta != null) meta.setVisibility(View.GONE);
+        line.setTag(R.id.tag_room_chat_raw_text, text != null ? text : "");
         RoomMentionText.setText(line, text, roomMentionStyles());
         if (giftIcon != null) {
             if (giftIconUrl != null && !giftIconUrl.isEmpty()) {
@@ -3401,6 +3415,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             roomChatDecorationLoading.remove(userId);
             roomChatDecorationCache.put(userId, decoration);
             runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) refreshRoomChatMentionRows();
                 if (!isFinishing() && !isDestroyed() && row.getParent() != null) {
                     // Rebind the sender avatar with the server-confirmed equipped frame.
                     // This also replaces stale/mislabelled frameUrl values from old room events.
