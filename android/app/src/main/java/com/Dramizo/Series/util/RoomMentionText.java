@@ -115,6 +115,26 @@ public final class RoomMentionText {
         }
     }
 
+    public static List<String> mentionedUserIds(String raw) {
+        List<String> ids = new ArrayList<>();
+        if (raw == null || raw.isEmpty()) return ids;
+        int cursor = 0;
+        while (cursor < raw.length()) {
+            int start = raw.indexOf(START, cursor);
+            if (start < 0) break;
+            int nameStart = start + START.length();
+            int end = raw.indexOf(END, nameStart);
+            if (end < 0) break;
+            int separator = raw.indexOf(SEPARATOR, nameStart);
+            if (separator >= 0 && separator < end) {
+                String id = raw.substring(nameStart, separator).trim();
+                if (!id.isEmpty() && !ids.contains(id)) ids.add(id);
+            }
+            cursor = end + END.length();
+        }
+        return ids;
+    }
+
     public static String key(String name) {
         return name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
     }
