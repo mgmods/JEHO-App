@@ -3873,7 +3873,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             } else if ("@ منشن".equals(t)) {
                 String displayName = name != null && !name.trim().isEmpty()
                         ? name.trim() : "مستخدم";
-                String mention = RoomMentionText.token(tapUserId, displayName);
+                String mention = RoomMentionText.token(userId, displayName);
                 focusRoomChatComposer(mention, mention.length());
             } else if ("دعوة للمايك".equals(t)) {
                 viewModel.inviteSeat(roomId, userId);
