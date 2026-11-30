@@ -6,7 +6,7 @@ name: Android Universal APK
 
 on:
   push:
-    branches: [MG-JEHO]
+    branches: [MG-JEHO, main]
     paths:
       - ".github/workflows/android-debug-apk.yml"
       - "android/**"

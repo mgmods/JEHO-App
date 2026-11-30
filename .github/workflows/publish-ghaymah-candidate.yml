@@ -2,7 +2,7 @@ name: Build and deploy JEHO-OWN on Cumin (Ghaymah)
 
 on:
   push:
-    branches: [MG-JEHO]
+    branches: [MG-JEHO, main]
     paths:
       - "backend/**"
       - ".github/workflows/**"
