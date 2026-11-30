@@ -106,6 +106,7 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
       if (!schemaLockAcquired) throw new Error('JEHO schema migration lock is owned by another API replica');
       await schemaRunner.query(`ALTER TABLE wallets ADD COLUMN IF NOT EXISTS "traderDiamonds" BIGINT NOT NULL DEFAULT 0`);
       await schemaRunner.query(`ALTER TABLE wallets ADD COLUMN IF NOT EXISTS "agencyDiamonds" BIGINT NOT NULL DEFAULT 0`);
+      await schemaRunner.query(`ALTER TABLE wallets ADD COLUMN IF NOT EXISTS "reservedDiamonds" BIGINT NOT NULL DEFAULT 0`);
     } catch (err) {
       this.logger.warn(`Wallet schema migration deferred: ${(err as Error).message}`);
       if (!this.schemaRetryTimer) {
@@ -273,7 +274,9 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
     // personal-room earnings all live in wallet.diamonds. The legacy split
     // fields are kept in the response (zeroed / mirrored) only so the current
     // app build keeps parsing without a crash.
-    const diamonds = Number(wallet.diamonds);
+    const availableDiamonds = Number(wallet.diamonds);
+    const reservedDiamonds = Number(wallet.reservedDiamonds || 0);
+    const diamonds = availableDiamonds + reservedDiamonds;
     const economy = await this.economyConfig();
     const target = economy.withdrawTargetDiamonds;
     const fiatRate = economy.diamondUsdRate;
@@ -283,6 +286,8 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
       coins: Number(wallet.coins),
       /** The one and only diamond balance. */
       diamonds,
+      availableDiamonds,
+      reservedDiamonds,
       personalDiamonds: diamonds,
       personalUsd: Number((diamonds * netFiatRate).toFixed(4)),
       agencyDiamonds: 0,
@@ -1025,10 +1030,21 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
         lock: { mode: 'pessimistic_write' },
       });
       if (!wallet) throw new BadRequestException('Insufficient diamonds');
-      // Agent cash-outs are not debited until the assigned agent confirms cash delivery.
       const bal = Number(wallet.diamonds || 0);
-      if (bal < dto.diamonds) throw new BadRequestException('رصيد الألماس غير كافٍ');
-      if (!viaAgent) {
+      if (bal < dto.diamonds) throw new BadRequestException('رصيد الألماس المتاح غير كافٍ');
+      if (viaAgent) {
+        // Keep the user's displayed total unchanged, but hold the amount so it
+        // cannot be exchanged/spent while the agent is processing the request.
+        const activeRequest = await manager.findOne(WithdrawRequest, {
+          where: [
+            { userId, method: 'agent', status: WithdrawStatus.PENDING },
+            { userId, method: 'agent', status: WithdrawStatus.APPROVED },
+          ],
+        });
+        if (activeRequest) throw new BadRequestException('لديك طلب سحب عبر وكيل قيد المعالجة بالفعل');
+        wallet.reservedDiamonds = Number(wallet.reservedDiamonds || 0) + dto.diamonds;
+        await manager.save(wallet);
+      } else {
         wallet.diamonds = bal - dto.diamonds;
         await manager.save(wallet);
       }
