@@ -2934,6 +2934,43 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         }
     }
 
+    /** Fetches profile name styling for mentioned accounts that are not otherwise in the room cache. */
+    private void preloadRoomMentionStyles(@Nullable String rawText) {
+        for (String mentionedId : RoomMentionText.mentionedUserIds(rawText)) {
+            if (roomMentionStyleLoaded.contains(mentionedId)
+                    || !roomMentionStyleLoading.add(mentionedId)) continue;
+            final AppContainer container;
+            try {
+                container = ContainerProvider.from(this);
+            } catch (Exception error) {
+                roomMentionStyleLoading.remove(mentionedId);
+                continue;
+            }
+            container.getIoExecutor().execute(() -> {
+                try {
+                    Result<AuthDtos.UserDto> profile =
+                            ApiCall.execute(container.getUserApi().getUser(mentionedId));
+                    if (profile != null && profile.success && profile.data != null) {
+                        AuthDtos.UserDto user = profile.data;
+                        RoomChatDecoration decoration = roomChatDecorationCache.get(mentionedId);
+                        if (decoration == null) decoration = new RoomChatDecoration();
+                        decoration.userId = mentionedId;
+                        decoration.displayName = user.displayName != null && !user.displayName.trim().isEmpty()
+                                ? user.displayName.trim() : user.username;
+                        decoration.nameStyle = user.nameStyle;
+                        roomChatDecorationCache.put(mentionedId, decoration);
+                        roomMentionStyleLoaded.add(mentionedId);
+                        runOnUiThread(() -> {
+                            if (!isFinishing() && !isDestroyed()) refreshRoomChatMentionRows();
+                        });
+                    }
+                } finally {
+                    roomMentionStyleLoading.remove(mentionedId);
+                }
+            });
+        }
+    }
+
     /** Room-local agency identity for the chat name chip. */
     @Nullable
     private String agencyRoleLabelForRoomUser(@Nullable String userId) {
@@ -3210,6 +3247,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         if (meta != null) meta.setVisibility(View.GONE);
         line.setTag(R.id.tag_room_chat_raw_text, text != null ? text : "");
         RoomMentionText.setText(line, text, roomMentionStyles());
+        preloadRoomMentionStyles(text);
         if (giftIcon != null) {
             if (giftIconUrl != null && !giftIconUrl.isEmpty()) {
                 giftIcon.setVisibility(View.VISIBLE);
@@ -3332,6 +3370,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Set<String> roomChatDecorationLoading =
             java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.Set<String> roomMentionStyleLoading =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.Set<String> roomMentionStyleLoaded =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private void bindRoomChatDecorations(@NonNull View row, @NonNull String userId, int fallbackVip) {
         RoomChatDecoration cached = roomChatDecorationCache.get(userId);
@@ -3356,6 +3398,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 decoration.displayName = user.displayName != null && !user.displayName.trim().isEmpty()
                         ? user.displayName.trim() : user.username;
                 decoration.nameStyle = user.nameStyle;
+                roomMentionStyleLoaded.add(userId);
                 if (user.agency != null) {
                     decoration.agencyId = user.agency.id;
                     decoration.agencyName = user.agency.name;
