@@ -595,6 +595,7 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
       updatedAt: req.updatedAt,
       paymentConfirmedAt: details.paymentConfirmedAt || null,
       agentAcceptedAt: details.agentAcceptedAt || null,
+      receiptSnapshot: req.status === WithdrawStatus.PAID ? details.receiptSnapshot || null : null,
       user: req.user ? { id: req.user.id, publicId: req.user.publicId,
         username: req.user.username, displayName: req.user.displayName, avatarUrl: req.user.avatarUrl } : null,
       agent: agent?.user ? { id: agent.user.id, publicId: agent.user.publicId,
