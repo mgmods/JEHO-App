@@ -27,12 +27,14 @@ import java.util.Map;
 public final class RoomMentionText {
     public static final String START = "\u2060";
     public static final String END = "\u2063";
+    public static final String SEPARATOR = "\u2062";
 
     private RoomMentionText() {}
 
-    public static String token(String displayName) {
+    public static String token(String userId, String displayName) {
         String name = displayName == null ? "" : displayName.trim();
-        return name.isEmpty() ? "" : START + name + END + " ";
+        String id = userId == null ? "" : userId.trim();
+        return name.isEmpty() ? "" : START + id + SEPARATOR + name + END + " ";
     }
 
     public static void setText(
@@ -65,11 +67,17 @@ public final class RoomMentionText {
                 rendered.append(source.substring(nameStart));
                 break;
             }
-            String name = source.substring(nameStart, end);
+            int separator = source.indexOf(SEPARATOR, nameStart);
+            String userId = separator >= 0 && separator < end
+                    ? source.substring(nameStart, separator) : "";
+            String name = source.substring(separator >= 0 && separator < end
+                    ? separator + SEPARATOR.length() : nameStart, end);
             int spanStart = rendered.length();
             rendered.append(name);
             int spanEnd = rendered.length();
-            Map<String, Object> style = stylesByName == null ? null : stylesByName.get(key(name));
+            Map<String, Object> style = stylesByName == null ? null : null;
+            if (stylesByName != null && !userId.isEmpty()) style = stylesByName.get("id:" + userId);
+            if (style == null && stylesByName != null) style = stylesByName.get(key(name));
             MentionSpan span = new MentionSpan(style, name);
             rendered.setSpan(span, spanStart, spanEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             if (span.isAnimated()) {
