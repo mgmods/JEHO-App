@@ -668,6 +668,16 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         // Prefer room join started from Home/Search before Activity open (RoomJoinPrefetch).
         boolean canResume = roomId != null && !roomId.isEmpty()
                 && ActiveRoomSession.get().canResumeUi(roomId);
+        // A brand-new room entry starts a fresh microphone session. A mute chosen
+        // in an older visit must never silently carry into this new entry. During
+        // an active-room resume we preserve the current user intent.
+        if (!canResume) {
+            userChoseMute = false;
+            if (myUserId != null) {
+                getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
+                        .edit().putBoolean(micPreferenceKey(), false).apply();
+            }
+        }
         if (roomId != null && !roomId.isEmpty() && !"demo-room-1".equals(roomId) && !canResume) {
             earlyJoinStarted = true;
             RoomDtos.JoinRoomResult prefetched = RoomJoinPrefetch.takeReady(roomId);
@@ -19178,7 +19188,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     /** Instant local sit so wear shows before takeSeat API returns. */
     private void optimisticTakeSeat(int seatIndex) {
         pendingSelfSeatIndex = seatIndex;
-        pendingSelfSeatUntilMs = System.currentTimeMillis() + 6000L;
+        // Keep the optimistic hop alive long enough for the authoritative seat response.
+        // Older room polls/realtime events may arrive several seconds after takeSeat.
+        pendingSelfSeatUntilMs = System.currentTimeMillis() + 15000L;
         refreshSelfHostWearOnSeats();
         AuthDtos.UserDto me = null;
         try {
