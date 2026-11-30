@@ -70,7 +70,7 @@ public final class RoomMentionText {
             rendered.append(name);
             int spanEnd = rendered.length();
             Map<String, Object> style = stylesByName == null ? null : stylesByName.get(key(name));
-            MentionSpan span = new MentionSpan(style);
+            MentionSpan span = new MentionSpan(style, name);
             rendered.setSpan(span, spanStart, spanEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             if (span.isAnimated()) {
                 animated.add(span);
@@ -113,10 +113,12 @@ public final class RoomMentionText {
 
     private static final class MentionSpan extends CharacterStyle implements UpdateAppearance {
         private final Map<String, Object> style;
+        private final String text;
         private float phase;
 
-        MentionSpan(Map<String, Object> style) {
+        MentionSpan(Map<String, Object> style, String text) {
             this.style = style;
+            this.text = text == null ? "" : text;
         }
 
         boolean isAnimated() {
@@ -167,7 +169,7 @@ public final class RoomMentionText {
                 return;
             }
 
-            float width = Math.max(paint.getTextSize() * 2f, paint.getTextSize() * 0.72f * 8f);
+            float width = Math.max(paint.getTextSize(), paint.measureText(text));
             LinearGradient gradient = new LinearGradient(
                     0f, 0f, width, 0f,
                     new int[]{c1, c2, c3}, null, Shader.TileMode.CLAMP);
