@@ -131,6 +131,13 @@ describe('JEHO agent withdrawal end-to-end lifecycle', () => {
     assert.equal(h.wallet.diamonds, 500000, 'request must not debit the wallet');
     assert.equal(h.wallet.reservedDiamonds, 200000, 'request must hold the requested diamonds');
     assert.equal(h.transactions.length, 0, 'request must not create a debit transaction');
+    await assert.rejects(
+      () => h.walletService.exchange('user-0001', { diamonds: 350000 }),
+      /Insufficient available diamonds/,
+      'reserved diamonds must not be exchangeable while the agent request is pending',
+    );
+    assert.equal(h.wallet.diamonds, 500000);
+    assert.equal(h.wallet.reservedDiamonds, 200000);
     assert.equal(Number((created.payoutDetails as any).commissionFiat), 0.25);
     assert.equal(Number((created.payoutDetails as any).netPayoutFiat), 9.75);
 
