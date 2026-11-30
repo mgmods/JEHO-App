@@ -159,6 +159,10 @@ describe('JEHO agent withdrawal end-to-end lifecycle', () => {
     assert.equal(accepted.status, WithdrawStatus.APPROVED);
     assert.equal(accepted.alreadyAccepted, false);
     assert.ok((h.request.payoutDetails as any).agentAcceptedAt);
+    const acceptedNotice = h.notificationDeliveries.find((notice) => notice.data?.action === 'agent_withdraw_accepted');
+    assert.equal(acceptedNotice?.type, 'chat');
+    assert.equal(acceptedNotice?.data?.officialNews, undefined, 'acceptance must not create Official News');
+    assert.equal(acceptedNotice?.data?.adminMessage, undefined, 'acceptance must not create Admin Messages');
 
     // Repeating the same action after a lost/slow response is safe and does
     // not create a second state transition or a false "accept failed" result.
@@ -177,6 +181,10 @@ describe('JEHO agent withdrawal end-to-end lifecycle', () => {
     assert.equal((h.request.payoutDetails as any).receiptSnapshot.paymentReference, 'TX-REF-001');
     assert.equal((h.request.payoutDetails as any).receiptSnapshot.userName, 'Cashout User');
     assert.ok((h.request.payoutDetails as any).receiptSnapshot.receiptNumber);
+    const paidNotice = h.notificationDeliveries.find((notice) => notice.data?.action === 'agent_withdraw_paid');
+    assert.equal(paidNotice?.type, 'chat');
+    assert.equal(paidNotice?.data?.officialNews, undefined, 'payment confirmation must not create Official News');
+    assert.equal(paidNotice?.data?.adminMessage, undefined, 'payment confirmation must not create Admin Messages');
 
     await assert.rejects(
       () => h.agentService.completeWithdraw('agent-user-0001', created.id),
@@ -202,5 +210,9 @@ describe('JEHO agent withdrawal end-to-end lifecycle', () => {
     assert.equal(h.wallet.reservedDiamonds, 0);
     assert.equal(h.wallet.totalWithdrawn, 0);
     assert.equal(h.transactions.length, 0);
+    const rejectedNotice = h.notificationDeliveries.find((notice) => notice.data?.action === 'agent_withdraw_rejected');
+    assert.equal(rejectedNotice?.type, 'chat');
+    assert.equal(rejectedNotice?.data?.officialNews, undefined, 'rejection must not create Official News');
+    assert.equal(rejectedNotice?.data?.adminMessage, undefined, 'rejection must not create Admin Messages');
   });
 });
