@@ -1005,10 +1005,12 @@ public class BagActivity extends ThemedActivity {
         binding.tvDiamondBalance.setText(diamondsTxt);
         binding.tvDiamondUsdValue.setText(String.format(Locale.US,
                 "≈ $%,.2f USD", w.diamonds * diamondUsdRate));
+        long availableDiamonds = (w.availableDiamonds + w.reservedDiamonds) > 0
+                ? w.availableDiamonds : w.diamonds;
         if (binding.tvWithdrawHint != null) {
             binding.tvWithdrawHint.setText(String.format(Locale.US,
-                    "الألماس: %,d · حد السحب: %,d",
-                    w.diamonds, minWithdrawDiamonds));
+                    "المتاح للسحب: %,d · قيد المعالجة: %,d · الحد الأدنى: %,d",
+                    availableDiamonds, w.reservedDiamonds, minWithdrawDiamonds));
             binding.tvWithdrawHint.setContentDescription(String.format(Locale.US,
                     "1 diamond equals $%.6f; exchange rate %.2f coins",
                     diamondUsdRate, diamondCoinRate));
@@ -1019,7 +1021,7 @@ public class BagActivity extends ThemedActivity {
         }
         if (binding.progressWithdrawTarget != null) {
             int pct = minWithdrawDiamonds <= 0 ? 100
-                    : (int) Math.min(100, (w.diamonds * 100L) / minWithdrawDiamonds);
+                    : (int) Math.min(100, (availableDiamonds * 100L) / minWithdrawDiamonds);
             binding.progressWithdrawTarget.setProgress(pct);
         }
     }
