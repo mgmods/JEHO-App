@@ -233,6 +233,7 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
                 + "تاريخ تأكيد الدفع: " + snapshotFirst(snap, "paymentConfirmedAt", value("paymentConfirmedAt", "—")) + "\n"
                 + "آخر تحديث: " + snapshotFirst(snap, "updatedAt", value("updatedAt", "—")) + "\n"
                 + "مرجع العملية: " + withdrawId + "\n"
+                + "مرجع الدفع: " + snapshotFirst(snap, "paymentReference", "—") + "\n"
                 + "تم إنشاء هذا الإيصال من JEHO CHAT.";
         TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         textPaint.setColor(0xFF202020);
