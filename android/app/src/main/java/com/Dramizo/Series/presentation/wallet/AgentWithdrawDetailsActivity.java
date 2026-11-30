@@ -251,7 +251,13 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
 
     private void showError(String message) {
         addSection("تنبيه", message);
-        if (pdfButton != null) pdfButton.setEnabled(false);
+        if (pdfButton != null) {
+            boolean paid = details != null && ("paid".equalsIgnoreCase(value("status", ""))
+                    || !value("paymentConfirmedAt", "").trim().isEmpty()
+                    || !map("receiptSnapshot").isEmpty());
+            pdfButton.setVisibility(paid ? View.VISIBLE : View.GONE);
+            pdfButton.setEnabled(paid);
+        }
     }
 
     private void openAgentChat() {
