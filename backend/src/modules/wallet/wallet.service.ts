@@ -274,9 +274,12 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
     // personal-room earnings all live in wallet.diamonds. The legacy split
     // fields are kept in the response (zeroed / mirrored) only so the current
     // app build keeps parsing without a crash.
-    const availableDiamonds = Number(wallet.diamonds);
-    const reservedDiamonds = Number(wallet.reservedDiamonds || 0);
-    const diamonds = availableDiamonds + reservedDiamonds;
+    // wallet.diamonds is the actual total balance. reservedDiamonds is a
+    // subset of that balance, not an additional balance. Keep it unavailable
+    // to every spend path while an agent cash-out is pending.
+    const diamonds = Number(wallet.diamonds || 0);
+    const reservedDiamonds = Math.max(0, Number(wallet.reservedDiamonds || 0));
+    const availableDiamonds = Math.max(0, diamonds - reservedDiamonds);
     const economy = await this.economyConfig();
     const target = economy.withdrawTargetDiamonds;
     const fiatRate = economy.diamondUsdRate;
@@ -667,8 +670,10 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
         where: { userId },
         lock: { mode: 'pessimistic_write' },
       });
-      if (!wallet || Number(wallet.diamonds) < dto.diamonds) {
-        throw new BadRequestException('Insufficient diamonds');
+      const reserved = Number(wallet?.reservedDiamonds || 0);
+      const available = Number(wallet?.diamonds || 0) - reserved;
+      if (!wallet || available < dto.diamonds) {
+        throw new BadRequestException('Insufficient available diamonds');
       }
       const coins = Math.floor(dto.diamonds * rate);
       wallet.diamonds = Number(wallet.diamonds) - dto.diamonds;
@@ -1031,7 +1036,9 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
       });
       if (!wallet) throw new BadRequestException('Insufficient diamonds');
       const bal = Number(wallet.diamonds || 0);
-      if (bal < dto.diamonds) throw new BadRequestException('رصيد الألماس المتاح غير كافٍ');
+      const reserved = Math.max(0, Number(wallet.reservedDiamonds || 0));
+      const available = bal - reserved;
+      if (available < dto.diamonds) throw new BadRequestException('رصيد الألماس المتاح غير كافٍ');
       if (viaAgent) {
         // Keep the user's displayed total unchanged, but hold the amount so it
         // cannot be exchanged/spent while the agent is processing the request.
@@ -1199,8 +1206,12 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
       wallet.coins = Number(wallet.coins) + coins + leftover;
       wallet.diamonds = Number(wallet.diamonds) + diamondsDelta;
       wallet.gamePoints = 0;
-      if (wallet.coins < 0 || wallet.diamonds < 0) {
-        throw new BadRequestException('Balance cannot go negative');
+      if (
+        wallet.coins < 0 ||
+        wallet.diamonds < 0 ||
+        wallet.diamonds < Number(wallet.reservedDiamonds || 0)
+      ) {
+        throw new BadRequestException('Balance cannot go negative or below reserved diamonds');
       }
       await manager.save(wallet);
       if (coins !== 0 || leftover > 0) {
