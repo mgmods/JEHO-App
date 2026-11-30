@@ -1,21 +1,38 @@
+import { strict as assert } from 'node:assert';
+import { describe, it } from 'node:test';
 import { NotificationType } from '../../database/entities/notification.entity';
 import { NotificationsService } from './notifications.service';
 
 describe('NotificationsService lucky-win suppression', () => {
   const makeService = () => {
+    const state = {
+      saved: 0,
+      realtimeEmits: 0,
+      deviceLookups: 0,
+      firebaseSends: 0,
+    };
     const notifRepo = {
-      create: jest.fn((value) => value),
-      save: jest.fn(async (value) => ({ ...value, id: 'notification-1' })),
+      create: (value: any) => value,
+      save: async (value: any) => {
+        state.saved += 1;
+        return { ...value, id: 'notification-1' };
+      },
     };
     const devicesRepo = {
-      find: jest.fn().mockResolvedValue([]),
-      update: jest.fn(),
+      find: async () => {
+        state.deviceLookups += 1;
+        return [];
+      },
+      update: async () => undefined,
     };
     const firebase = {
-      isReady: jest.fn().mockReturnValue(true),
-      sendToTokens: jest.fn(),
+      isReady: () => true,
+      sendToTokens: async () => {
+        state.firebaseSends += 1;
+        return { success: 1, failure: 0, invalidTokens: [] };
+      },
     };
-    const realtime = { emitToUser: jest.fn() };
+    const realtime = { emitToUser: () => { state.realtimeEmits += 1; } };
     const service = new NotificationsService(
       notifRepo as any,
       devicesRepo as any,
@@ -26,11 +43,11 @@ describe('NotificationsService lucky-win suppression', () => {
       firebase as any,
       realtime as any,
     );
-    return { service, notifRepo, devicesRepo, firebase, realtime };
+    return { service, state };
   };
 
   it('does not persist, emit, or push a lucky-win inbox notification', async () => {
-    const { service, notifRepo, devicesRepo, firebase, realtime } = makeService();
+    const { service, state } = makeService();
 
     const result = await service.create({
       userId: 'winner-123',
@@ -40,28 +57,28 @@ describe('NotificationsService lucky-win suppression', () => {
       data: { luckyMultiplier: 12, luckyCoinsWon: 1200 },
     } as any);
 
-    expect(result).toBeNull();
-    expect(notifRepo.save).not.toHaveBeenCalled();
-    expect(realtime.emitToUser).not.toHaveBeenCalled();
-    expect(devicesRepo.find).not.toHaveBeenCalled();
-    expect(firebase.sendToTokens).not.toHaveBeenCalled();
+    assert.equal(result, null);
+    assert.equal(state.saved, 0);
+    assert.equal(state.realtimeEmits, 0);
+    assert.equal(state.deviceLookups, 0);
+    assert.equal(state.firebaseSends, 0);
   });
 
   it('blocks lucky-win pushes even when called directly', async () => {
-    const { service, devicesRepo, firebase } = makeService();
+    const { service, state } = makeService();
 
     const sent = await service.sendFcm('friend-123', 'حظ سعيد!', 'مبروك فاز صديقك', {
       luckyMultiplier: 12,
       luckyCoinsWon: 1200,
     });
 
-    expect(sent).toBe(false);
-    expect(devicesRepo.find).not.toHaveBeenCalled();
-    expect(firebase.sendToTokens).not.toHaveBeenCalled();
+    assert.equal(sent, false);
+    assert.equal(state.deviceLookups, 0);
+    assert.equal(state.firebaseSends, 0);
   });
 
   it('keeps unrelated follow notifications working', async () => {
-    const { service, notifRepo, realtime } = makeService();
+    const { service, state } = makeService();
 
     const result = await service.create({
       userId: 'user-123',
@@ -72,8 +89,8 @@ describe('NotificationsService lucky-win suppression', () => {
       sendPush: false,
     } as any);
 
-    expect(result).not.toBeNull();
-    expect(notifRepo.save).toHaveBeenCalledTimes(1);
-    expect(realtime.emitToUser).toHaveBeenCalledTimes(1);
+    assert.ok(result);
+    assert.equal(state.saved, 1);
+    assert.equal(state.realtimeEmits, 1);
   });
 });
