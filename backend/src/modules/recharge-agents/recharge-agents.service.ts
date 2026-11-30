@@ -497,9 +497,10 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
       const wallet = await manager.findOne(Wallet, {
         where: { userId: req.userId }, lock: { mode: 'pessimistic_write' },
       });
-      if (!wallet || Number(wallet.diamonds || 0) < Number(req.diamonds)) {
-        throw new BadRequestException('رصيد الألماس المتاح لم يعد كافياً لإتمام السحب');
+      if (!wallet || Number(wallet.reservedDiamonds || 0) < Number(req.diamonds)) {
+        throw new BadRequestException('حجز الألماس لهذا الطلب غير مكتمل — أوقف تأكيد الدفع لحماية الرصيد');
       }
+      wallet.reservedDiamonds = Number(wallet.reservedDiamonds || 0) - Number(req.diamonds);
       wallet.diamonds = Number(wallet.diamonds || 0) - Number(req.diamonds);
       wallet.totalWithdrawn = Number(wallet.totalWithdrawn || 0) + Number(req.diamonds);
       await manager.save(wallet);
@@ -567,6 +568,17 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
       if (req.status !== WithdrawStatus.PENDING && req.status !== WithdrawStatus.APPROVED) {
         throw new ConflictException('تمت معالجة الطلب مسبقاً');
       }
+      const wallet = await manager.findOne(Wallet, {
+        where: { userId: req.userId }, lock: { mode: 'pessimistic_write' },
+      });
+      if (!wallet || Number(wallet.reservedDiamonds || 0) < Number(req.diamonds)) {
+        throw new BadRequestException('تعذر تحرير حجز الألماس لهذا الطلب — راجع الدعم');
+      }
+      wallet.reservedDiamonds = Number(wallet.reservedDiamonds || 0) - Number(req.diamonds);
+      await manager.save(wallet);
+      const details = { ...(req.payoutDetails || {}) } as Record<string, unknown>;
+      details.reservationReleasedAt = new Date().toISOString();
+      req.payoutDetails = details;
       req.status = WithdrawStatus.REJECTED;
       req.reviewedById = agentUserId;
       req.adminNote = note?.trim() || 'رفض الوكيل';
