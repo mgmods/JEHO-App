@@ -79,8 +79,7 @@ public final class NotificationRouter {
         // A new agent-withdraw request belongs to the selected recharge agent.
         // Open the actionable operation directly; do not fall through to Official News.
         boolean agentWithdrawRequest = "agent_withdraw_request".equalsIgnoreCase(normalizedAction)
-                || "agent_withdraw_request".equalsIgnoreCase(notificationKind)
-                || "agent_withdraw".equalsIgnoreCase(first(data, "deepLink"));
+                || "agent_withdraw_request".equalsIgnoreCase(notificationKind);
         String withdrawId = first(data, "withdrawId", "withdraw_id");
         if (agentWithdrawRequest && !TextUtils.isEmpty(withdrawId)) {
             Intent i = new Intent(context, AgentWithdrawDetailsActivity.class);
