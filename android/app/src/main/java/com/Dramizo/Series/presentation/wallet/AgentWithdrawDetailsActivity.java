@@ -194,21 +194,24 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         heading.setTextAlign(Paint.Align.CENTER);
         canvas.drawText("JEHO CHAT", 297, 58, heading);
 
-        String receipt = "إيصال عملية سحب عبر وكيل الشحن\n"
-                + "رقم العملية: " + value("receiptNumber", withdrawId) + "\n"
-                + "الحالة: مكتملة ومدفوعة\n"
-                + "اسم المستخدم: " + first(map("user"), "displayName", "username") + "\n"
-                + "معرّف المستخدم: " + first(map("user"), "publicId", "id") + "\n"
-                + "اسم الوكيل: " + first(map("agent"), "displayName", "username") + "\n"
-                + "معرّف الوكيل: " + first(map("agent"), "publicId", "id") + "\n"
-                + "مبلغ السحب: " + String.format(Locale.US, "$%.2f", number("amountFiat")) + "\n"
-                + "الألماسات المخصومة: " + String.format(Locale.US, "%,d", (long) number("diamonds")) + "\n"
-                + "عمولة الوكيل: " + String.format(Locale.US, "$%.2f", number("commissionFiat")) + "\n"
-                + "صافي المبلغ المدفوع: " + String.format(Locale.US, "$%.2f", number("netPayoutFiat")) + "\n"
-                + "تاريخ إنشاء الطلب: " + value("createdAt", "—") + "\n"
-                + "تاريخ تأكيد الدفع: " + value("paymentConfirmedAt", "—") + "\n"
-                + "آخر تحديث: " + value("updatedAt", "—") + "\n"
-                + "مرجع العملية: " + withdrawId + "\n"
+        Map<String, Object> snap = map("receiptSnapshot");
+        String receiptNo = first(snap, "receiptNumber");
+        if ("—".equals(receiptNo)) receiptNo = value("receiptNumber", withdrawId);
+        String receipt = "إيصال عملية سحب عبر وكيل الشحن\\n"
+                + "رقم العملية: " + receiptNo + "\\n"
+                + "الحالة: مكتملة ومدفوعة\\n"
+                + "اسم المستخدم: " + snapshotFirst(snap, "userName", first(map("user"), "displayName", "username")) + "\\n"
+                + "معرّف المستخدم: " + snapshotFirst(snap, "userPublicId", first(map("user"), "publicId", "id")) + "\\n"
+                + "اسم الوكيل: " + snapshotFirst(snap, "agentName", first(map("agent"), "displayName", "username")) + "\\n"
+                + "معرّف الوكيل: " + snapshotFirst(snap, "agentPublicId", first(map("agent"), "publicId", "id")) + "\\n"
+                + "مبلغ السحب: " + String.format(Locale.US, "$%.2f", snapshotNumber(snap, "amountFiat", number("amountFiat"))) + "\\n"
+                + "الألماسات المخصومة: " + String.format(Locale.US, "%,d", (long) snapshotNumber(snap, "diamonds", number("diamonds"))) + "\\n"
+                + "عمولة الوكيل: " + String.format(Locale.US, "$%.2f", snapshotNumber(snap, "commissionFiat", number("commissionFiat"))) + "\\n"
+                + "صافي المبلغ المدفوع: " + String.format(Locale.US, "$%.2f", snapshotNumber(snap, "netPayoutFiat", number("netPayoutFiat"))) + "\\n"
+                + "تاريخ إنشاء الطلب: " + snapshotFirst(snap, "createdAt", value("createdAt", "—")) + "\\n"
+                + "تاريخ تأكيد الدفع: " + snapshotFirst(snap, "paymentConfirmedAt", value("paymentConfirmedAt", "—")) + "\\n"
+                + "آخر تحديث: " + snapshotFirst(snap, "updatedAt", value("updatedAt", "—")) + "\\n"
+                + "مرجع العملية: " + withdrawId + "\\n"
                 + "تم إنشاء هذا الإيصال من JEHO CHAT.";
         TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         textPaint.setColor(0xFF202020);
@@ -273,6 +276,16 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
             if (v != null && !String.valueOf(v).trim().isEmpty()) return String.valueOf(v);
         }
         return "—";
+    }
+    private static String snapshotFirst(Map<String, Object> snap, String key, String fallback) {
+        String value = first(snap, key);
+        return "—".equals(value) ? fallback : value;
+    }
+    private static double snapshotNumber(Map<String, Object> snap, String key, double fallback) {
+        try {
+            Object value = snap != null ? snap.get(key) : null;
+            return value == null ? fallback : Double.parseDouble(String.valueOf(value));
+        } catch (Exception ignored) { return fallback; }
     }
     private static String statusLabel(String status) {
         if ("paid".equalsIgnoreCase(status)) return "مكتملة - تم الدفع";
