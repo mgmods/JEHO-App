@@ -107,7 +107,12 @@ public final class RoomMentionText {
         }
 
         boolean isAnimated() {
-            return "animated".equalsIgnoreCase(string("mode", "solid"));
+            return enabled() && "animated".equalsIgnoreCase(string("mode", "solid"));
+        }
+
+        private boolean enabled() {
+            return Boolean.TRUE.equals(style == null ? null : style.get("enabled"))
+                    || "true".equalsIgnoreCase(string("enabled", "false"));
         }
 
         long duration() {
@@ -124,8 +129,12 @@ public final class RoomMentionText {
 
         @Override
         public void updateDrawState(TextPaint paint) {
+            paint.setShader(null);
+            paint.clearShadowLayer();
+            paint.setAlpha(255);
             paint.setFakeBoldText(true);
             paint.setTextSize(paint.getTextSize() * 1.045f);
+            if (!enabled()) return;
             int c1 = color("color1", 0xFFD946EF);
             int c2 = color("color2", 0xFF8B5CF6);
             int c3 = color("color3", 0xFF22D3EE);
