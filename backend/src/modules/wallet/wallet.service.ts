@@ -1094,51 +1094,45 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
     if (viaAgent) {
       const agent = assignedAgent;
       const requester = await this.usersRepo.findOne({ where: { id: userId } });
-      const adminUsers = await this.usersRepo.find({ where: [{ staffRole: 'super' }, { staffRole: 'manager' }, { isAdmin: true }] });
+      if (!agent?.userId) {
+        this.logger.error(`Agent withdrawal ${request.request.id} has no assigned agent userId`);
+        throw new BadRequestException('تعذر إرسال الطلب إلى وكيل الشحن المحدد');
+      }
       const payload = {
-        action: 'agent_withdraw_request', withdrawId: request.request.id, receiptNumber: request.request.id,
-        userId, userPublicId: requester?.publicId || null, agentId, diamonds: dto.diamonds,
+        action: 'agent_withdraw_request',
+        notificationKind: 'agent_withdraw_request',
+        withdrawId: request.request.id,
+        receiptNumber: request.request.id,
+        userId,
+        userName: requester?.displayName || requester?.username || 'مستخدم',
+        userPublicId: requester?.publicId || null,
+        agentId,
+        diamonds: dto.diamonds,
         amountFiat: Number(request.request.amountFiat),
         commissionFiat: Number((request.request.payoutDetails as any)?.commissionFiat || 0),
         netPayoutFiat: Number((request.request.payoutDetails as any)?.netPayoutFiat || request.request.amountFiat),
         status: request.request.status,
       };
-      const requestBody = `طلب سحب من ${requester?.displayName || requester?.username || 'مستخدم'} بقيمة ${Number(request.request.amountFiat).toFixed(2)}. عدد الألماسات: ${Number(dto.diamonds).toLocaleString('en-US')}. رقم العملية: ${request.request.id}`;
-      // Persist each delivery before returning success. Keep the two admin inboxes
-      // in sync: Official News for the system feed and CHAT for Admin Messages.
-      for (const admin of adminUsers) {
-        try {
-          await this.notifications.create({
-            userId: admin.id, type: NotificationType.WALLET,
-            title: 'طلب سحب جديد عبر وكيل الشحن', body: requestBody,
-            data: { ...payload, officialNews: true, action: 'agent_withdraw_request', deepLink: 'agent_withdraw', withdrawId: request.request.id },
-            sendPush: true,
-          });
-        } catch (err) {
-          this.logger.warn(`Official-news withdrawal alert failed for admin=${admin.id} request=${request.request.id}: ${(err as Error).message}`);
-        }
-        try {
-          await this.notifications.create({
-            userId: admin.id, type: NotificationType.CHAT,
-            title: 'طلب سحب جديد عبر وكيل الشحن', body: requestBody,
-            data: { ...payload, adminMessage: true, source: 'agent_withdraw', withdrawId: request.request.id },
-            sendPush: false,
-          });
-        } catch (err) {
-          this.logger.warn(`Admin-message withdrawal log failed for admin=${admin.id} request=${request.request.id}: ${(err as Error).message}`);
-        }
-      }
-      if (!agent?.userId) {
-        this.logger.error(`Agent withdrawal ${request.request.id} has no assigned agent userId`);
-        throw new BadRequestException('تعذر إرسال الطلب إلى وكيل الشحن المحدد');
-      }
-      // Agent and requester receive persisted Official News + realtime + FCM.
-      await this.notifications.notifyUser(userId, NotificationType.WALLET, 'تم تسجيل طلب السحب',
+      const requestBody = `طلب سحب من ${payload.userName} بقيمة ${Number(request.request.amountFiat).toFixed(2)}. عدد الألماسات: ${Number(dto.diamonds).toLocaleString('en-US')}. رقم العملية: ${request.request.id}`;
+
+      // A withdrawal-by-agent request is private to the selected agent.
+      // Never create Official News or Admin Messages for super admins, managers,
+      // or admins. The requester gets a separate confirmation; the selected
+      // agent gets the actionable, normal in-app + realtime + push notification.
+      await this.notifications.notifyUser(
+        userId,
+        NotificationType.WALLET,
+        'تم تسجيل طلب السحب',
         `تم تسجيل طلبك لدى وكيل الشحن. رقم العملية: ${request.request.id}`,
-        { ...payload, officialNews: true, action: 'agent_withdraw_request', deepLink: 'agent_withdraw', withdrawId: request.request.id });
-      const agentNotice = await this.notifications.notifyUser(agent.userId, NotificationType.WALLET, 'طلب سحب جديد',
-        `لديك طلب سحب جديد بقيمة ${Number(dto.diamonds).toLocaleString('en-US')} ألماس. رقم العملية: ${request.request.id}`,
-        { ...payload, officialNews: true, action: 'agent_withdraw_request', deepLink: 'agent_withdraw', withdrawId: request.request.id });
+        { ...payload, officialNews: true, action: 'agent_withdraw_request', deepLink: 'agent_withdraw', withdrawId: request.request.id },
+      );
+      const agentNotice = await this.notifications.notifyUser(
+        agent.userId,
+        NotificationType.CHAT,
+        'طلب سحب جديد عبر وكيل الشحن',
+        requestBody,
+        { ...payload, deepLink: 'agent_withdraw', withdrawId: request.request.id },
+      );
       if (!agentNotice) {
         this.logger.error(`Agent withdrawal notification could not be persisted for agent=${agent.userId} request=${request.request.id}`);
       }
