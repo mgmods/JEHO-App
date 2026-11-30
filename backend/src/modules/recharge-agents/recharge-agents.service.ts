@@ -436,6 +436,9 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
         id: w.id,
         diamonds: Number(w.diamonds),
         amountFiat: Number(w.amountFiat),
+        commissionFiat: Number((w.payoutDetails as any)?.commissionFiat || 0),
+        netPayoutFiat: Number((w.payoutDetails as any)?.netPayoutFiat || w.amountFiat),
+        receiptNumber: (w.payoutDetails as any)?.receiptNumber || null,
         status: w.status,
         method: w.method,
         adminNote: w.adminNote,
@@ -465,6 +468,10 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
       if (req.status !== WithdrawStatus.PENDING) throw new ConflictException('لا يمكن قبول الطلب بعد معالجته');
       req.status = WithdrawStatus.APPROVED;
       req.reviewedById = agentUserId;
+      const details = { ...(req.payoutDetails || {}) } as Record<string, unknown>;
+      details.agentAcceptedAt = new Date().toISOString();
+      details.agentAcceptedBy = agentUserId;
+      req.payoutDetails = details;
       req.adminNote = 'وافق الوكيل على تنفيذ الدفع';
       return manager.save(req);
     });
@@ -567,14 +574,16 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
       createdAt: req.createdAt,
       updatedAt: req.updatedAt,
       paymentConfirmedAt: details.paymentConfirmedAt || null,
+      agentAcceptedAt: details.agentAcceptedAt || null,
       user: req.user ? { id: req.user.id, publicId: req.user.publicId,
         username: req.user.username, displayName: req.user.displayName, avatarUrl: req.user.avatarUrl } : null,
       agent: agent?.user ? { id: agent.user.id, publicId: agent.user.publicId,
         username: agent.user.username, displayName: agent.user.displayName, avatarUrl: agent.user.avatarUrl } : null,
+      conversationTargetUserId: agent?.user?.id || null,
       timeline: [
         { key: 'created', at: req.createdAt },
         { key: 'admin_logged', at: req.createdAt },
-        { key: 'agent_accepted', at: req.status === WithdrawStatus.PENDING ? null : req.updatedAt },
+        { key: 'agent_accepted', at: details.agentAcceptedAt || null },
         { key: 'payment_confirmed', at: details.paymentConfirmedAt || null },
       ],
       adminNote: req.adminNote || null,
