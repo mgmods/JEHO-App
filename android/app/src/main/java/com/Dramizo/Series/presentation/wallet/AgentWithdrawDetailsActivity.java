@@ -147,7 +147,7 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
                     : "admin_logged".equals(key) ? "إرسال سجل متابعة للإدارة"
                     : "agent_accepted".equals(key) ? "قبول الوكيل"
                     : "payment_confirmed".equals(key) ? "تأكيد الدفع" : key;
-            if (text.length() > 0) text.append("\\n");
+            if (text.length() > 0) text.append("\n");
             text.append("• ").append(label).append(" — ").append(at);
         }
         return text.length() == 0 ? "تم إنشاء الطلب" : text.toString();
@@ -218,21 +218,21 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         Map<String, Object> snap = map("receiptSnapshot");
         String receiptNo = first(snap, "receiptNumber");
         if ("—".equals(receiptNo)) receiptNo = value("receiptNumber", withdrawId);
-        String receipt = "إيصال عملية سحب عبر وكيل الشحن\\n"
-                + "رقم العملية: " + receiptNo + "\\n"
-                + "الحالة: مكتملة ومدفوعة\\n"
-                + "اسم المستخدم: " + snapshotFirst(snap, "userName", first(map("user"), "displayName", "username")) + "\\n"
-                + "معرّف المستخدم: " + snapshotFirst(snap, "userPublicId", first(map("user"), "publicId", "id")) + "\\n"
-                + "اسم الوكيل: " + snapshotFirst(snap, "agentName", first(map("agent"), "displayName", "username")) + "\\n"
-                + "معرّف الوكيل: " + snapshotFirst(snap, "agentPublicId", first(map("agent"), "publicId", "id")) + "\\n"
-                + "مبلغ السحب: " + String.format(Locale.US, "$%.2f", snapshotNumber(snap, "amountFiat", number("amountFiat"))) + "\\n"
-                + "الألماسات المخصومة: " + String.format(Locale.US, "%,d", (long) snapshotNumber(snap, "diamonds", number("diamonds"))) + "\\n"
-                + "عمولة الوكيل: " + String.format(Locale.US, "$%.2f", snapshotNumber(snap, "commissionFiat", number("commissionFiat"))) + "\\n"
-                + "صافي المبلغ المدفوع: " + String.format(Locale.US, "$%.2f", snapshotNumber(snap, "netPayoutFiat", number("netPayoutFiat"))) + "\\n"
-                + "تاريخ إنشاء الطلب: " + snapshotFirst(snap, "createdAt", value("createdAt", "—")) + "\\n"
-                + "تاريخ تأكيد الدفع: " + snapshotFirst(snap, "paymentConfirmedAt", value("paymentConfirmedAt", "—")) + "\\n"
-                + "آخر تحديث: " + snapshotFirst(snap, "updatedAt", value("updatedAt", "—")) + "\\n"
-                + "مرجع العملية: " + withdrawId + "\\n"
+        String receipt = "إيصال عملية سحب عبر وكيل الشحن\n"
+                + "رقم العملية: " + receiptNo + "\n"
+                + "الحالة: مكتملة ومدفوعة\n"
+                + "اسم المستخدم: " + snapshotFirst(snap, "userName", first(map("user"), "displayName", "username")) + "\n"
+                + "معرّف المستخدم: " + snapshotFirst(snap, "userPublicId", first(map("user"), "publicId", "id")) + "\n"
+                + "اسم الوكيل: " + snapshotFirst(snap, "agentName", first(map("agent"), "displayName", "username")) + "\n"
+                + "معرّف الوكيل: " + snapshotFirst(snap, "agentPublicId", first(map("agent"), "publicId", "id")) + "\n"
+                + "مبلغ السحب: " + String.format(Locale.US, "$%.2f", snapshotNumber(snap, "amountFiat", number("amountFiat"))) + "\n"
+                + "الألماسات المخصومة: " + String.format(Locale.US, "%,d", (long) snapshotNumber(snap, "diamonds", number("diamonds"))) + "\n"
+                + "عمولة الوكيل: " + String.format(Locale.US, "$%.2f", snapshotNumber(snap, "commissionFiat", number("commissionFiat"))) + "\n"
+                + "صافي المبلغ المدفوع: " + String.format(Locale.US, "$%.2f", snapshotNumber(snap, "netPayoutFiat", number("netPayoutFiat"))) + "\n"
+                + "تاريخ إنشاء الطلب: " + snapshotFirst(snap, "createdAt", value("createdAt", "—")) + "\n"
+                + "تاريخ تأكيد الدفع: " + snapshotFirst(snap, "paymentConfirmedAt", value("paymentConfirmedAt", "—")) + "\n"
+                + "آخر تحديث: " + snapshotFirst(snap, "updatedAt", value("updatedAt", "—")) + "\n"
+                + "مرجع العملية: " + withdrawId + "\n"
                 + "تم إنشاء هذا الإيصال من JEHO CHAT.";
         TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         textPaint.setColor(0xFF202020);
