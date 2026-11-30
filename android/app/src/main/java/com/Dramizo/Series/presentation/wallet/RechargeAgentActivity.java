@@ -534,6 +534,47 @@ public class RechargeAgentActivity extends ThemedActivity {
                         return;
                     }
                     Object itemsObj = result.data.get("items");
+                    if (!(itemsObj instanceof java.util.List) || ((java.util.List<?>) itemsObj).isEmpty()) {
+                        listHistory.addView(label("لا توجد عمليات شحن بعد", 13, 0xFF595959));
+                        return;
+                    }
+                    for (Object row : (java.util.List<?>) itemsObj) {
+                        if (!(row instanceof Map)) continue;
+                        Map<?, ?> item = (Map<?, ?>) row;
+                        Map<?, ?> recipientMap = item.get("recipient") instanceof Map
+                                ? (Map<?, ?>) item.get("recipient") : null;
+                        String name = recipientMap != null
+                                ? string(recipientMap.get("displayName")) : "مستخدم";
+                        String line = formatLong(item.get("coins")) + " عملة → " + name
+                                + " · " + string(item.get("createdAt"));
+                        listHistory.addView(label(line, 12, 0xFF1A1A1A));
+                    }
+                });
+            });
+        };
+        if (btnRefreshHistory != null) {
+            btnRefreshHistory.setOnClickListener(v -> loadHistoryHolder[0].run());
+        }
+        loadHistoryHolder[0].run();
+
+        LinearLayout listWithdraws = dash.findViewById(R.id.listWithdraws);
+        TextView btnRefreshWithdraws = dash.findViewById(R.id.btnRefreshWithdraws);
+        final Runnable[] loadWithdrawsHolder = new Runnable[1];
+        loadWithdrawsHolder[0] = () -> {
+            if (btnRefreshWithdraws != null) btnRefreshWithdraws.setEnabled(false);
+            container.getIoExecutor().execute(() -> {
+                Result<Map<String, Object>> result = ApiCall.execute(
+                        container.getWalletApi().agentWithdraws());
+                runOnUiThread(() -> {
+                    if (btnRefreshWithdraws != null) btnRefreshWithdraws.setEnabled(true);
+                    if (listWithdraws == null) return;
+                    listWithdraws.removeAllViews();
+                    if (!result.success || result.data == null) {
+                        listWithdraws.addView(label(result.error != null ? result.error : "تعذر التحميل",
+                                13, getColor(R.color.aurora_coral)));
+                        return;
+                    }
+                    Object itemsObj = result.data.get("items");
                     int total = result.data.get("total") instanceof Number
                             ? ((Number) result.data.get("total")).intValue() : 0;
                     TextView heading = label("عمليات السحب الخاصة بك", 16, 0xFF17243B);
@@ -555,8 +596,7 @@ public class RechargeAgentActivity extends ThemedActivity {
                         LinearLayout card = new LinearLayout(this);
                         card.setOrientation(LinearLayout.VERTICAL);
                         card.setPadding(dp(15), dp(14), dp(15), dp(14));
-                        android.graphics.drawable.GradientDrawable cardBg =
-                                new android.graphics.drawable.GradientDrawable();
+                        android.graphics.drawable.GradientDrawable cardBg = new android.graphics.drawable.GradientDrawable();
                         cardBg.setColor(0xFFFFFFFF);
                         cardBg.setCornerRadius(dp(16));
                         cardBg.setStroke(dp(1), 0xFFE4E9F1);
@@ -574,8 +614,7 @@ public class RechargeAgentActivity extends ThemedActivity {
                         TextView state = label(withdrawStatusText(status), 11, 0xFFFFFFFF);
                         state.setGravity(android.view.Gravity.CENTER);
                         state.setPadding(dp(10), dp(6), dp(10), dp(6));
-                        android.graphics.drawable.GradientDrawable stateBg =
-                                new android.graphics.drawable.GradientDrawable();
+                        android.graphics.drawable.GradientDrawable stateBg = new android.graphics.drawable.GradientDrawable();
                         stateBg.setColor(withdrawStatusColor(status));
                         stateBg.setCornerRadius(dp(30));
                         state.setBackground(stateBg);
@@ -607,89 +646,6 @@ public class RechargeAgentActivity extends ThemedActivity {
                             intent.putExtra(AgentWithdrawDetailsActivity.EXTRA_AGENT_VIEW, true);
                             startActivity(intent);
                         });
-
-                    }
-                });
-            });
-        };
-        if (btnRefreshHistory != null) {
-            btnRefreshHistory.setOnClickListener(v -> loadHistoryHolder[0].run());
-        }
-        loadHistoryHolder[0].run();
-
-        LinearLayout listWithdraws = dash.findViewById(R.id.listWithdraws);
-        TextView btnRefreshWithdraws = dash.findViewById(R.id.btnRefreshWithdraws);
-        final Runnable[] loadWithdrawsHolder = new Runnable[1];
-        loadWithdrawsHolder[0] = () -> {
-            if (btnRefreshWithdraws != null) btnRefreshWithdraws.setEnabled(false);
-            container.getIoExecutor().execute(() -> {
-                Result<Map<String, Object>> result = ApiCall.execute(
-                        container.getWalletApi().agentWithdraws());
-                runOnUiThread(() -> {
-                    if (btnRefreshWithdraws != null) btnRefreshWithdraws.setEnabled(true);
-                    if (listWithdraws == null) return;
-                    listWithdraws.removeAllViews();
-                    if (!result.success || result.data == null) {
-                        listWithdraws.addView(label(result.error != null ? result.error : "تعذر التحميل",
-                                13, getColor(R.color.aurora_coral)));
-                        return;
-                    }
-                    Object itemsObj = result.data.get("items");
-                    if (!(itemsObj instanceof java.util.List) || ((java.util.List<?>) itemsObj).isEmpty()) {
-                        listWithdraws.addView(label("لا توجد طلبات سحب حالياً", 13, 0xFF595959));
-                        return;
-                    }
-                    for (Object rowObj : (java.util.List<?>) itemsObj) {
-                        Map<?, ?> row = mapOf(rowObj);
-                        Map<?, ?> u = mapOf(row.get("user"));
-                        String status = string(row.get("status"));
-                        String line = string(u.get("displayName"))
-                                + " · ID " + string(u.get("publicId"))
-                                + "\n" + formatLong(row.get("diamonds")) + " ألماس · "
-                                + String.format(Locale.US, "$%.2f", decimal(row.get("amountFiat")))
-                                + " · صافي " + String.format(Locale.US, "$%.2f", decimal(row.get("netPayoutFiat")))
-                                + "\nالعمولة " + String.format(Locale.US, "$%.2f", decimal(row.get("commissionFiat")))
-                                + " · " + status;
-                        listWithdraws.addView(label(line, 13, 0xFF1A1A1A));
-                        String wid = string(row.get("id"));
-                        Button details = outlinedButton("تفاصيل العملية / الإيصال");
-                        details.setOnClickListener(v2 -> {
-                            Intent intent = new Intent(this, AgentWithdrawDetailsActivity.class);
-                            intent.putExtra(AgentWithdrawDetailsActivity.EXTRA_WITHDRAW_ID, wid);
-                            intent.putExtra(AgentWithdrawDetailsActivity.EXTRA_AGENT_VIEW, true);
-                            startActivity(intent);
-                        });
-                        listWithdraws.addView(details);
-                        if ("pending".equalsIgnoreCase(status) || "approved".equalsIgnoreCase(status)) {
-                            LinearLayout actions = new LinearLayout(this);
-                            actions.setOrientation(LinearLayout.HORIZONTAL);
-                            if ("pending".equalsIgnoreCase(status)) {
-                                Button accept = goldButton("قبول الطلب");
-                                Button reject = outlinedButton("رفض");
-                                accept.setOnClickListener(v2 -> {
-                                    accept.setEnabled(false);
-                                    agentAcceptWithdrawAction(wid, accept, loadWithdrawsHolder[0]);
-                                });
-                                reject.setOnClickListener(v2 ->
-                                        agentReviewWithdraw(wid, false, loadWithdrawsHolder[0]));
-                                actions.addView(accept);
-                                actions.addView(reject);
-                            } else {
-                                Button paid = goldButton("تأكيد الدفع");
-                                Button reject = outlinedButton("رفض");
-                                paid.setOnClickListener(v2 ->
-                                        agentReviewWithdraw(wid, true, loadWithdrawsHolder[0]));
-                                reject.setOnClickListener(v2 ->
-                                        agentReviewWithdraw(wid, false, loadWithdrawsHolder[0]));
-                                actions.addView(paid);
-                                actions.addView(reject);
-                            }
-                            listWithdraws.addView(actions);
-                        }
-                        View spacer = new View(this);
-                        spacer.setLayoutParams(new LinearLayout.LayoutParams(
-                                LinearLayout.LayoutParams.MATCH_PARENT, dp(10)));
-                        listWithdraws.addView(spacer);
                     }
                 });
             });
