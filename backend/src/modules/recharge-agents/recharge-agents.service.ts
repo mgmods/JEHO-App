@@ -549,8 +549,10 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
     if (!token || token.length > 128) {
       throw new BadRequestException('معرّف المستخدم غير صالح');
     }
+    // Accept canonical UUIDs across versions (including newer UUIDv7 IDs).
+    // The value is only used as a UUID lookup after this shape check.
     const isUuid =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
         token,
       );
     const repo = this.dataSource.getRepository(User);
