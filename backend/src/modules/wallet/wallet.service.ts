@@ -1094,7 +1094,7 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
     if (viaAgent) {
       const agent = assignedAgent;
       const requester = await this.usersRepo.findOne({ where: { id: userId } });
-      const adminUsers = await this.usersRepo.find({ where: { staffRole: 'super' } });
+      const adminUsers = await this.usersRepo.find({ where: [{ staffRole: 'super' }, { staffRole: 'manager' }, { isAdmin: true }] });
       const payload = {
         action: 'agent_withdraw_request', withdrawId: request.request.id, receiptNumber: request.request.id,
         userId, userPublicId: requester?.publicId || null, agentId, diamonds: dto.diamonds,
