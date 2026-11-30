@@ -46,6 +46,10 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
     private LinearLayout content;
     private Button chatButton;
     private Button pdfButton;
+    private LinearLayout agentActions;
+    private Button acceptButton;
+    private Button rejectButton;
+    private Button completeButton;
 
     @Override protected void onCreate(@Nullable Bundle state) {
         super.onCreate(state);
@@ -93,6 +97,20 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         pdfButton.setOnClickListener(v -> saveReceiptPdf());
         root.addView(pdfButton, new LinearLayout.LayoutParams(-1, dp(52)));
 
+        agentActions = new LinearLayout(this);
+        agentActions.setOrientation(LinearLayout.HORIZONTAL);
+        agentActions.setGravity(Gravity.CENTER);
+        agentActions.setVisibility(View.GONE);
+        acceptButton = new Button(this);
+        acceptButton.setText("موافقة على طلب السحب");
+        rejectButton = new Button(this);
+        rejectButton.setText("رفض طلب السحب");
+        completeButton = new Button(this);
+        completeButton.setText("تأكيد الدفع");
+        agentActions.addView(acceptButton, new LinearLayout.LayoutParams(0, dp(54), 1));
+        agentActions.addView(rejectButton, new LinearLayout.LayoutParams(0, dp(54), 1));
+        root.addView(agentActions, new LinearLayout.LayoutParams(-1, dp(62)));
+
         setContentView(root);
     }
 
@@ -135,7 +153,61 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         boolean agentView = getIntent() != null && getIntent().getBooleanExtra(EXTRA_AGENT_VIEW, false);
         String chatPeerId = agentView ? first(user, "id") : first(agent, "id");
         chatButton.setEnabled(!chatPeerId.isEmpty() && !"—".equals(chatPeerId));
-        pdfButton.setEnabled("paid".equalsIgnoreCase(value("status", "")));
+        String status = value("status", "pending");
+        boolean isAgent = getIntent() != null && getIntent().getBooleanExtra(EXTRA_AGENT_VIEW, false);
+        agentActions.removeAllViews();
+        if (isAgent && "pending".equalsIgnoreCase(status)) {
+            agentActions.setVisibility(View.VISIBLE);
+            agentActions.addView(acceptButton, new LinearLayout.LayoutParams(0, dp(54), 1));
+            agentActions.addView(rejectButton, new LinearLayout.LayoutParams(0, dp(54), 1));
+            acceptButton.setEnabled(true);
+            rejectButton.setEnabled(true);
+            acceptButton.setOnClickListener(v -> reviewAgentRequest(true, false));
+            rejectButton.setOnClickListener(v -> reviewAgentRequest(false, false));
+        } else if (isAgent && "approved".equalsIgnoreCase(status)) {
+            agentActions.setVisibility(View.VISIBLE);
+            completeButton.setEnabled(true);
+            rejectButton.setEnabled(true);
+            agentActions.addView(completeButton, new LinearLayout.LayoutParams(0, dp(54), 1));
+            agentActions.addView(rejectButton, new LinearLayout.LayoutParams(0, dp(54), 1));
+            completeButton.setOnClickListener(v -> reviewAgentRequest(false, true));
+            rejectButton.setOnClickListener(v -> reviewAgentRequest(false, false));
+        } else {
+            agentActions.setVisibility(View.GONE);
+        }
+        pdfButton.setEnabled("paid".equalsIgnoreCase(status));
+    }
+
+    private void reviewAgentRequest(boolean accept, boolean complete) {
+        Button primary = accept ? acceptButton : (complete ? completeButton : rejectButton);
+        if (primary != null) primary.setEnabled(false);
+        if (rejectButton != null) rejectButton.setEnabled(false);
+        ContainerProvider.from(this).getIoExecutor().execute(() -> {
+            Result<Map<String, Object>> result;
+            if (accept) {
+                result = ApiCall.execute(ContainerProvider.from(this).getWalletApi().agentAcceptWithdraw(withdrawId));
+            } else if (complete) {
+                result = ApiCall.execute(ContainerProvider.from(this).getWalletApi().agentCompleteWithdraw(withdrawId, new HashMap<>()));
+            } else {
+                result = ApiCall.execute(ContainerProvider.from(this).getWalletApi().agentRejectWithdraw(withdrawId, new HashMap<>()));
+            }
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                boolean ok = result != null && result.success;
+                Toast.makeText(this, ok
+                        ? (accept ? "تمت الموافقة على الطلب، بانتظار تسليم المبلغ"
+                        : complete ? "تم تأكيد الدفع وخصم الألماسات وإكمال العملية"
+                        : "تم رفض الطلب وتحرير الألماسات")
+                        : (result != null && result.error != null ? result.error : "تعذرت معالجة الطلب"),
+                        Toast.LENGTH_LONG).show();
+                if (ok) loadDetails();
+                else {
+                    if (acceptButton != null) acceptButton.setEnabled(true);
+                    if (rejectButton != null) rejectButton.setEnabled(true);
+                    if (completeButton != null) completeButton.setEnabled(true);
+                }
+            });
+        });
     }
 
     private String timelineSummary() {
