@@ -998,7 +998,6 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
         where: {
           id: rawAgentId,
           status: RechargeAgentStatus.ACTIVE,
-          listedInDirectory: true,
         },
       });
       if (!agent) {
