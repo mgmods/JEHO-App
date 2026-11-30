@@ -31,6 +31,7 @@ import android.widget.Toast;
 import androidx.annotation.Nullable;
 import androidx.core.content.FileProvider;
 
+import com.Dramizo.Series.R;
 import com.Dramizo.Series.data.remote.dto.ChatDtos;
 import com.Dramizo.Series.domain.model.Result;
 import com.Dramizo.Series.presentation.chat.ChatConversationActivity;
