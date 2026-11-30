@@ -1597,7 +1597,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     this.server.to(`room:${roomId}`).emit(event, this.maskMysteriousEventValue(payload));
   }
 
-  /** Fan-out to every connected socket (Mikoo-style global celebration toasts). */
+  /** Fan-out to every connected socket. Room celebrations must use emitToRoom instead. */
   emitToAll(event: string, payload: unknown) {
     this.server.emit(event, this.maskMysteriousEventValue(payload));
   }
