@@ -143,7 +143,14 @@ describe('JEHO agent withdrawal end-to-end lifecycle', () => {
 
     const accepted = await h.agentService.acceptWithdraw('agent-user-0001', created.id);
     assert.equal(accepted.status, WithdrawStatus.APPROVED);
+    assert.equal(accepted.alreadyAccepted, false);
     assert.ok((h.request.payoutDetails as any).agentAcceptedAt);
+
+    // Repeating the same action after a lost/slow response is safe and does
+    // not create a second state transition or a false "accept failed" result.
+    const acceptedRetry = await h.agentService.acceptWithdraw('agent-user-0001', created.id);
+    assert.equal(acceptedRetry.status, WithdrawStatus.APPROVED);
+    assert.equal(acceptedRetry.alreadyAccepted, true);
 
     const completed = await h.agentService.completeWithdraw('agent-user-0001', created.id, 'TX-REF-001');
     assert.equal(completed.status, WithdrawStatus.PAID);
