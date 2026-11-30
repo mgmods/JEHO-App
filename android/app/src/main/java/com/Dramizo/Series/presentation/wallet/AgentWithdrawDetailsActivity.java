@@ -125,11 +125,32 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         addSection("وكيل الشحن", first(agent, "displayName", "username", "id"));
         addSection("معرّف الوكيل", first(agent, "publicId", "id"));
         addSection("تاريخ إنشاء الطلب", value("createdAt", "—"));
+        addSection("موافقة الوكيل", value("agentAcceptedAt", "بانتظار رد الوكيل"));
         addSection("تاريخ تأكيد الدفع", value("paymentConfirmedAt", "لم يتم التأكيد بعد"));
+        addSection("مراحل العملية", timelineSummary());
         addSection("آخر تحديث", value("updatedAt", "—"));
         addSection("ملاحظة العملية", value("adminNote", "—"));
         chatButton.setEnabled(!first(agent, "id").isEmpty() && !"—".equals(first(agent, "id")));
         pdfButton.setEnabled("paid".equalsIgnoreCase(value("status", "")));
+    }
+
+    private String timelineSummary() {
+        Object raw = details != null ? details.get("timeline") : null;
+        if (!(raw instanceof java.util.List)) return "تم إنشاء الطلب";
+        StringBuilder text = new StringBuilder();
+        for (Object item : (java.util.List<?>) raw) {
+            if (!(item instanceof Map)) continue;
+            @SuppressWarnings("unchecked") Map<String, Object> step = (Map<String, Object>) item;
+            String key = String.valueOf(step.get("key"));
+            String at = step.get("at") != null ? String.valueOf(step.get("at")) : "بانتظار";
+            String label = "created".equals(key) ? "إنشاء الطلب"
+                    : "admin_logged".equals(key) ? "إرسال سجل متابعة للإدارة"
+                    : "agent_accepted".equals(key) ? "قبول الوكيل"
+                    : "payment_confirmed".equals(key) ? "تأكيد الدفع" : key;
+            if (text.length() > 0) text.append("\\n");
+            text.append("• ").append(label).append(" — ").append(at);
+        }
+        return text.length() == 0 ? "تم إنشاء الطلب" : text.toString();
     }
 
     private void addSection(String label, String value) {
