@@ -75,7 +75,7 @@ public final class RoomMentionText {
             int spanStart = rendered.length();
             rendered.append(name);
             int spanEnd = rendered.length();
-            Map<String, Object> style = stylesByName == null ? null : null;
+            Map<String, Object> style = null;
             if (stylesByName != null && !userId.isEmpty()) style = stylesByName.get("id:" + userId);
             if (style == null && stylesByName != null) style = stylesByName.get(key(name));
             MentionSpan span = new MentionSpan(style, name);
