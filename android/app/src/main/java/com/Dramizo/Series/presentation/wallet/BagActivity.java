@@ -1026,7 +1026,7 @@ public class BagActivity extends ThemedActivity {
         }
         if (binding.tvWithdrawTargetProgress != null) {
             binding.tvWithdrawTargetProgress.setText(String.format(Locale.US,
-                    "%,d / %,d", w.diamonds, minWithdrawDiamonds));
+                    "%,d / %,d", availableDiamonds, minWithdrawDiamonds));
         }
         if (binding.progressWithdrawTarget != null) {
             int pct = minWithdrawDiamonds <= 0 ? 100
