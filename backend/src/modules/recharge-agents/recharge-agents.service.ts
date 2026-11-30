@@ -592,13 +592,27 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
 
   async getUserWithdrawDetails(userId: string, withdrawId: string) {
     const req = await this.withdrawRepo.findOne({
-      where: { id: withdrawId, userId },
+      where: { id: withdrawId },
       relations: { user: true },
     });
     if (!req || req.method !== 'agent') throw new NotFoundException('طلب السحب غير موجود');
     const agent = req.agentId
       ? await this.agentsRepo.findOne({ where: { id: req.agentId }, relations: { user: true } })
       : null;
+    // The requester, the specifically assigned agent, and the super admin
+    // may read the immutable receipt snapshot and operation timeline.
+    const actor = req.userId === userId
+      ? req.user
+      : await this.dataSource.getRepository(User).findOne({
+          where: { id: userId },
+          select: { id: true, staffRole: true },
+        });
+    const isRequester = req.userId === userId;
+    const isAssignedAgent = agent?.userId === userId;
+    const isSuperAdmin = actor?.staffRole === 'super';
+    if (!isRequester && !isAssignedAgent && !isSuperAdmin) {
+      throw new NotFoundException('طلب السحب غير موجود');
+    }
     const details = (req.payoutDetails || {}) as Record<string, any>;
     return {
       id: req.id,
