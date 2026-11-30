@@ -7,11 +7,56 @@
     android:layout_height="wrap_content"
     android:orientation="vertical">
 
+    <!-- Premium agent workspace heading -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/bg_agent_premium_surface"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="14dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="مركز عمليات الوكيل"
+                android:textColor="#172033"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:text="إدارة الشحن والسحب ومتابعة حسابك من مكان واحد"
+                android:textColor="#58677D"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:background="@drawable/bg_wallet_channel_on"
+            android:gravity="center"
+            android:paddingHorizontal="12dp"
+            android:text="وكيل معتمد"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
     <!-- Hero balance -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@drawable/bg_host_target_card"
+        android:background="@drawable/bg_agent_premium_hero"
         android:orientation="vertical"
         android:padding="16dp">
 
@@ -19,7 +64,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="رصيدك كوكيل (عملات للبيع)"
-            android:textColor="@color/text_secondary"
+            android:textColor="#FFFFFF"
             android:textSize="12sp" />
 
         <TextView
@@ -28,7 +73,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="0"
-            android:textColor="@color/text_primary"
+            android:textColor="#FFFFFF"
             android:textSize="28sp"
             android:textStyle="bold"
             tools:text="250,000 عملة" />
@@ -39,7 +84,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:text="مبيعات اليوم: 0"
-            android:textColor="@color/text_secondary"
+            android:textColor="#FFFFFF"
             android:textSize="12sp"
             tools:text="مبيعات اليوم: 12,000 / 500,000" />
     </LinearLayout>
@@ -67,7 +112,7 @@
                 android:minWidth="78dp"
                 android:paddingHorizontal="14dp"
                 android:text="شحن"
-                android:textColor="#1A1200"
+                android:textColor="#FFFFFF"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -76,12 +121,12 @@
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
                 android:layout_marginEnd="6dp"
-                android:background="@drawable/bg_form_sheet_input"
+                android:background="@drawable/bg_agent_premium_surface"
                 android:gravity="center"
                 android:minWidth="78dp"
                 android:paddingHorizontal="14dp"
                 android:text="السحب"
-                android:textColor="@color/text_primary"
+                android:textColor="#172033"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -90,12 +135,12 @@
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
                 android:layout_marginEnd="6dp"
-                android:background="@drawable/bg_form_sheet_input"
+                android:background="@drawable/bg_agent_premium_surface"
                 android:gravity="center"
                 android:minWidth="96dp"
                 android:paddingHorizontal="14dp"
                 android:text="سجل الشحن"
-                android:textColor="@color/text_primary"
+                android:textColor="#172033"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -103,12 +148,12 @@
                 android:id="@+id/tabLookup"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
-                android:background="@drawable/bg_form_sheet_input"
+                android:background="@drawable/bg_agent_premium_surface"
                 android:gravity="center"
                 android:minWidth="96dp"
                 android:paddingHorizontal="14dp"
                 android:text="بحث الرصيد"
-                android:textColor="@color/text_primary"
+                android:textColor="#172033"
                 android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -120,7 +165,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="14dp"
-        android:background="@drawable/bg_form_sheet_input"
+        android:background="@drawable/bg_agent_premium_surface"
         android:orientation="vertical"
         android:padding="14dp">
 
@@ -128,7 +173,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="شحن عملات لمستخدم"
-            android:textColor="@color/text_primary"
+            android:textColor="#172033"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -137,7 +182,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="أدخل الآي دي ثم تحقق — تظهر بطاقة المستخدم"
-            android:textColor="@color/text_secondary"
+            android:textColor="#58677D"
             android:textSize="12sp" />
 
         <com.google.android.material.textfield.TextInputLayout
@@ -152,8 +197,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:inputType="text"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_hint" />
+                android:textColor="#172033"
+                android:textColorHint="#8290A4" />
         </com.google.android.material.textfield.TextInputLayout>
 
         <com.google.android.material.button.MaterialButton
@@ -180,7 +225,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="يجب التحقق قبل التحويل"
-            android:textColor="@color/text_secondary"
+            android:textColor="#58677D"
             android:textSize="12sp" />
 
         <com.google.android.material.textfield.TextInputLayout
@@ -195,8 +240,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:inputType="number"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_hint" />
+                android:textColor="#172033"
+                android:textColorHint="#8290A4" />
         </com.google.android.material.textfield.TextInputLayout>
 
         <com.google.android.material.textfield.TextInputLayout
@@ -211,8 +256,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:inputType="numberDecimal"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_hint" />
+                android:textColor="#172033"
+                android:textColorHint="#8290A4" />
         </com.google.android.material.textfield.TextInputLayout>
 
         <TextView
@@ -221,7 +266,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:text="السعر النهائي: 0 USDT"
-            android:textColor="@color/text_primary"
+            android:textColor="#172033"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -242,7 +287,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="14dp"
-        android:background="@drawable/bg_form_sheet_input"
+        android:background="@drawable/bg_agent_premium_surface"
         android:orientation="vertical"
         android:padding="14dp"
         android:visibility="gone">
@@ -251,7 +296,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="بحث الرصيد والهدايا"
-            android:textColor="@color/text_primary"
+            android:textColor="#172033"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -260,7 +305,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="ابحث بالآي دي: تظهر بطاقة احترافية بالاسم والصورة والرصيد"
-            android:textColor="@color/text_secondary"
+            android:textColor="#58677D"
             android:textSize="12sp" />
 
         <com.google.android.material.textfield.TextInputLayout
@@ -275,8 +320,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:inputType="text"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_hint" />
+                android:textColor="#172033"
+                android:textColorHint="#8290A4" />
         </com.google.android.material.textfield.TextInputLayout>
 
         <com.google.android.material.button.MaterialButton
@@ -317,7 +362,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="العملات"
-                    android:textColor="@color/text_secondary"
+                    android:textColor="#58677D"
                     android:textSize="11sp" />
 
                 <TextView
@@ -326,7 +371,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="0"
-                    android:textColor="@color/text_primary"
+                    android:textColor="#172033"
                     android:textSize="18sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -344,7 +389,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="الألماس"
-                    android:textColor="@color/text_secondary"
+                    android:textColor="#58677D"
                     android:textSize="11sp" />
 
                 <TextView
@@ -353,7 +398,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="0"
-                    android:textColor="@color/text_primary"
+                    android:textColor="#172033"
                     android:textSize="18sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -380,7 +425,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="عدد الهدايا"
-                    android:textColor="@color/text_secondary"
+                    android:textColor="#58677D"
                     android:textSize="11sp" />
 
                 <TextView
@@ -389,7 +434,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="0"
-                    android:textColor="@color/text_primary"
+                    android:textColor="#172033"
                     android:textSize="18sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -407,7 +452,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="ماس الهدايا"
-                    android:textColor="@color/text_secondary"
+                    android:textColor="#58677D"
                     android:textSize="11sp" />
 
                 <TextView
@@ -416,7 +461,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="0"
-                    android:textColor="@color/text_primary"
+                    android:textColor="#172033"
                     android:textSize="18sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -428,7 +473,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
             android:text="آخر الهدايا المستلمة"
-            android:textColor="@color/text_primary"
+            android:textColor="#172033"
             android:textSize="14sp"
             android:textStyle="bold"
             android:visibility="gone" />
@@ -447,7 +492,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text=""
-            android:textColor="@color/text_secondary"
+            android:textColor="#58677D"
             android:textSize="13sp"
             android:visibility="gone" />
     </LinearLayout>
@@ -458,7 +503,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="14dp"
-        android:background="@drawable/bg_form_sheet_input"
+        android:background="@drawable/bg_agent_premium_surface"
         android:orientation="vertical"
         android:padding="14dp"
         android:visibility="gone">
@@ -474,7 +519,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="سجل الشحن"
-                android:textColor="@color/text_primary"
+                android:textColor="#172033"
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
@@ -486,7 +531,7 @@
                 android:gravity="center"
                 android:paddingHorizontal="14dp"
                 android:text="تحديث"
-                android:textColor="#1A1200"
+                android:textColor="#FFFFFF"
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -505,7 +550,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="14dp"
-        android:background="@drawable/bg_form_sheet_input"
+        android:background="@drawable/bg_agent_premium_surface"
         android:orientation="vertical"
         android:padding="14dp"
         android:visibility="gone">
@@ -521,7 +566,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="طلبات السحب عبر وكيلك"
-                android:textColor="@color/text_primary"
+                android:textColor="#172033"
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
@@ -533,7 +578,7 @@
                 android:gravity="center"
                 android:paddingHorizontal="14dp"
                 android:text="تحديث"
-                android:textColor="#1A1200"
+                android:textColor="#FFFFFF"
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>

@@ -106,6 +106,7 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
       if (!schemaLockAcquired) throw new Error('JEHO schema migration lock is owned by another API replica');
       await schemaRunner.query(`ALTER TABLE wallets ADD COLUMN IF NOT EXISTS "traderDiamonds" BIGINT NOT NULL DEFAULT 0`);
       await schemaRunner.query(`ALTER TABLE wallets ADD COLUMN IF NOT EXISTS "agencyDiamonds" BIGINT NOT NULL DEFAULT 0`);
+      await schemaRunner.query(`ALTER TABLE wallets ADD COLUMN IF NOT EXISTS "reservedDiamonds" BIGINT NOT NULL DEFAULT 0`);
     } catch (err) {
       this.logger.warn(`Wallet schema migration deferred: ${(err as Error).message}`);
       if (!this.schemaRetryTimer) {
@@ -273,7 +274,12 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
     // personal-room earnings all live in wallet.diamonds. The legacy split
     // fields are kept in the response (zeroed / mirrored) only so the current
     // app build keeps parsing without a crash.
-    const diamonds = Number(wallet.diamonds);
+    // wallet.diamonds is the actual total balance. reservedDiamonds is a
+    // subset of that balance, not an additional balance. Keep it unavailable
+    // to every spend path while an agent cash-out is pending.
+    const diamonds = Number(wallet.diamonds || 0);
+    const reservedDiamonds = Math.max(0, Number(wallet.reservedDiamonds || 0));
+    const availableDiamonds = Math.max(0, diamonds - reservedDiamonds);
     const economy = await this.economyConfig();
     const target = economy.withdrawTargetDiamonds;
     const fiatRate = economy.diamondUsdRate;
@@ -283,6 +289,8 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
       coins: Number(wallet.coins),
       /** The one and only diamond balance. */
       diamonds,
+      availableDiamonds,
+      reservedDiamonds,
       personalDiamonds: diamonds,
       personalUsd: Number((diamonds * netFiatRate).toFixed(4)),
       agencyDiamonds: 0,
@@ -292,9 +300,9 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
       silverCoins: 0,
       gamePoints: 0,
       withdrawTargetDiamonds: target,
-      withdrawProgress: target > 0 ? Math.min(1, diamonds / target) : 1,
-      canWithdraw: diamonds >= target,
-      canWithdrawAgency: diamonds >= target,
+      withdrawProgress: target > 0 ? Math.min(1, availableDiamonds / target) : 1,
+      canWithdraw: availableDiamonds >= target,
+      canWithdrawAgency: availableDiamonds >= target,
       diamondUsdRate: fiatRate,
       withdrawalNetUsdRate: netFiatRate,
       withdrawalMarginPercent: economy.withdrawalMarginPercent,
@@ -662,8 +670,10 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
         where: { userId },
         lock: { mode: 'pessimistic_write' },
       });
-      if (!wallet || Number(wallet.diamonds) < dto.diamonds) {
-        throw new BadRequestException('Insufficient diamonds');
+      const reserved = Number(wallet?.reservedDiamonds || 0);
+      const available = Number(wallet?.diamonds || 0) - reserved;
+      if (!wallet || available < dto.diamonds) {
+        throw new BadRequestException('Insufficient available diamonds');
       }
       const coins = Math.floor(dto.diamonds * rate);
       wallet.diamonds = Number(wallet.diamonds) - dto.diamonds;
@@ -757,8 +767,9 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
         where: { userId: fromUserId },
         lock: { mode: 'pessimistic_write' },
       });
-      if (!sender || Number(sender.diamonds) < diamonds) {
-        throw new BadRequestException('رصيد الماس غير كافٍ');
+      const senderAvailable = Number(sender?.diamonds || 0) - Number(sender?.reservedDiamonds || 0);
+      if (!sender || senderAvailable < diamonds) {
+        throw new BadRequestException('رصيد الماس المتاح غير كافٍ');
       }
       let receiver = await manager.findOne(Wallet, {
         where: { userId: toUserId },
@@ -998,7 +1009,6 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
         where: {
           id: rawAgentId,
           status: RechargeAgentStatus.ACTIVE,
-          listedInDirectory: true,
         },
       });
       if (!agent) {
@@ -1010,81 +1020,123 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
       agentId = agent.id;
     }
 
+    const assignedAgent = viaAgent && agentId
+      ? await this.dataSource.getRepository(RechargeAgent).findOne({ where: { id: agentId } })
+      : null;
+    if (viaAgent && !assignedAgent) {
+      throw new BadRequestException('وكيل الشحن المحدد غير متاح');
+    }
+    // RechargeAgent.commissionBps is the existing per-agent commission setting.
+    const agentCommissionPercent = viaAgent
+      ? Math.min(50, Math.max(0, Number(assignedAgent?.commissionBps || 0) / 100))
+      : 0;
     const request = await this.dataSource.transaction(async (manager) => {
       const wallet = await manager.findOne(Wallet, {
         where: { userId },
         lock: { mode: 'pessimistic_write' },
       });
-      if (!wallet) {
-        throw new BadRequestException('Insufficient diamonds');
-      }
-      // CLEAN ECONOMY: one diamond pool. Host earnings, agency commission and
-      // personal-room earnings all withdraw from wallet.diamonds.
+      if (!wallet) throw new BadRequestException('Insufficient diamonds');
       const bal = Number(wallet.diamonds || 0);
-      if (bal < dto.diamonds) {
-        throw new BadRequestException('رصيد الألماس غير كافٍ');
+      const reserved = Math.max(0, Number(wallet.reservedDiamonds || 0));
+      const available = bal - reserved;
+      if (available < dto.diamonds) throw new BadRequestException('رصيد الألماس المتاح غير كافٍ');
+      if (viaAgent) {
+        // Keep the user's displayed total unchanged, but hold the amount so it
+        // cannot be exchanged/spent while the agent is processing the request.
+        const activeRequest = await manager.findOne(WithdrawRequest, {
+          where: [
+            { userId, method: 'agent', status: WithdrawStatus.PENDING },
+            { userId, method: 'agent', status: WithdrawStatus.APPROVED },
+          ],
+        });
+        if (activeRequest) throw new BadRequestException('لديك طلب سحب عبر وكيل قيد المعالجة بالفعل');
+        wallet.reservedDiamonds = Number(wallet.reservedDiamonds || 0) + dto.diamonds;
+        await manager.save(wallet);
+      } else {
+        wallet.diamonds = bal - dto.diamonds;
+        await manager.save(wallet);
       }
-      wallet.diamonds = bal - dto.diamonds;
-      await manager.save(wallet);
-
       const amountFiat = Number((dto.diamonds * netFiatRate).toFixed(2));
+      const commissionFiat = Number((amountFiat * agentCommissionPercent / 100).toFixed(2));
+      const netPayoutFiat = Number((amountFiat - commissionFiat).toFixed(2));
       const stream = isAgencySource ? 'agency' : 'personal';
-      const agencyKind =
-        sourceRaw === 'agency_host' || sourceRaw === 'host'
-          ? 'agency_host'
-          : 'agency_commission';
-      const sourceTag = isAgencySource
-        ? agencyKind
-        : 'personal_room';
-      const created = await manager.save(
-        manager.create(WithdrawRequest, {
-          userId,
-          diamonds: dto.diamonds,
-          amountFiat,
-          method: dto.method,
-          agentId,
-          payoutDetails: {
-            ...(dto.payoutDetails || {}),
-            channel: viaAgent
-              ? 'agent'
-              : isAgencySource
-                ? 'agency_pool'
-                : 'personal_room',
-            source: sourceTag,
-            stream,
-          },
-          status: WithdrawStatus.PENDING,
-        }),
-      );
-
-      await manager.save(
-        manager.create(WalletTransaction, {
-          userId,
-          type: TransactionType.WITHDRAW,
-          currency: CurrencyType.DIAMONDS,
-          amount: -dto.diamonds,
-          balanceAfter: Number(wallet.diamonds),
-          referenceType: isAgencySource
-            ? 'withdraw_request_agency'
-            : 'withdraw_request_personal',
+      const agencyKind = sourceRaw === 'agency_host' || sourceRaw === 'host'
+        ? 'agency_host' : 'agency_commission';
+      const sourceTag = isAgencySource ? agencyKind : 'personal_room';
+      const created = await manager.save(manager.create(WithdrawRequest, {
+        userId, diamonds: dto.diamonds, amountFiat, method: dto.method, agentId,
+        payoutDetails: {
+          ...(dto.payoutDetails || {}),
+          channel: viaAgent ? 'agent' : isAgencySource ? 'agency_pool' : 'personal_room',
+          source: viaAgent ? 'agent_withdraw' : sourceTag,
+          stream, currency: 'USD',
+          ...(viaAgent ? { commissionPercent: agentCommissionPercent, commissionFiat, netPayoutFiat,
+            receiptNumber: null, paymentConfirmedAt: null } : {}),
+        },
+        status: WithdrawStatus.PENDING,
+      }));
+      if (!viaAgent) {
+        await manager.save(manager.create(WalletTransaction, {
+          userId, type: TransactionType.WITHDRAW, currency: CurrencyType.DIAMONDS,
+          amount: -dto.diamonds, balanceAfter: Number(wallet.diamonds),
+          referenceType: isAgencySource ? 'withdraw_request_agency' : 'withdraw_request_personal',
           referenceId: created.id,
           description: isAgencySource
-            ? agencyKind === 'agency_host'
-              ? `سحب أرباح مضيفة (روم وكالة) ${dto.diamonds} ماسة`
-              : `سحب عمولة وكالة ${dto.diamonds} ماسة`
+            ? agencyKind === 'agency_host' ? `سحب أرباح مضيفة (روم وكالة) ${dto.diamonds} ماسة` : `سحب عمولة وكالة ${dto.diamonds} ماسة`
             : `سحب أرباح روم شخصي ${dto.diamonds} ماسة`,
-          metadata: {
-            stream,
-            source: sourceTag,
-            method: dto.method,
-            grossDiamondUsdRate: fiatRate,
-            withdrawalMarginPercent,
-            netDiamondUsdRate: netFiatRate,
-          },
-        }),
-      );
+          metadata: { stream, source: sourceTag, method: dto.method, grossDiamondUsdRate: fiatRate,
+            withdrawalMarginPercent, netDiamondUsdRate: netFiatRate },
+        }));
+      }
       return { request: created, agencyKind };
     });
+
+    if (viaAgent) {
+      const agent = assignedAgent;
+      const requester = await this.usersRepo.findOne({ where: { id: userId } });
+      if (!agent?.userId) {
+        this.logger.error(`Agent withdrawal ${request.request.id} has no assigned agent userId`);
+        throw new BadRequestException('تعذر إرسال الطلب إلى وكيل الشحن المحدد');
+      }
+      const payload = {
+        action: 'agent_withdraw_request',
+        notificationKind: 'agent_withdraw_request',
+        withdrawId: request.request.id,
+        receiptNumber: request.request.id,
+        userId,
+        userName: requester?.displayName || requester?.username || 'مستخدم',
+        userPublicId: requester?.publicId || null,
+        agentId,
+        diamonds: dto.diamonds,
+        amountFiat: Number(request.request.amountFiat),
+        commissionFiat: Number((request.request.payoutDetails as any)?.commissionFiat || 0),
+        netPayoutFiat: Number((request.request.payoutDetails as any)?.netPayoutFiat || request.request.amountFiat),
+        status: request.request.status,
+      };
+      const requestBody = `طلب سحب من ${payload.userName} بقيمة ${Number(request.request.amountFiat).toFixed(2)}. عدد الألماسات: ${Number(dto.diamonds).toLocaleString('en-US')}. رقم العملية: ${request.request.id}`;
+
+      // A withdrawal-by-agent request is private to the selected agent.
+      // Never create Official News or Admin Messages for super admins, managers,
+      // or admins. The requester gets a separate confirmation; the selected
+      // agent gets the actionable, normal in-app + realtime + push notification.
+      await this.notifications.notifyUser(
+        userId,
+        NotificationType.CHAT,
+        'تم تسجيل طلب السحب',
+        `تم تسجيل طلبك لدى وكيل الشحن. رقم العملية: ${request.request.id}`,
+        { ...payload, notificationKind: 'agent_withdraw_confirmation', deepLink: 'agent_withdraw', withdrawId: request.request.id },
+      );
+      const agentNotice = await this.notifications.notifyUser(
+        agent.userId,
+        NotificationType.CHAT,
+        'طلب سحب جديد عبر وكيل الشحن',
+        requestBody,
+        { ...payload, deepLink: 'agent_withdraw', withdrawId: request.request.id },
+      );
+      if (!agentNotice) {
+        this.logger.error(`Agent withdrawal notification could not be persisted for agent=${agent.userId} request=${request.request.id}`);
+      }
+    }
 
     if (
       this.hostTarget &&
@@ -1173,8 +1225,12 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
       wallet.coins = Number(wallet.coins) + coins + leftover;
       wallet.diamonds = Number(wallet.diamonds) + diamondsDelta;
       wallet.gamePoints = 0;
-      if (wallet.coins < 0 || wallet.diamonds < 0) {
-        throw new BadRequestException('Balance cannot go negative');
+      if (
+        wallet.coins < 0 ||
+        wallet.diamonds < 0 ||
+        wallet.diamonds < Number(wallet.reservedDiamonds || 0)
+      ) {
+        throw new BadRequestException('Balance cannot go negative or below reserved diamonds');
       }
       await manager.save(wallet);
       if (coins !== 0 || leftover > 0) {

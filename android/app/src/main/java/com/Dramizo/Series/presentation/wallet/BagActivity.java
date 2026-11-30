@@ -199,6 +199,15 @@ public class BagActivity extends ThemedActivity {
                 return;
             }
             final int diamonds = amount;
+            if (currentWallet != null) {
+                long available = (currentWallet.availableDiamonds + currentWallet.reservedDiamonds) > 0
+                        ? currentWallet.availableDiamonds : currentWallet.diamonds;
+                if (diamonds > available) {
+                    Toast.makeText(this, String.format(Locale.US,
+                            "المتاح للسحب حالياً %,d ألماس فقط", available), Toast.LENGTH_LONG).show();
+                    return;
+                }
+            }
             if (withdrawViaAgent) {
                 if (selectedAgentId == null || selectedAgentId.isEmpty()) {
                     Toast.makeText(this, "اختر وكيل شحن للسحب", Toast.LENGTH_SHORT).show();
@@ -1005,21 +1014,23 @@ public class BagActivity extends ThemedActivity {
         binding.tvDiamondBalance.setText(diamondsTxt);
         binding.tvDiamondUsdValue.setText(String.format(Locale.US,
                 "≈ $%,.2f USD", w.diamonds * diamondUsdRate));
+        long availableDiamonds = (w.availableDiamonds + w.reservedDiamonds) > 0
+                ? w.availableDiamonds : w.diamonds;
         if (binding.tvWithdrawHint != null) {
             binding.tvWithdrawHint.setText(String.format(Locale.US,
-                    "الألماس: %,d · حد السحب: %,d",
-                    w.diamonds, minWithdrawDiamonds));
+                    "المتاح للسحب: %,d · قيد المعالجة: %,d · الحد الأدنى: %,d",
+                    availableDiamonds, w.reservedDiamonds, minWithdrawDiamonds));
             binding.tvWithdrawHint.setContentDescription(String.format(Locale.US,
                     "1 diamond equals $%.6f; exchange rate %.2f coins",
                     diamondUsdRate, diamondCoinRate));
         }
         if (binding.tvWithdrawTargetProgress != null) {
             binding.tvWithdrawTargetProgress.setText(String.format(Locale.US,
-                    "%,d / %,d", w.diamonds, minWithdrawDiamonds));
+                    "%,d / %,d", availableDiamonds, minWithdrawDiamonds));
         }
         if (binding.progressWithdrawTarget != null) {
             int pct = minWithdrawDiamonds <= 0 ? 100
-                    : (int) Math.min(100, (w.diamonds * 100L) / minWithdrawDiamonds);
+                    : (int) Math.min(100, (availableDiamonds * 100L) / minWithdrawDiamonds);
             binding.progressWithdrawTarget.setProgress(pct);
         }
     }
@@ -1252,8 +1263,11 @@ public class BagActivity extends ThemedActivity {
             String status = w.status != null ? w.status : "pending";
             int statusLabel = R.string.withdrawal_pending;
             int bg = R.drawable.bg_chip_member;
-            if ("paid".equalsIgnoreCase(status) || "approved".equalsIgnoreCase(status)) {
+            if ("paid".equalsIgnoreCase(status)) {
                 statusLabel = R.string.withdrawal_paid;
+                bg = R.drawable.bg_chip_charm;
+            } else if ("approved".equalsIgnoreCase(status)) {
+                holder.b.tvWithdrawStatus.setText("وافق الوكيل · بانتظار الدفع");
                 bg = R.drawable.bg_chip_charm;
             } else if ("rejected".equalsIgnoreCase(status)) {
                 statusLabel = R.string.withdrawal_rejected;
@@ -1268,6 +1282,15 @@ public class BagActivity extends ThemedActivity {
             holder.b.tvWithdrawPayout.setText(w.adminNote != null && !w.adminNote.isEmpty()
                     ? w.adminNote
                     : holder.itemView.getContext().getString(R.string.withdrawal_pending_note));
+            holder.itemView.setOnClickListener(v -> {
+                if ("agent".equalsIgnoreCase(w.method) && w.id != null && !w.id.isEmpty()) {
+                    Intent intent = new Intent(v.getContext(), AgentWithdrawDetailsActivity.class);
+                    intent.putExtra(AgentWithdrawDetailsActivity.EXTRA_WITHDRAW_ID, w.id);
+                    v.getContext().startActivity(intent);
+                } else {
+                    Toast.makeText(v.getContext(), "تفاصيل هذا المسار غير متاحة من هذه الشاشة", Toast.LENGTH_SHORT).show();
+                }
+            });
         }
 
         @Override public int getItemCount() { return items.size(); }

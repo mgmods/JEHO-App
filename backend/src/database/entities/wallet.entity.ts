@@ -27,6 +27,10 @@ export class Wallet {
   @Column({ type: 'bigint', default: 0 })
   diamonds: number;
 
+  /** Diamonds held for pending agent cash-outs; not debited until payment confirmation. */
+  @Column({ type: 'bigint', default: 0 })
+  reservedDiamonds: number;
+
   /**
    * @deprecated CLEAN ECONOMY: retired. All gift earnings (host share + agency
    * owner commission) now land in the single `diamonds` pool. Column kept at 0

@@ -178,6 +178,7 @@ export const agenciesApi = {
 
 export const rechargeAgentsApi = {
   agents: () => safeRequest(() => api.get('/admin/recharge-agents')),
+  resolveUser: (query) => safeRequest(() => api.get('/admin/recharge-agents/resolve-user', { params: { query } })),
   applications: () => safeRequest(() => api.get('/admin/recharge-agents/applications')),
   approveApplication: (id, data = {}) =>
     safeRequest(() => api.post(`/admin/recharge-agents/applications/${id}/approve`, data)),

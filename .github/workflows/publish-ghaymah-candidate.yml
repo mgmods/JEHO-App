@@ -191,3 +191,7 @@ jobs:
 # 2026-11-30: publish a Ghaymah-compatible stable tag and explicitly target linux/amd64.
 
 # 2026-11-30: rebuild Ghaymah candidate from the latest consolidated MG-JEHO source.
+
+# 2026-11-30: rebuild Ghaymah image after microphone and seat-hop correction.
+
+# 2026-12-01: user-requested fresh Ghaymah candidate rebuild; publish only, do not deploy.

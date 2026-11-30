@@ -166,6 +166,9 @@
         <activity android:name=".presentation.agency.AgencyWithdrawActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize"
             android:screenOrientation="portrait" />
+        <activity android:name=".presentation.wallet.AgentWithdrawDetailsActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:screenOrientation="portrait" />
         <activity android:name=".presentation.agency.AgencyWithdrawHistoryActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize"
             android:screenOrientation="portrait" />
@@ -326,5 +329,14 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_color"
             android:resource="@color/aurora_teal" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/jeho_file_paths" />
+        </provider>
     </application>
 </manifest>

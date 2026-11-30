@@ -205,9 +205,15 @@
             :class="{ active: withdrawStreamFilter === 'agency' }"
             @click="withdrawStreamFilter = 'agency'"
           >وكالة</button>
+          <button
+            type="button"
+            class="stream-chip"
+            :class="{ active: withdrawStreamFilter === 'agent' }"
+            @click="withdrawStreamFilter = 'agent'"
+          >وكيل شحن</button>
         </div>
         <BulkActionBar
-          :count="filteredWithdrawRows.length"
+          :count="withdrawSelectableRows.length"
           :selected-count="withdrawSelectedCount"
           :all-selected="withdrawAllSelected"
           :some-selected="withdrawSomeSelected"
@@ -321,11 +327,13 @@
               <tr v-for="r in displayRows" :key="r.id">
                 <td>
                   <input
+                    v-if="!isAgentWithdraw(r)"
                     type="checkbox"
                     class="form-check-input"
                     :checked="withdrawIsSelected(r.id)"
                     @change="withdrawToggle(r.id)"
                   />
+                  <span v-else class="small text-muted">متابعة</span>
                 </td>
                 <td class="small text-muted">{{ shortId(r.id) }}</td>
                 <td>
@@ -336,7 +344,11 @@
                 <td>
                   <div class="d-flex flex-wrap gap-1 mb-1">
                     <span
-                      v-if="isAgencyHostWithdraw(r)"
+                      v-if="isAgentWithdraw(r)"
+                      class="badge text-bg-info"
+                    >وكيل شحن · متابعة فقط</span>
+                    <span
+                      v-else-if="isAgencyHostWithdraw(r)"
                       class="badge stream-badge stream-badge--agency"
                     >مضيف وكالة</span>
                     <span
@@ -356,10 +368,11 @@
                 <td><StatusBadge :status="r.status || 'pending'" /></td>
                 <td>{{ formatDate(r.createdAt) }}</td>
                 <td class="text-end">
-                  <div class="action-btns justify-content-end" v-if="(r.status || '').toLowerCase() === 'pending'">
+                  <div class="action-btns justify-content-end" v-if="(r.status || '').toLowerCase() === 'pending' && !isAgentWithdraw(r)">
                     <button class="btn btn-sm btn-outline-success" type="button" @click="approve(r)">{{ t('wallet.approvePaid') }}</button>
                     <button class="btn btn-sm btn-outline-danger" type="button" @click="reject(r)">{{ t('wallet.reject') }}</button>
                   </div>
+                  <span v-else-if="isAgentWithdraw(r)" class="small text-muted">الوكيل مسؤول عن القبول والرفض والدفع</span>
                 </td>
               </tr>
             </template>
@@ -612,11 +625,16 @@ watch(
 const filteredWithdrawRows = computed(() => {
   if (tab.value !== 'withdraws') return rows.value
   if (withdrawStreamFilter.value === 'all') return rows.value
+  if (withdrawStreamFilter.value === 'agent') return rows.value.filter(isAgentWithdraw)
   return rows.value.filter((r) => {
     const agency = isAgencyCommissionWithdraw(r) || isAgencyHostWithdraw(r)
-    return withdrawStreamFilter.value === 'agency' ? agency : !agency
+    if (withdrawStreamFilter.value === 'agency') return agency
+    return !agency && !isAgentWithdraw(r)
   })
 })
+const withdrawSelectableRows = computed(() =>
+  filteredWithdrawRows.value.filter((row) => !isAgentWithdraw(row)),
+)
 
 const displayRows = computed(() =>
   tab.value === 'withdraws' ? filteredWithdrawRows.value : rows.value,
@@ -653,7 +671,7 @@ const {
   toggle: withdrawToggle,
   clear: withdrawClear,
   toggleAll: withdrawToggleAll,
-} = useBulkSelection(rows)
+} = useBulkSelection(withdrawSelectableRows)
 
 const {
   selectedIds: rechargeSelectedIds,
@@ -774,6 +792,13 @@ function isAgencyCommissionWithdraw(r) {
   const src = String(d.source || d.channel || d.stream || '').toLowerCase()
   if (src.includes('host')) return false
   return src.includes('agency')
+}
+
+function isAgentWithdraw(r) {
+  const method = String(r?.method || r?.paymentMethod || '').toLowerCase()
+  const details = r?.payoutDetails && typeof r.payoutDetails === 'object' ? r.payoutDetails : {}
+  const source = String(details.source || details.channel || '').toLowerCase()
+  return method === 'agent' || source === 'agent_withdraw' || Boolean(r?.agentId)
 }
 
 function isAgencyHostWithdraw(r) {
@@ -986,6 +1011,10 @@ async function saveWithdrawPackages() {
 }
 
 async function approve(r) {
+  if (isAgentWithdraw(r)) {
+    error.value = 'طلبات وكيل الشحن للمتابعة فقط ولا يمكن للإدارة اعتمادها'
+    return
+  }
   const { error: err } = await walletApi.approveWithdraw(r.id)
   if (err) {
     error.value = err.message
@@ -1068,6 +1097,10 @@ async function cancelRecharge(r) {
 }
 
 async function reject(r) {
+  if (isAgentWithdraw(r)) {
+    error.value = 'طلبات وكيل الشحن للمتابعة فقط ولا يمكن للإدارة رفضها'
+    return
+  }
   const reason = await askPrompt({
     title: t('wallet.reject') || 'رفض',
     message: t('wallet.rejectReason'),

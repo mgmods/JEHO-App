@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, ParseUUIDPipe } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Public } from '../../common/decorators';
 import {
@@ -95,6 +95,18 @@ export class RechargeAgentsController {
   @ApiOperation({ summary: 'Agent inbox: withdraw requests assigned to me' })
   myWithdraws(@CurrentUser('sub') userId: string) {
     return this.rechargeAgentsService.listMyWithdraws(userId);
+  }
+
+  @Post('withdraws/:id/accept')
+  @ApiOperation({ summary: 'Agent accepts an assigned cash-out request' })
+  acceptWithdraw(@CurrentUser('sub') userId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.rechargeAgentsService.acceptWithdraw(userId, id);
+  }
+
+  @Get('withdraws/:id')
+  @ApiOperation({ summary: 'User: get full agent-withdraw details and timeline' })
+  withdrawDetails(@CurrentUser('sub') userId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.rechargeAgentsService.getUserWithdrawDetails(userId, id);
   }
 
   @Post('withdraws/:id/complete')
