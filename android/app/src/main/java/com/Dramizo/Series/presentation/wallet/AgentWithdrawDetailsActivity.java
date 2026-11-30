@@ -23,6 +23,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.Nullable;
+import androidx.core.content.FileProvider;
 
 import com.Dramizo.Series.data.remote.dto.ChatDtos;
 import com.Dramizo.Series.domain.model.Result;
@@ -94,6 +95,8 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         pdfButton = new Button(this);
         pdfButton.setText("حفظ إيصال العملية PDF");
         pdfButton.setEnabled(false);
+        pdfButton.setVisibility(View.GONE);
+        pdfButton.setText("تحميل إيصال PDF ومشاركته");
         pdfButton.setOnClickListener(v -> saveReceiptPdf());
         root.addView(pdfButton, new LinearLayout.LayoutParams(-1, dp(52)));
 
@@ -153,7 +156,7 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         boolean agentView = getIntent() != null && getIntent().getBooleanExtra(EXTRA_AGENT_VIEW, false);
         String chatPeerId = agentView ? first(user, "id") : first(agent, "id");
         chatButton.setEnabled(!chatPeerId.isEmpty() && !"—".equals(chatPeerId));
-        String status = value("status", "pending");
+        String status = normalizedStatus(value("status", "pending"));
         boolean isAgent = getIntent() != null && getIntent().getBooleanExtra(EXTRA_AGENT_VIEW, false);
         agentActions.removeAllViews();
         if (isAgent && "pending".equalsIgnoreCase(status)) {
@@ -175,7 +178,9 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         } else {
             agentActions.setVisibility(View.GONE);
         }
-        pdfButton.setEnabled("paid".equalsIgnoreCase(status));
+        boolean paid = isPaidStatus(status);
+        pdfButton.setVisibility(paid ? View.VISIBLE : View.GONE);
+        pdfButton.setEnabled(paid);
     }
 
     private void reviewAgentRequest(boolean accept, boolean complete) {
@@ -281,7 +286,7 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
     }
 
     private void saveReceiptPdf() {
-        if (details == null || !"paid".equalsIgnoreCase(value("status", ""))) {
+        if (details == null || !isPaidStatus(value("status", ""))) {
             Toast.makeText(this, "يصدر الإيصال النهائي بعد تأكيد الدفع فقط", Toast.LENGTH_LONG).show();
             return;
         }
@@ -349,9 +354,17 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
                 OutputStream out = new java.io.FileOutputStream(file);
                 pdf.writeTo(out);
                 out.close();
-                uri = Uri.fromFile(file);
+                uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", file);
             }
-            Toast.makeText(this, "تم حفظ الإيصال في مجلد التنزيلات", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "تم حفظ الإيصال — جارٍ فتح المشاركة", Toast.LENGTH_LONG).show();
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("application/pdf");
+            share.putExtra(Intent.EXTRA_SUBJECT, "إيصال سحب JEHO CHAT");
+            share.putExtra(Intent.EXTRA_TEXT, "إيصال عملية السحب رقم " + value("receiptNumber", withdrawId));
+            share.putExtra(Intent.EXTRA_STREAM, uri);
+            share.setClipData(android.content.ClipData.newUri(getContentResolver(), "JEHO PDF Receipt", uri));
+            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(share, "إرسال إيصال السحب"));
         } catch (Exception e) {
             Toast.makeText(this, e.getMessage() != null ? e.getMessage() : "تعذر حفظ الإيصال", Toast.LENGTH_LONG).show();
         } finally {
@@ -387,6 +400,12 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
             Object value = snap != null ? snap.get(key) : null;
             return value == null ? fallback : Double.parseDouble(String.valueOf(value));
         } catch (Exception ignored) { return fallback; }
+    }
+    private static String normalizedStatus(String status) {
+        return status == null ? "" : status.trim().toLowerCase(Locale.ROOT);
+    }
+    private static boolean isPaidStatus(String status) {
+        return "paid".equals(normalizedStatus(status));
     }
     private static String statusLabel(String status) {
         if ("paid".equalsIgnoreCase(status)) return "مكتملة - تم الدفع";
