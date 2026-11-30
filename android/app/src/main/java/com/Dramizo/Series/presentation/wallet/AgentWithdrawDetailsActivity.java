@@ -459,8 +459,8 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
                 {"الألماسات المخصومة", String.format(Locale.US, "%,.0f", snapshotNumber(snap, "diamonds", number("diamonds")))},
                 {"عمولة الوكيل", String.format(Locale.US, "$%.2f", snapshotNumber(snap, "commissionFiat", number("commissionFiat")))},
                 {"صافي المبلغ المدفوع", String.format(Locale.US, "$%.2f", snapshotNumber(snap, "netPayoutFiat", number("netPayoutFiat")))},
-                {"تاريخ إنشاء الطلب", snapshotFirst(snap, "createdAt", value("createdAt", "—"))},
-                {"تاريخ تأكيد الدفع", snapshotFirst(snap, "paymentConfirmedAt", value("paymentConfirmedAt", "—"))},
+                {"تاريخ إنشاء الطلب", displayDate(snapshotFirst(snap, "createdAt", value("createdAt", "—")))},
+                {"تاريخ تأكيد الدفع", displayDate(snapshotFirst(snap, "paymentConfirmedAt", value("paymentConfirmedAt", "—")))},
                 {"مرجع الدفع", snapshotFirst(snap, "paymentReference", "—")}
         };
         int y = 252;
@@ -477,7 +477,7 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         canvas.drawRoundRect(34, 778, 561, 824, 9, 9, paint);
         drawPdfText(canvas, "إيصال صادر إلكترونياً من JEHO CHAT", 42, 785, 511, 12, 0xFF43516A,
                 Layout.Alignment.ALIGN_CENTER, true);
-        drawPdfText(canvas, "احتفظ برقم العملية للرجوع إلى سجلها داخل التطبيق", 42, 802, 511, 10, 0xFF6D788A,
+        drawPdfText(canvas, "يمكن مطابقة رقم العملية ورقم الإيصال مع سجل JEHO داخل التطبيق", 42, 802, 511, 10, 0xFF6D788A,
                 Layout.Alignment.ALIGN_CENTER, true);
 
         pdf.finishPage(page);
@@ -568,6 +568,16 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
             return value == null ? fallback : Double.parseDouble(String.valueOf(value));
         } catch (Exception ignored) { return fallback; }
     }
+    private static String displayDate(String raw) {
+        if (raw == null || raw.trim().isEmpty() || "—".equals(raw)) return "—";
+        String value = raw.trim().replace('T', ' ');
+        if (value.endsWith("Z")) value = value.substring(0, value.length() - 1);
+        int dot = value.indexOf('.');
+        if (dot > 0) value = value.substring(0, dot);
+        if (value.length() > 19) value = value.substring(0, 19);
+        return value;
+    }
+
     private static String normalizedStatus(String status) {
         return status == null ? "" : status.trim().toLowerCase(Locale.ROOT);
     }
