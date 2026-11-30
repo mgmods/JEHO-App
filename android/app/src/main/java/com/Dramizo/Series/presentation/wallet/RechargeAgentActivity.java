@@ -590,15 +590,26 @@ public class RechargeAgentActivity extends ThemedActivity {
                         if ("pending".equalsIgnoreCase(status) || "approved".equalsIgnoreCase(status)) {
                             LinearLayout actions = new LinearLayout(this);
                             actions.setOrientation(LinearLayout.HORIZONTAL);
-                            Button ok = goldButton("تم الدفع");
-                            Button no = outlinedButton("رفض");
                             String wid = string(row.get("id"));
-                            ok.setOnClickListener(v2 ->
-                                    agentReviewWithdraw(wid, true, loadWithdrawsHolder[0]));
-                            no.setOnClickListener(v2 ->
-                                    agentReviewWithdraw(wid, false, loadWithdrawsHolder[0]));
-                            actions.addView(ok);
-                            actions.addView(no);
+                            if ("pending".equalsIgnoreCase(status)) {
+                                Button accept = goldButton("قبول الطلب");
+                                Button reject = outlinedButton("رفض");
+                                accept.setOnClickListener(v2 ->
+                                        agentAcceptWithdrawAction(wid, loadWithdrawsHolder[0]));
+                                reject.setOnClickListener(v2 ->
+                                        agentReviewWithdraw(wid, false, loadWithdrawsHolder[0]));
+                                actions.addView(accept);
+                                actions.addView(reject);
+                            } else {
+                                Button paid = goldButton("تأكيد الدفع");
+                                Button reject = outlinedButton("رفض");
+                                paid.setOnClickListener(v2 ->
+                                        agentReviewWithdraw(wid, true, loadWithdrawsHolder[0]));
+                                reject.setOnClickListener(v2 ->
+                                        agentReviewWithdraw(wid, false, loadWithdrawsHolder[0]));
+                                actions.addView(paid);
+                                actions.addView(reject);
+                            }
                             listWithdraws.addView(actions);
                         }
                         View spacer = new View(this);
@@ -677,6 +688,20 @@ public class RechargeAgentActivity extends ThemedActivity {
     private static String value(@Nullable TextInputEditText et) {
         if (et == null || et.getText() == null) return "";
         return et.getText().toString().trim();
+    }
+
+    private void agentAcceptWithdrawAction(String id, Runnable onDone) {
+        container.getIoExecutor().execute(() -> {
+            Result<Map<String, Object>> r = ApiCall.execute(
+                    container.getWalletApi().agentAcceptWithdraw(id));
+            runOnUiThread(() -> {
+                Toast.makeText(this,
+                        r.success ? "تم قبول الطلب، وبعد تسليم المبلغ اضغط تأكيد الدفع"
+                                : (r.error != null ? r.error : getString(R.string.error_generic)),
+                        Toast.LENGTH_LONG).show();
+                if (r.success && onDone != null) onDone.run();
+            });
+        });
     }
 
     private void agentReviewWithdraw(String id, boolean complete, Runnable onDone) {
