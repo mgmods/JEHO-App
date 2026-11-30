@@ -454,86 +454,131 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async completeWithdraw(agentUserId: string, withdrawId: string, note?: string) {
+  async acceptWithdraw(agentUserId: string, withdrawId: string) {
     const agent = await this.requireActiveAgent(agentUserId);
-    return this.dataSource.transaction(async (manager) => {
+    const accepted = await this.dataSource.transaction(async (manager) => {
       const req = await manager.findOne(WithdrawRequest, {
-        where: { id: withdrawId },
-        lock: { mode: 'pessimistic_write' },
+        where: { id: withdrawId }, lock: { mode: 'pessimistic_write' },
       });
       if (!req) throw new NotFoundException('طلب السحب غير موجود');
-      if (req.agentId !== agent.id || req.method !== 'agent') {
-        throw new BadRequestException('هذا الطلب غير مخصص لك');
+      if (req.agentId !== agent.id || req.method !== 'agent') throw new BadRequestException('هذا الطلب غير مخصص لك');
+      if (req.status !== WithdrawStatus.PENDING) throw new ConflictException('لا يمكن قبول الطلب بعد معالجته');
+      req.status = WithdrawStatus.APPROVED;
+      req.reviewedById = agentUserId;
+      req.adminNote = 'وافق الوكيل على تنفيذ الدفع';
+      return manager.save(req);
+    });
+    await this.notifications.notifyUser(accepted.userId, NotificationType.WALLET, 'وافق الوكيل على طلب السحب',
+      `وافق وكيل الشحن على طلبك رقم ${accepted.id}. بانتظار تنفيذ الدفع.`,
+      { action: 'agent_withdraw_accepted', withdrawId: accepted.id, officialNews: true });
+    return { ok: true, id: accepted.id, status: accepted.status };
+  }
+
+  async completeWithdraw(agentUserId: string, withdrawId: string, note?: string) {
+    const agent = await this.requireActiveAgent(agentUserId);
+    const result = await this.dataSource.transaction(async (manager) => {
+      const req = await manager.findOne(WithdrawRequest, {
+        where: { id: withdrawId }, lock: { mode: 'pessimistic_write' },
+      });
+      if (!req) throw new NotFoundException('طلب السحب غير موجود');
+      if (req.agentId !== agent.id || req.method !== 'agent') throw new BadRequestException('هذا الطلب غير مخصص لك');
+      if (req.status !== WithdrawStatus.APPROVED) throw new ConflictException('يجب قبول الطلب قبل تأكيد الدفع');
+      const prior = await manager.findOne(WalletTransaction, {
+        where: { userId: req.userId, referenceType: 'agent_withdraw_complete', referenceId: req.id },
+      });
+      if (prior) throw new ConflictException('تم خصم ألماسات هذا الطلب مسبقاً');
+      const wallet = await manager.findOne(Wallet, {
+        where: { userId: req.userId }, lock: { mode: 'pessimistic_write' },
+      });
+      if (!wallet || Number(wallet.diamonds || 0) < Number(req.diamonds)) {
+        throw new BadRequestException('رصيد الألماس المتاح لم يعد كافياً لإتمام السحب');
       }
-      if (req.status !== WithdrawStatus.PENDING && req.status !== WithdrawStatus.APPROVED) {
-        throw new BadRequestException('تمت معالجة الطلب مسبقاً');
-      }
+      wallet.diamonds = Number(wallet.diamonds || 0) - Number(req.diamonds);
+      wallet.totalWithdrawn = Number(wallet.totalWithdrawn || 0) + Number(req.diamonds);
+      await manager.save(wallet);
+      await manager.save(manager.create(WalletTransaction, {
+        userId: req.userId, type: TransactionType.WITHDRAW, currency: CurrencyType.DIAMONDS,
+        amount: -Number(req.diamonds), balanceAfter: Number(wallet.diamonds),
+        referenceType: 'agent_withdraw_complete', referenceId: req.id,
+        description: `سحب عبر وكيل الشحن — ${req.id}`,
+        metadata: { agentId: agent.id, agentUserId, amountFiat: Number(req.amountFiat),
+          commissionFiat: Number((req.payoutDetails as any)?.commissionFiat || 0),
+          netPayoutFiat: Number((req.payoutDetails as any)?.netPayoutFiat || req.amountFiat) },
+      }));
+      const details = { ...(req.payoutDetails || {}) } as Record<string, unknown>;
+      details.paymentConfirmedAt = new Date().toISOString();
+      details.paymentConfirmedBy = agentUserId;
+      details.receiptNumber = `WD-${req.id.replace(/-/g, '').slice(0, 12).toUpperCase()}`;
+      req.payoutDetails = details;
       req.status = WithdrawStatus.PAID;
       req.reviewedById = agentUserId;
-      req.adminNote = note?.trim() || 'تم الدفع عبر الوكيل';
-      await manager.save(req);
-      await manager.increment(
-        Wallet,
-        { userId: req.userId },
-        'totalWithdrawn',
-        Number(req.diamonds),
-      );
-      return { ok: true, status: req.status, id: req.id };
+      req.adminNote = note?.trim() || 'تم الدفع وتأكيده عبر الوكيل';
+      const saved = await manager.save(req);
+      return { request: saved, balanceAfter: Number(wallet.diamonds) };
     });
+    await this.notifications.notifyUser(result.request.userId, NotificationType.WALLET, 'اكتملت عملية السحب',
+      `أكد وكيل الشحن دفع مبلغ السحب. رقم العملية: ${result.request.id}`,
+      { action: 'agent_withdraw_paid', withdrawId: result.request.id, receiptNumber: (result.request.payoutDetails as any)?.receiptNumber, officialNews: true });
+    return { ok: true, status: result.request.status, id: result.request.id,
+      receiptNumber: (result.request.payoutDetails as any)?.receiptNumber, balanceAfter: result.balanceAfter };
   }
 
   async rejectWithdraw(agentUserId: string, withdrawId: string, note?: string) {
     const agent = await this.requireActiveAgent(agentUserId);
-    return this.dataSource.transaction(async (manager) => {
+    const rejected = await this.dataSource.transaction(async (manager) => {
       const req = await manager.findOne(WithdrawRequest, {
-        where: { id: withdrawId },
-        lock: { mode: 'pessimistic_write' },
+        where: { id: withdrawId }, lock: { mode: 'pessimistic_write' },
       });
       if (!req) throw new NotFoundException('طلب السحب غير موجود');
-      if (req.agentId !== agent.id || req.method !== 'agent') {
-        throw new BadRequestException('هذا الطلب غير مخصص لك');
-      }
+      if (req.agentId !== agent.id || req.method !== 'agent') throw new BadRequestException('هذا الطلب غير مخصص لك');
       if (req.status !== WithdrawStatus.PENDING && req.status !== WithdrawStatus.APPROVED) {
-        throw new BadRequestException('تمت معالجة الطلب مسبقاً');
+        throw new ConflictException('تمت معالجة الطلب مسبقاً');
       }
       req.status = WithdrawStatus.REJECTED;
       req.reviewedById = agentUserId;
       req.adminNote = note?.trim() || 'رفض الوكيل';
-      await manager.save(req);
-
-      const refundRef = `withdraw_refund:${req.id}`;
-      const already = await manager.findOne(WalletTransaction, {
-        where: {
-          userId: req.userId,
-          referenceType: 'withdraw_refund',
-          referenceId: refundRef,
-        },
-      });
-      if (!already) {
-        const wallet = await manager.findOne(Wallet, {
-          where: { userId: req.userId },
-          lock: { mode: 'pessimistic_write' },
-        });
-        if (wallet) {
-          const amount = Number(req.diamonds);
-          wallet.diamonds = Number(wallet.diamonds || 0) + amount;
-          await manager.save(wallet);
-          await manager.save(
-            manager.create(WalletTransaction, {
-              userId: req.userId,
-              type: TransactionType.ADMIN_ADJUST,
-              currency: CurrencyType.DIAMONDS,
-              amount,
-              balanceAfter: Number(wallet.diamonds),
-              referenceType: 'withdraw_refund',
-              referenceId: refundRef,
-              description: `Agent rejected withdraw ${req.id}`,
-            }),
-          );
-        }
-      }
-      return { ok: true, status: req.status, id: req.id };
+      return manager.save(req);
     });
+    await this.notifications.notifyUser(rejected.userId, NotificationType.WALLET, 'تعذر تنفيذ طلب السحب',
+      `رفض وكيل الشحن طلب السحب رقم ${rejected.id}. السبب: ${rejected.adminNote || 'لم يحدد'}`,
+      { action: 'agent_withdraw_rejected', withdrawId: rejected.id, officialNews: true });
+    return { ok: true, status: rejected.status, id: rejected.id };
+  }
+
+  async getUserWithdrawDetails(userId: string, withdrawId: string) {
+    const req = await this.withdrawRepo.findOne({
+      where: { id: withdrawId, userId },
+      relations: { user: true },
+    });
+    if (!req || req.method !== 'agent') throw new NotFoundException('طلب السحب غير موجود');
+    const agent = req.agentId
+      ? await this.agentsRepo.findOne({ where: { id: req.agentId }, relations: { user: true } })
+      : null;
+    const details = (req.payoutDetails || {}) as Record<string, any>;
+    return {
+      id: req.id,
+      receiptNumber: details.receiptNumber || `WD-${req.id.replace(/-/g, '').slice(0, 12).toUpperCase()}`,
+      status: req.status,
+      diamonds: Number(req.diamonds),
+      amountFiat: Number(req.amountFiat),
+      currency: req.currency || 'USD',
+      commissionFiat: Number(details.commissionFiat || 0),
+      netPayoutFiat: Number(details.netPayoutFiat || req.amountFiat),
+      createdAt: req.createdAt,
+      updatedAt: req.updatedAt,
+      paymentConfirmedAt: details.paymentConfirmedAt || null,
+      user: req.user ? { id: req.user.id, publicId: req.user.publicId,
+        username: req.user.username, displayName: req.user.displayName, avatarUrl: req.user.avatarUrl } : null,
+      agent: agent?.user ? { id: agent.user.id, publicId: agent.user.publicId,
+        username: agent.user.username, displayName: agent.user.displayName, avatarUrl: agent.user.avatarUrl } : null,
+      timeline: [
+        { key: 'created', at: req.createdAt },
+        { key: 'admin_logged', at: req.createdAt },
+        { key: 'agent_accepted', at: req.status === WithdrawStatus.PENDING ? null : req.updatedAt },
+        { key: 'payment_confirmed', at: details.paymentConfirmedAt || null },
+      ],
+      adminNote: req.adminNote || null,
+    };
   }
 
   private async requireActiveAgent(userId: string) {
