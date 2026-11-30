@@ -790,17 +790,29 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
 
   async adminAssign(adminId: string, dto: AdminAssignRechargeAgentDto) {
     this.validateAgentNumbers(dto);
+    // Dashboard operators commonly enter the public numeric ID or username,
+    // while the relational user_id column is UUID. Resolve the supplied token
+    // first so PostgreSQL never receives a non-UUID value for a UUID column.
+    const userToken = String(dto?.userId || '').trim();
+    if (!userToken) {
+      throw new BadRequestException('أدخل آي دي المستخدم أو اسم المستخدم');
+    }
+    const resolvedUser = await this.findUserByToken(userToken);
+    if (!resolvedUser) {
+      throw new NotFoundException('لم يتم العثور على المستخدم. استخدم آي دي عام أو اسم المستخدم أو UUID صحيح.');
+    }
+    const resolvedUserId = resolvedUser.id;
     return this.dataSource.transaction(async (manager) => {
-      const user = await manager.findOne(User, { where: { id: dto.userId } });
+      const user = await manager.findOne(User, { where: { id: resolvedUserId } });
       if (!user) throw new NotFoundException('User not found');
       let agent = await manager.findOne(RechargeAgent, {
-        where: { userId: dto.userId },
+        where: { userId: resolvedUserId },
         lock: { mode: 'pessimistic_write' },
       });
       const previousFloat = Number(agent?.floatCoins || 0);
       if (!agent) {
         agent = manager.create(RechargeAgent, {
-          userId: dto.userId,
+          userId: resolvedUserId,
           source: RechargeAgentSource.ADMIN,
         });
       }
