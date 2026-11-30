@@ -1103,20 +1103,36 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
         netPayoutFiat: Number((request.request.payoutDetails as any)?.netPayoutFiat || request.request.amountFiat),
         status: request.request.status,
       };
+      const requestBody = `طلب سحب من ${requester?.displayName || requester?.username || 'مستخدم'} بقيمة ${Number(request.request.amountFiat).toFixed(2)}. عدد الألماسات: ${Number(dto.diamonds).toLocaleString('en-US')}. رقم العملية: ${request.request.id}`;
+      // Persist each delivery before returning success. Keep the two admin inboxes
+      // in sync: Official News for the system feed and CHAT for Admin Messages.
       for (const admin of adminUsers) {
-        void this.notifications.create({
-          userId: admin.id, type: NotificationType.CHAT, title: 'طلب سحب جديد عبر وكيل الشحن',
-          body: `طلب سحب من ${requester?.displayName || requester?.username || 'مستخدم'} بقيمة $${Number(request.request.amountFiat).toFixed(2)}. رقم العملية: ${request.request.id}`,
-          data: { ...payload, adminMessage: true, source: 'agent_withdraw' }, sendPush: true,
-        }).catch((err) => this.logger.warn(`Admin withdraw log notification failed: ${(err as Error).message}`));
+        await this.notifications.create({
+          userId: admin.id, type: NotificationType.WALLET,
+          title: 'طلب سحب جديد عبر وكيل الشحن', body: requestBody,
+          data: { ...payload, officialNews: true, action: 'agent_withdraw_request', deepLink: 'agent_withdraw', withdrawId: request.request.id },
+          sendPush: true,
+        });
+        await this.notifications.create({
+          userId: admin.id, type: NotificationType.CHAT,
+          title: 'طلب سحب جديد عبر وكيل الشحن', body: requestBody,
+          data: { ...payload, adminMessage: true, source: 'agent_withdraw', withdrawId: request.request.id },
+          sendPush: false,
+        });
       }
-      if (agent?.userId) {
-        void this.notifications.notifyUser(userId, NotificationType.WALLET, 'تم تسجيل طلب السحب',
-          `تم تسجيل طلبك لدى وكيل الشحن. رقم العملية: ${request.request.id}`,
-          { ...payload, officialNews: true });
-        void this.notifications.notifyUser(agent.userId, NotificationType.WALLET, 'طلب سحب جديد',
-          `لديك طلب سحب جديد. رقم العملية: ${request.request.id}`,
-          { ...payload, officialNews: true });
+      if (!agent?.userId) {
+        this.logger.error(`Agent withdrawal ${request.request.id} has no assigned agent userId`);
+        throw new BadRequestException('تعذر إرسال الطلب إلى وكيل الشحن المحدد');
+      }
+      // Agent and requester receive persisted Official News + realtime + FCM.
+      await this.notifications.notifyUser(userId, NotificationType.WALLET, 'تم تسجيل طلب السحب',
+        `تم تسجيل طلبك لدى وكيل الشحن. رقم العملية: ${request.request.id}`,
+        { ...payload, officialNews: true, action: 'agent_withdraw_request', deepLink: 'agent_withdraw', withdrawId: request.request.id });
+      const agentNotice = await this.notifications.notifyUser(agent.userId, NotificationType.WALLET, 'طلب سحب جديد',
+        `لديك طلب سحب جديد بقيمة ${Number(dto.diamonds).toLocaleString('en-US')} ألماس. رقم العملية: ${request.request.id}`,
+        { ...payload, officialNews: true, action: 'agent_withdraw_request', deepLink: 'agent_withdraw', withdrawId: request.request.id });
+      if (!agentNotice) {
+        this.logger.error(`Agent withdrawal notification could not be persisted for agent=${agent.userId} request=${request.request.id}`);
       }
     }
 
