@@ -2304,6 +2304,9 @@ export class AdminService {
         lock: { mode: 'pessimistic_write' },
       });
       if (!req) throw new NotFoundException('Withdraw not found');
+      if (req.method === 'agent') {
+        throw new ForbiddenException('طلبات السحب عبر وكيل الشحن تُدار حصراً من الوكيل؛ رسائل الإدارة للمتابعة فقط');
+      }
       if (
         req.status === WithdrawStatus.PAID ||
         req.status === WithdrawStatus.REJECTED
@@ -3669,7 +3672,12 @@ export class AdminService {
         walletTouched = true;
       }
       if (body.diamonds != null && Number.isFinite(Number(body.diamonds))) {
-        user.wallet.diamonds = Math.max(0, Math.floor(Number(body.diamonds)));
+        const requestedDiamonds = Math.max(0, Math.floor(Number(body.diamonds)));
+        const heldDiamonds = Number(user.wallet.reservedDiamonds || 0);
+        if (requestedDiamonds < heldDiamonds) {
+          throw new BadRequestException('لا يمكن ضبط الرصيد إلى أقل من الألماس المحجوز لطلبات السحب');
+        }
+        user.wallet.diamonds = requestedDiamonds;
         walletTouched = true;
       }
       if (body.gamePoints != null && Number.isFinite(Number(body.gamePoints))) {
