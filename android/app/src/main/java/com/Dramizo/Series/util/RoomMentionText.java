@@ -1,0 +1,171 @@
+package com.Dramizo.Series.util;
+
+import android.animation.ValueAnimator;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.text.SpannableStringBuilder;
+import android.text.TextPaint;
+import android.text.style.CharacterStyle;
+import android.text.style.UpdateAppearance;
+import android.widget.TextView;
+
+import com.Dramizo.Series.R;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Renders room-chat mention tokens as the mentioned account's own display name.
+ * The invisible token delimiters are removed before drawing; no @ prefix is shown.
+ */
+public final class RoomMentionText {
+    public static final String START = "\u2060";
+    public static final String END = "\u2063";
+
+    private RoomMentionText() {}
+
+    public static String token(String displayName) {
+        String name = displayName == null ? "" : displayName.trim();
+        return name.isEmpty() ? "" : START + name + END + " ";
+    }
+
+    public static void setText(
+            TextView view,
+            String raw,
+            Map<String, Map<String, Object>> stylesByName) {
+        if (view == null) return;
+        Object previous = view.getTag(R.id.tag_vip_name_animator);
+        if (previous instanceof ValueAnimator) {
+            ((ValueAnimator) previous).cancel();
+            view.setTag(R.id.tag_vip_name_animator, null);
+        }
+
+        String source = raw == null ? "" : raw;
+        SpannableStringBuilder rendered = new SpannableStringBuilder();
+        List<MentionSpan> animated = new ArrayList<>();
+        long animationDuration = 3200L;
+        int cursor = 0;
+        while (cursor < source.length()) {
+            int start = source.indexOf(START, cursor);
+            if (start < 0) {
+                rendered.append(source.substring(cursor));
+                break;
+            }
+            rendered.append(source, cursor, start);
+            int nameStart = start + START.length();
+            int end = source.indexOf(END, nameStart);
+            if (end < 0) {
+                // Incomplete token: hide the control character and preserve readable text.
+                rendered.append(source.substring(nameStart));
+                break;
+            }
+            String name = source.substring(nameStart, end);
+            int spanStart = rendered.length();
+            rendered.append(name);
+            int spanEnd = rendered.length();
+            Map<String, Object> style = stylesByName == null ? null : stylesByName.get(key(name));
+            MentionSpan span = new MentionSpan(style);
+            rendered.setSpan(span, spanStart, spanEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            if (span.isAnimated()) {
+                animated.add(span);
+                animationDuration = Math.max(animationDuration, span.duration());
+            }
+            cursor = end + END.length();
+        }
+
+        view.setText(rendered);
+        if (!animated.isEmpty()) {
+            final List<MentionSpan> spans = animated;
+            ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+            animator.setDuration(animationDuration);
+            animator.setRepeatCount(ValueAnimator.INFINITE);
+            animator.addUpdateListener(value -> {
+                float phase = (Float) value.getAnimatedValue();
+                for (MentionSpan span : spans) span.setPhase(phase);
+                view.invalidate();
+            });
+            view.setTag(R.id.tag_vip_name_animator, animator);
+            animator.start();
+        }
+    }
+
+    public static String key(String name) {
+        return name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static final class MentionSpan extends CharacterStyle implements UpdateAppearance {
+        private final Map<String, Object> style;
+        private float phase;
+
+        MentionSpan(Map<String, Object> style) {
+            this.style = style;
+        }
+
+        boolean isAnimated() {
+            return "animated".equalsIgnoreCase(string("mode", "solid"));
+        }
+
+        long duration() {
+            double speed = 1d;
+            try { speed = Double.parseDouble(String.valueOf(style.get("speed"))); }
+            catch (Exception ignored) { }
+            speed = Math.max(0.6d, Math.min(1.8d, speed));
+            return Math.max(1200L, Math.round(3200d * speed));
+        }
+
+        void setPhase(float phase) {
+            this.phase = phase;
+        }
+
+        @Override
+        public void updateDrawState(TextPaint paint) {
+            paint.setFakeBoldText(true);
+            paint.setTextSize(paint.getTextSize() * 1.045f);
+            int c1 = color("color1", 0xFFD946EF);
+            int c2 = color("color2", 0xFF8B5CF6);
+            int c3 = color("color3", 0xFF22D3EE);
+            boolean glow = Boolean.TRUE.equals(style == null ? null : style.get("glow"))
+                    || "true".equalsIgnoreCase(string("glow", "false"));
+            if (glow) paint.setShadowLayer(2.5f, 0f, 0f, c2);
+
+            String mode = string("mode", "solid");
+            String animation = string("animation", "rainbow");
+            if ("solid".equalsIgnoreCase(mode)) {
+                paint.setColor(c1);
+                return;
+            }
+            if ("animated".equalsIgnoreCase(mode) && "pulse".equalsIgnoreCase(animation)) {
+                paint.setColor(c1);
+                paint.setAlpha(Math.round(180f + 75f * (0.5f + 0.5f * (float) Math.sin(phase * Math.PI * 2f))));
+                return;
+            }
+
+            float width = Math.max(paint.getTextSize() * 2f, paint.getTextSize() * 0.72f * 8f);
+            LinearGradient gradient = new LinearGradient(
+                    0f, 0f, width, 0f,
+                    new int[]{c1, c2, c3}, null, Shader.TileMode.CLAMP);
+            if ("animated".equalsIgnoreCase(mode)) {
+                Matrix matrix = new Matrix();
+                matrix.setTranslate(-width + phase * width * 2f, 0f);
+                gradient.setLocalMatrix(matrix);
+            }
+            paint.setShader(gradient);
+        }
+
+        private int color(String key, int fallback) {
+            try { return Color.parseColor(string(key, "")); }
+            catch (Exception ignored) { return fallback; }
+        }
+
+        private String string(String key, String fallback) {
+            Object value = style == null ? null : style.get(key);
+            String text = value == null ? "" : String.valueOf(value).trim();
+            return text.isEmpty() ? fallback : text;
+        }
+    }
+}
