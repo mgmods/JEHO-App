@@ -348,7 +348,8 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
             if (!(item instanceof Map)) continue;
             @SuppressWarnings("unchecked") Map<String, Object> step = (Map<String, Object>) item;
             String key = String.valueOf(step.get("key"));
-            String at = step.get("at") != null ? String.valueOf(step.get("at")) : "بانتظار";
+            if ("admin_logged".equals(key)) continue;
+            String at = step.get("at") != null ? displayDate(String.valueOf(step.get("at"))) : "بانتظار";
             String label = "created".equals(key) ? "إنشاء الطلب"
                     : "admin_logged".equals(key) ? "إرسال سجل متابعة للإدارة"
                     : "agent_accepted".equals(key) ? "قبول الوكيل"
