@@ -516,6 +516,26 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
       details.paymentConfirmedAt = new Date().toISOString();
       details.paymentConfirmedBy = agentUserId;
       details.receiptNumber = `WD-${req.id.replace(/-/g, '').slice(0, 12).toUpperCase()}`;
+      // Freeze the receipt payload at the exact payment-confirmation transaction.
+      // Later profile/name/rate changes must not rewrite a completed receipt.
+      details.receiptSnapshot = {
+        receiptNumber: details.receiptNumber,
+        withdrawId: req.id,
+        status: WithdrawStatus.PAID,
+        currency: req.currency || 'USD',
+        diamonds: Number(req.diamonds),
+        amountFiat: Number(req.amountFiat),
+        commissionFiat: Number(details.commissionFiat || 0),
+        netPayoutFiat: Number(details.netPayoutFiat || req.amountFiat),
+        commissionPercent: Number(details.commissionPercent || 0),
+        userId: req.userId,
+        agentId: agent.id,
+        agentUserId,
+        createdAt: req.createdAt.toISOString(),
+        paymentConfirmedAt: String(details.paymentConfirmedAt),
+        updatedAt: new Date().toISOString(),
+        paymentReference: note?.trim() || null,
+      };
       req.payoutDetails = details;
       req.status = WithdrawStatus.PAID;
       req.reviewedById = agentUserId;
