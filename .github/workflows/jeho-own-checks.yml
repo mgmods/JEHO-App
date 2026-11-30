@@ -82,6 +82,13 @@ jobs:
 
       - name: Build combined API and dashboard image
         run: docker build --tag jeho-own-api:ci ./backend
+      - name: Verify dashboard is packaged inside the production image
+        run: |
+          docker run --rm --entrypoint sh jeho-own-api:ci -c '
+            test -s /app/public/admin/index.html &&
+            test -d /app/public/admin/assets &&
+            find /app/public/admin/assets -type f | grep -q .
+          '
 
       # Image publication is owned exclusively by publish-jeho-own-backend.yml.
       # Keeping checks read-only prevents two workflows racing on the same Ghaymah tag.
