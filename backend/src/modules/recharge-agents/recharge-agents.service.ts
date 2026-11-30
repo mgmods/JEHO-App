@@ -465,6 +465,9 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
       });
       if (!req) throw new NotFoundException('طلب السحب غير موجود');
       if (req.agentId !== agent.id || req.method !== 'agent') throw new BadRequestException('هذا الطلب غير مخصص لك');
+      // A retry after a slow response must not turn a successful acceptance
+      // into a misleading failure. Only the assigned agent may repeat it.
+      if (req.status === WithdrawStatus.APPROVED) return { request: req, alreadyAccepted: true };
       if (req.status !== WithdrawStatus.PENDING) throw new ConflictException('لا يمكن قبول الطلب بعد معالجته');
       req.status = WithdrawStatus.APPROVED;
       req.reviewedById = agentUserId;
@@ -473,12 +476,14 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
       details.agentAcceptedBy = agentUserId;
       req.payoutDetails = details;
       req.adminNote = 'وافق الوكيل على تنفيذ الدفع';
-      return manager.save(req);
+      return { request: await manager.save(req), alreadyAccepted: false };
     });
-    await this.notifications.notifyUser(accepted.userId, NotificationType.WALLET, 'وافق الوكيل على طلب السحب',
-      `وافق وكيل الشحن على طلبك رقم ${accepted.id}. بانتظار تنفيذ الدفع.`,
-      { action: 'agent_withdraw_accepted', withdrawId: accepted.id, officialNews: true });
-    return { ok: true, id: accepted.id, status: accepted.status };
+    if (!accepted.alreadyAccepted) {
+      await this.notifications.notifyUser(accepted.request.userId, NotificationType.WALLET, 'وافق الوكيل على طلب السحب',
+        `وافق وكيل الشحن على طلبك رقم ${accepted.request.id}. بانتظار تنفيذ الدفع.`,
+        { action: 'agent_withdraw_accepted', withdrawId: accepted.request.id, officialNews: true });
+    }
+    return { ok: true, alreadyAccepted: accepted.alreadyAccepted, id: accepted.request.id, status: accepted.request.status };
   }
 
   async completeWithdraw(agentUserId: string, withdrawId: string, note?: string) {
