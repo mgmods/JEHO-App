@@ -1,0 +1,178 @@
+import { strict as assert } from 'node:assert';
+import { describe, it } from 'node:test';
+import { RechargeAgent, RechargeAgentStatus } from '../../database/entities/recharge-agent.entity';
+import { User } from '../../database/entities/user.entity';
+import { Wallet } from '../../database/entities/wallet.entity';
+import { WalletTransaction } from '../../database/entities/wallet-transaction.entity';
+import { WithdrawRequest, WithdrawStatus } from '../../database/entities/withdraw-request.entity';
+import { WalletService } from '../wallet/wallet.service';
+import { RechargeAgentsService } from './recharge-agents.service';
+
+function buildHarness() {
+  const requester = {
+    id: 'user-0001',
+    publicId: '10001',
+    username: 'cashout_user',
+    displayName: 'Cashout User',
+  } as User;
+  const agentUser = {
+    id: 'agent-user-0001',
+    publicId: '20001',
+    username: 'cashout_agent',
+    displayName: 'Cashout Agent',
+  } as User;
+  const agent = {
+    id: 'agent-0001',
+    userId: agentUser.id,
+    status: RechargeAgentStatus.ACTIVE,
+    commissionBps: 250,
+  } as RechargeAgent;
+  const wallet = {
+    userId: requester.id,
+    diamonds: 500000,
+    reservedDiamonds: 0,
+    totalWithdrawn: 0,
+  } as Wallet;
+  const transactions: Array<Record<string, unknown>> = [];
+  let currentRequest: WithdrawRequest | null = null;
+  let nextId = 0;
+
+  const manager = {
+    findOne: async (entity: unknown, options?: any) => {
+      if (entity === Wallet) return wallet;
+      if (entity === User) {
+        return options?.where?.id === agentUser.id ? agentUser : requester;
+      }
+      if (entity === WalletTransaction) {
+        return transactions.find((row) =>
+          row.userId === options?.where?.userId &&
+          row.referenceType === options?.where?.referenceType &&
+          row.referenceId === options?.where?.referenceId,
+        ) || null;
+      }
+      if (entity === WithdrawRequest) {
+        if (Array.isArray(options?.where)) {
+          return options.where.some((condition: any) =>
+            currentRequest &&
+            condition.userId === currentRequest.userId &&
+            condition.method === currentRequest.method &&
+            condition.status === currentRequest.status,
+          ) ? currentRequest : null;
+        }
+        return currentRequest;
+      }
+      return null;
+    },
+    create: (entity: unknown, values: Record<string, unknown>) => {
+      if (entity === WithdrawRequest) {
+        nextId += 1;
+        currentRequest = {
+          ...values,
+          id: `withdraw-${nextId}`,
+          createdAt: new Date('2026-11-30T20:00:00.000Z'),
+          updatedAt: new Date('2026-11-30T20:00:00.000Z'),
+        } as WithdrawRequest;
+        return currentRequest;
+      }
+      if (entity === WalletTransaction) {
+        const transaction = { ...values };
+        transactions.push(transaction);
+        return transaction;
+      }
+      return { ...values };
+    },
+    save: async (entity: any) => entity,
+  };
+
+  const dataSource = {
+    getRepository: () => ({ findOne: async () => agent }),
+    transaction: async (callback: (manager: any) => Promise<unknown>) => callback(manager),
+  };
+  const settingsRepo = { findOne: async () => null };
+  const notifications = {
+    create: async () => undefined,
+    notifyUser: async () => undefined,
+  };
+  const walletService = Object.create(WalletService.prototype) as any;
+  Object.assign(walletService, {
+    settingsRepo,
+    dataSource,
+    usersRepo: {
+      findOne: async () => requester,
+      find: async () => [],
+    },
+    notifications,
+    logger: { warn: () => undefined, error: () => undefined },
+    hostTarget: undefined,
+    promotions: undefined,
+  });
+
+  const agentService = Object.create(RechargeAgentsService.prototype) as any;
+  Object.assign(agentService, {
+    agentsRepo: { findOne: async () => agent },
+    dataSource,
+    notifications,
+  });
+
+  return { wallet, transactions, walletService, agentService, get request() { return currentRequest; } };
+}
+
+describe('JEHO agent withdrawal end-to-end lifecycle', () => {
+  it('holds diamonds at request, accepts, debits once after payment, and freezes the receipt', async () => {
+    const h = buildHarness();
+    const created = await h.walletService.requestWithdraw('user-0001', {
+      diamonds: 200000,
+      method: 'agent',
+      agentId: 'agent-0001',
+      payoutDetails: {},
+    });
+
+    assert.equal(created.status, WithdrawStatus.PENDING);
+    assert.equal(h.wallet.diamonds, 500000, 'request must not debit the wallet');
+    assert.equal(h.wallet.reservedDiamonds, 200000, 'request must hold the requested diamonds');
+    assert.equal(h.transactions.length, 0, 'request must not create a debit transaction');
+    assert.equal(Number(created.payoutDetails.commissionFiat), 0.25);
+    assert.equal(Number(created.payoutDetails.netPayoutFiat), 9.75);
+
+    const accepted = await h.agentService.acceptWithdraw('agent-user-0001', created.id);
+    assert.equal(accepted.status, WithdrawStatus.APPROVED);
+    assert.ok(h.request.payoutDetails.agentAcceptedAt);
+
+    const completed = await h.agentService.completeWithdraw('agent-user-0001', created.id, 'TX-REF-001');
+    assert.equal(completed.status, WithdrawStatus.PAID);
+    assert.equal(h.wallet.diamonds, 300000);
+    assert.equal(h.wallet.reservedDiamonds, 0);
+    assert.equal(h.wallet.totalWithdrawn, 200000);
+    assert.equal(h.transactions.length, 1);
+    assert.equal(h.transactions[0].amount, -200000);
+    assert.equal(h.transactions[0].referenceType, 'agent_withdraw_complete');
+    assert.equal(h.request.payoutDetails.receiptSnapshot.paymentReference, 'TX-REF-001');
+    assert.equal(h.request.payoutDetails.receiptSnapshot.userName, 'Cashout User');
+    assert.ok(h.request.payoutDetails.receiptSnapshot.receiptNumber);
+
+    await assert.rejects(
+      () => h.agentService.completeWithdraw('agent-user-0001', created.id),
+      /يجب قبول الطلب قبل تأكيد الدفع/,
+      'a completed request cannot be charged twice',
+    );
+    assert.equal(h.transactions.length, 1);
+    assert.equal(h.wallet.diamonds, 300000);
+  });
+
+  it('releases the hold on agent rejection without changing the diamond balance', async () => {
+    const h = buildHarness();
+    const created = await h.walletService.requestWithdraw('user-0001', {
+      diamonds: 200000,
+      method: 'agent',
+      agentId: 'agent-0001',
+      payoutDetails: {},
+    });
+    const rejected = await h.agentService.rejectWithdraw('agent-user-0001', created.id, 'تعذر الدفع');
+
+    assert.equal(rejected.status, WithdrawStatus.REJECTED);
+    assert.equal(h.wallet.diamonds, 500000);
+    assert.equal(h.wallet.reservedDiamonds, 0);
+    assert.equal(h.wallet.totalWithdrawn, 0);
+    assert.equal(h.transactions.length, 0);
+  });
+});
