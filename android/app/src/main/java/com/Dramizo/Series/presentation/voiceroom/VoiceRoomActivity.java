@@ -878,12 +878,12 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     String avatar = seat.user != null ? seat.user.avatarUrl : null;
                     String vipBadge = seat.user != null ? seat.user.vipBadgeUrl : null;
                     String hostBadge = seat.user != null ? seat.user.hostBadgeUrl : null;
-                    // A normal tap always opens the full profile card, including for
-                    // platform staff; moderation actions remain available from long-press.
-                    showUserCard(occupantId, name, avatar,
-                            vipBadge,
-                            isAgencyRoom ? hostBadge : null,
-                            vip, lv);
+                    // A normal tap on an occupied seat opens the same action menu as
+                    // a room-chat name: profile, gift, and direct mention are all available.
+                    // Keep the account UUID as the action target and the natural display
+                    // name as the text inserted into the composer.
+                    showChatUserActions(anchor, occupantId, name, avatar,
+                            vipBadge, vip, lv, null, null);
                     return;
                 }
 
@@ -2775,11 +2775,25 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
 
     private void focusRoomChatComposer(String text, int selection) {
         openRoomChatComposer(true);
-        if (text != null) {
-            binding.etChat.setText(text);
-            int sel = Math.max(0, Math.min(selection, text.length()));
-            binding.etChat.setSelection(sel);
+        if (text == null || text.isEmpty()) return;
+        // Insert at the current cursor instead of replacing a draft the user
+        // has already typed. This keeps repeated mentions and Arabic text intact.
+        android.text.Editable editable = binding.etChat.getText();
+        if (editable == null) return;
+        int start = Math.max(0, Math.min(binding.etChat.getSelectionStart(), editable.length()));
+        int end = Math.max(start, Math.min(binding.etChat.getSelectionEnd(), editable.length()));
+        String token = text;
+        if (start > 0 && !Character.isWhitespace(editable.charAt(start - 1))
+                && !Character.isWhitespace(token.charAt(0))) {
+            token = " " + token;
         }
+        if (end < editable.length() && !Character.isWhitespace(editable.charAt(end))
+                && !Character.isWhitespace(token.charAt(token.length() - 1))) {
+            token = token + " ";
+        }
+        editable.replace(start, end, token);
+        int cursor = Math.min(editable.length(), start + token.length());
+        binding.etChat.setSelection(cursor);
     }
 
     /** Marker name for game/luck celebration rows (no white name / no profile photo). */
@@ -3197,7 +3211,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             frameView.setOnClickListener(openUserMenu);
             frameView.setOnLongClickListener(openUserMenuLong);
         }
-        bubble.setOnClickListener(null);
+        // A normal tap anywhere on the message bubble opens the same user
+        // actions as tapping the sender name; long-press remains supported too.
+        bubble.setOnClickListener(openUserMenu);
         bubble.setOnLongClickListener(openUserMenuLong);
         if (userMore != null) userMore.setVisibility(View.GONE);
 
@@ -3794,7 +3810,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                             GiftBottomSheet.show(getSupportFragmentManager(), userId, null, roomId));
                 }
             } else if ("@ منشن".equals(t)) {
-                String mention = "@" + (name != null ? name : "") + " ";
+                String displayName = name != null && !name.trim().isEmpty()
+                        ? name.trim() : "مستخدم";
+                String mention = "@" + displayName + " ";
                 focusRoomChatComposer(mention, mention.length());
             } else if ("دعوة للمايك".equals(t)) {
                 viewModel.inviteSeat(roomId, userId);
