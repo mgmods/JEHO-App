@@ -1263,8 +1263,11 @@ public class BagActivity extends ThemedActivity {
             String status = w.status != null ? w.status : "pending";
             int statusLabel = R.string.withdrawal_pending;
             int bg = R.drawable.bg_chip_member;
-            if ("paid".equalsIgnoreCase(status) || "approved".equalsIgnoreCase(status)) {
+            if ("paid".equalsIgnoreCase(status)) {
                 statusLabel = R.string.withdrawal_paid;
+                bg = R.drawable.bg_chip_charm;
+            } else if ("approved".equalsIgnoreCase(status)) {
+                holder.b.tvWithdrawStatus.setText("وافق الوكيل · بانتظار الدفع");
                 bg = R.drawable.bg_chip_charm;
             } else if ("rejected".equalsIgnoreCase(status)) {
                 statusLabel = R.string.withdrawal_rejected;
