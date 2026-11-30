@@ -89,9 +89,13 @@ function buildHarness() {
     transaction: async (callback: (manager: any) => Promise<unknown>) => callback(manager),
   };
   const settingsRepo = { findOne: async () => null };
+  const notificationDeliveries: Array<{ userId: string; type: string; title: string; body: string; data?: Record<string, unknown> }> = [];
   const notifications = {
     create: async () => undefined,
-    notifyUser: async () => undefined,
+    notifyUser: async (userId: string, type: string, title: string, body: string, data?: Record<string, unknown>) => {
+      notificationDeliveries.push({ userId, type, title, body, data });
+      return { id: `notification-${notificationDeliveries.length}` };
+    },
   };
   const walletService = Object.create(WalletService.prototype) as any;
   Object.assign(walletService, {
@@ -114,7 +118,7 @@ function buildHarness() {
     notifications,
   });
 
-  return { wallet, transactions, walletService, agentService, get request(): any { return currentRequest; } };
+  return { wallet, transactions, notificationDeliveries, walletService, agentService, get request(): any { return currentRequest; } };
 }
 
 describe('JEHO agent withdrawal end-to-end lifecycle', () => {
@@ -128,6 +132,16 @@ describe('JEHO agent withdrawal end-to-end lifecycle', () => {
     });
 
     assert.equal(created.status, WithdrawStatus.PENDING);
+    assert.deepEqual(
+      h.notificationDeliveries.map((notice) => notice.userId),
+      ['user-0001', 'agent-user-0001'],
+      'only the requester confirmation and the specifically selected agent may receive notifications; no admin/staff recipient',
+    );
+    const agentNotice = h.notificationDeliveries.find((notice) => notice.userId === 'agent-user-0001');
+    assert.equal(agentNotice?.type, 'chat', 'agent receives a normal app notification, not Official News');
+    assert.equal(agentNotice?.data?.action, 'agent_withdraw_request');
+    assert.equal(agentNotice?.data?.officialNews, undefined);
+    assert.equal(agentNotice?.data?.withdrawId, created.id);
     assert.equal(h.wallet.diamonds, 500000, 'request must not debit the wallet');
     assert.equal(h.wallet.reservedDiamonds, 200000, 'request must hold the requested diamonds');
     assert.equal(h.transactions.length, 0, 'request must not create a debit transaction');
