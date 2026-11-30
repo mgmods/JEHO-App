@@ -200,12 +200,20 @@ public class MessagesFragment extends Fragment {
             binding.tvRequestBadge.setOnClickListener(openHub);
         }
 
-        // Shared inbox channels: Official News, Admin Messages, Notifications.
+        // Admin Messages is a private Super Admin channel.
+        com.Dramizo.Series.data.remote.dto.AuthDtos.UserDto signedInUser =
+                ContainerProvider.from(requireActivity()).getSessionManager().getUser();
+        boolean isSuperAdmin = signedInUser != null
+                && "super".equalsIgnoreCase(signedInUser.staffRole);
+
         binding.btnQuickFriends.setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), OfficialNewsActivity.class)));
-        binding.btnQuickRequests.setOnClickListener(v ->
-                startActivity(new Intent(requireContext(),
-                        com.Dramizo.Series.presentation.notifications.AdminMessagesActivity.class)));
+        if (binding.btnQuickRequests != null) {
+            binding.btnQuickRequests.setVisibility(isSuperAdmin ? View.VISIBLE : View.GONE);
+            if (isSuperAdmin) binding.btnQuickRequests.setOnClickListener(v ->
+                    startActivity(new Intent(requireContext(),
+                            com.Dramizo.Series.presentation.notifications.AdminMessagesActivity.class)));
+        }
         binding.btnQuickNotifications.setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), NotificationsActivity.class)));
         loadChannelBranding();
@@ -217,10 +225,14 @@ public class MessagesFragment extends Fragment {
         }
 
         if (binding.adminMessagesCardMsg != null) {
-            binding.adminMessagesCardMsg.getRoot().setOnClickListener(v ->
-                    startActivity(new Intent(requireContext(),
-                            com.Dramizo.Series.presentation.notifications.AdminMessagesActivity.class)));
-            loadAdminMessagesPreview();
+            binding.adminMessagesCardMsg.getRoot().setVisibility(
+                    isSuperAdmin ? View.VISIBLE : View.GONE);
+            if (isSuperAdmin) {
+                binding.adminMessagesCardMsg.getRoot().setOnClickListener(v ->
+                        startActivity(new Intent(requireContext(),
+                                com.Dramizo.Series.presentation.notifications.AdminMessagesActivity.class)));
+                loadAdminMessagesPreview();
+            }
         }
 
         viewModel.getConversations().observe(getViewLifecycleOwner(), list -> {
