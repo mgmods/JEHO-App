@@ -1010,8 +1010,15 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
       agentId = agent.id;
     }
 
+    const assignedAgent = viaAgent && agentId
+      ? await this.dataSource.getRepository(RechargeAgent).findOne({ where: { id: agentId } })
+      : null;
+    if (viaAgent && !assignedAgent) {
+      throw new BadRequestException('وكيل الشحن المحدد غير متاح');
+    }
+    // RechargeAgent.commissionBps is the existing per-agent commission setting.
     const agentCommissionPercent = viaAgent
-      ? await this.numberSetting('withdrawal.agent_commission_percent', 0, 0, 50)
+      ? Math.min(50, Math.max(0, Number(assignedAgent?.commissionBps || 0) / 100))
       : 0;
     const request = await this.dataSource.transaction(async (manager) => {
       const wallet = await manager.findOne(Wallet, {
@@ -1062,7 +1069,7 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
     });
 
     if (viaAgent) {
-      const agent = agentId ? await this.dataSource.getRepository(RechargeAgent).findOne({ where: { id: agentId } }) : null;
+      const agent = assignedAgent;
       const requester = await this.usersRepo.findOne({ where: { id: userId } });
       const adminUsers = await this.usersRepo.find({ where: { staffRole: 'super' } });
       const payload = {
