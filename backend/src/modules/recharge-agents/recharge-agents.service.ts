@@ -518,6 +518,8 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
       details.receiptNumber = `WD-${req.id.replace(/-/g, '').slice(0, 12).toUpperCase()}`;
       // Freeze the receipt payload at the exact payment-confirmation transaction.
       // Later profile/name/rate changes must not rewrite a completed receipt.
+      const receiptUser = await manager.findOne(User, { where: { id: req.userId } });
+      const receiptAgentUser = await manager.findOne(User, { where: { id: agentUserId } });
       details.receiptSnapshot = {
         receiptNumber: details.receiptNumber,
         withdrawId: req.id,
@@ -529,8 +531,12 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
         netPayoutFiat: Number(details.netPayoutFiat || req.amountFiat),
         commissionPercent: Number(details.commissionPercent || 0),
         userId: req.userId,
+        userName: receiptUser?.displayName || receiptUser?.username || 'مستخدم JEHO',
+        userPublicId: receiptUser?.publicId || null,
         agentId: agent.id,
         agentUserId,
+        agentName: receiptAgentUser?.displayName || receiptAgentUser?.username || 'وكيل شحن',
+        agentPublicId: receiptAgentUser?.publicId || null,
         createdAt: req.createdAt.toISOString(),
         paymentConfirmedAt: String(details.paymentConfirmedAt),
         updatedAt: new Date().toISOString(),
