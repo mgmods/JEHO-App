@@ -1108,6 +1108,14 @@ export class AdminController {
 
   @UseGuards(JwtAuthGuard, AdminGuard)
   @ApiBearerAuth()
+  @Get('recharge-agents/resolve-user')
+  @ApiOperation({ summary: 'Resolve a dashboard recharge-agent target by public ID, username, or UUID' })
+  resolveRechargeAgentUser(@Query('query') query: string) {
+    return this.rechargeAgentsService.resolveRecipient(query);
+  }
+
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @ApiBearerAuth()
   @Get('recharge-agents')
   rechargeAgents() {
     return this.rechargeAgentsService.adminListAgents();
