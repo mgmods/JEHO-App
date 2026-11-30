@@ -64,7 +64,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="رصيدك كوكيل (عملات للبيع)"
-            android:textColor="#58677D"
+            android:textColor="#FFFFFF"
             android:textSize="12sp" />
 
         <TextView
@@ -73,7 +73,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="0"
-            android:textColor="#172033"
+            android:textColor="#FFFFFF"
             android:textSize="28sp"
             android:textStyle="bold"
             tools:text="250,000 عملة" />
@@ -84,7 +84,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:text="مبيعات اليوم: 0"
-            android:textColor="#58677D"
+            android:textColor="#FFFFFF"
             android:textSize="12sp"
             tools:text="مبيعات اليوم: 12,000 / 500,000" />
     </LinearLayout>
