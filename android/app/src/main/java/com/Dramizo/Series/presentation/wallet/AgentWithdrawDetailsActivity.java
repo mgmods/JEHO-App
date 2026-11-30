@@ -81,7 +81,8 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         chatButton = new Button(this);
-        chatButton.setText("مراسلة وكيل الشحن");
+        chatButton.setText(getIntent() != null && getIntent().getBooleanExtra(EXTRA_AGENT_VIEW, false)
+                ? "مراسلة المستخدم" : "مراسلة وكيل الشحن");
         chatButton.setEnabled(false);
         chatButton.setOnClickListener(v -> openAgentChat());
         root.addView(chatButton, new LinearLayout.LayoutParams(-1, dp(52)));
@@ -131,7 +132,9 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         addSection("مراحل العملية", timelineSummary());
         addSection("آخر تحديث", value("updatedAt", "—"));
         addSection("ملاحظة العملية", value("adminNote", "—"));
-        chatButton.setEnabled(!first(agent, "id").isEmpty() && !"—".equals(first(agent, "id")));
+        boolean agentView = getIntent() != null && getIntent().getBooleanExtra(EXTRA_AGENT_VIEW, false);
+        String chatPeerId = agentView ? first(user, "id") : first(agent, "id");
+        chatButton.setEnabled(!chatPeerId.isEmpty() && !"—".equals(chatPeerId));
         pdfButton.setEnabled("paid".equalsIgnoreCase(value("status", "")));
     }
 
