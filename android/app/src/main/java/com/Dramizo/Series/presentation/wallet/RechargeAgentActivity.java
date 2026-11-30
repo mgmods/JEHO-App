@@ -608,34 +608,6 @@ public class RechargeAgentActivity extends ThemedActivity {
                             startActivity(intent);
                         });
 
-                        if ("pending".equalsIgnoreCase(status) || "approved".equalsIgnoreCase(status)) {
-                            LinearLayout actions = new LinearLayout(this);
-                            actions.setOrientation(LinearLayout.HORIZONTAL);
-                            if ("pending".equalsIgnoreCase(status)) {
-                                Button accept = goldButton("موافقة");
-                                Button reject = outlinedButton("رفض");
-                                accept.setOnClickListener(v2 -> {
-                                    accept.setEnabled(false);
-                                    agentAcceptWithdrawAction(wid, accept, loadWithdrawsHolder[0]);
-                                });
-                                reject.setOnClickListener(v2 ->
-                                        agentReviewWithdraw(wid, false, loadWithdrawsHolder[0]));
-                                actions.addView(accept);
-                                actions.addView(reject);
-                            } else {
-                                Button paid = goldButton("تأكيد الدفع");
-                                Button reject = outlinedButton("رفض");
-                                paid.setOnClickListener(v2 ->
-                                        agentReviewWithdraw(wid, true, loadWithdrawsHolder[0]));
-                                reject.setOnClickListener(v2 ->
-                                        agentReviewWithdraw(wid, false, loadWithdrawsHolder[0]));
-                                actions.addView(paid);
-                                actions.addView(reject);
-                            }
-                            LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(-1, -2);
-                            actionsLp.topMargin = dp(4);
-                            card.addView(actions, actionsLp);
-                        }
                     }
                 });
             });
