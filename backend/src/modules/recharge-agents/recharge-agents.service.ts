@@ -479,9 +479,9 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
       return { request: await manager.save(req), alreadyAccepted: false };
     });
     if (!accepted.alreadyAccepted) {
-      await this.notifications.notifyUser(accepted.request.userId, NotificationType.WALLET, 'وافق الوكيل على طلب السحب',
+      await this.notifications.notifyUser(accepted.request.userId, NotificationType.CHAT, 'وافق الوكيل على طلب السحب',
         `وافق وكيل الشحن على طلبك رقم ${accepted.request.id}. بانتظار تنفيذ الدفع.`,
-        { action: 'agent_withdraw_accepted', withdrawId: accepted.request.id, officialNews: true });
+        { action: 'agent_withdraw_accepted', notificationKind: 'agent_withdraw_accepted', deepLink: 'agent_withdraw', withdrawId: accepted.request.id });
     }
     return { ok: true, alreadyAccepted: accepted.alreadyAccepted, id: accepted.request.id, status: accepted.request.status };
   }
@@ -555,9 +555,9 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
       const saved = await manager.save(req);
       return { request: saved, balanceAfter: Number(wallet.diamonds) };
     });
-    await this.notifications.notifyUser(result.request.userId, NotificationType.WALLET, 'اكتملت عملية السحب',
+    await this.notifications.notifyUser(result.request.userId, NotificationType.CHAT, 'اكتملت عملية السحب',
       `أكد وكيل الشحن دفع مبلغ السحب. رقم العملية: ${result.request.id}`,
-      { action: 'agent_withdraw_paid', withdrawId: result.request.id, receiptNumber: (result.request.payoutDetails as any)?.receiptNumber, officialNews: true });
+      { action: 'agent_withdraw_paid', notificationKind: 'agent_withdraw_paid', deepLink: 'agent_withdraw', withdrawId: result.request.id, receiptNumber: (result.request.payoutDetails as any)?.receiptNumber });
     return { ok: true, status: result.request.status, id: result.request.id,
       receiptNumber: (result.request.payoutDetails as any)?.receiptNumber, balanceAfter: result.balanceAfter };
   }
@@ -589,9 +589,9 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
       req.adminNote = note?.trim() || 'رفض الوكيل';
       return manager.save(req);
     });
-    await this.notifications.notifyUser(rejected.userId, NotificationType.WALLET, 'تعذر تنفيذ طلب السحب',
+    await this.notifications.notifyUser(rejected.userId, NotificationType.CHAT, 'تعذر تنفيذ طلب السحب',
       `رفض وكيل الشحن طلب السحب رقم ${rejected.id}. السبب: ${rejected.adminNote || 'لم يحدد'}`,
-      { action: 'agent_withdraw_rejected', withdrawId: rejected.id, officialNews: true });
+      { action: 'agent_withdraw_rejected', notificationKind: 'agent_withdraw_rejected', deepLink: 'agent_withdraw', withdrawId: rejected.id });
     return { ok: true, status: rejected.status, id: rejected.id };
   }
 
