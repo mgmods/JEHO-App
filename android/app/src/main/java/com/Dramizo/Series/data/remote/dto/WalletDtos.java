@@ -10,8 +10,10 @@ public final class WalletDtos {
         @SerializedName("id") public String id;
         @SerializedName("userId") public String userId;
         @SerializedName("coins") public long coins;
-        /** Personal-room gift pool — platform withdraw */
+        /** Total diamonds including the amount held for agent withdrawal. */
         @SerializedName("diamonds") public long diamonds;
+        @SerializedName("availableDiamonds") public long availableDiamonds;
+        @SerializedName("reservedDiamonds") public long reservedDiamonds;
         /** Agency-room host share + owner commission pool */
         @SerializedName("agencyDiamonds") public long agencyDiamonds;
         @SerializedName("personalUsd") public double personalUsd;
