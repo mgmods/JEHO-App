@@ -2886,10 +2886,14 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
 
     private void addRoomMentionStyle(
             @NonNull java.util.Map<String, java.util.Map<String, Object>> out,
+            @Nullable String userId,
             @Nullable String displayName,
             @Nullable java.util.Map<String, Object> style) {
-        if (displayName == null || displayName.trim().isEmpty() || style == null) return;
-        out.put(RoomMentionText.key(displayName), style);
+        if (style == null) return;
+        if (userId != null && !userId.trim().isEmpty()) out.put("id:" + userId.trim(), style);
+        if (displayName != null && !displayName.trim().isEmpty()) {
+            out.put(RoomMentionText.key(displayName), style);
+        }
     }
 
     /** Current room profiles plus asynchronously loaded profile cards, keyed by exact display name. */
@@ -2898,20 +2902,21 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         RoomDtos.RoomDto room = viewModel != null ? viewModel.getRoom().getValue() : null;
         if (room != null) {
             if (room.host != null) {
-                addRoomMentionStyle(out, room.host.displayName, room.host.nameStyle);
-                addRoomMentionStyle(out, room.host.username, room.host.nameStyle);
+                addRoomMentionStyle(out, room.host.id, room.host.displayName, room.host.nameStyle);
+                addRoomMentionStyle(out, room.host.id, room.host.username, room.host.nameStyle);
             }
             if (room.seats != null) {
                 for (RoomDtos.SeatDto seat : room.seats) {
                     if (seat == null || seat.user == null) continue;
-                    addRoomMentionStyle(out, seat.user.displayName, seat.user.nameStyle);
-                    addRoomMentionStyle(out, seat.user.username, seat.user.nameStyle);
+                    String seatUserId = seat.userId != null ? seat.userId : seat.user.id;
+                    addRoomMentionStyle(out, seatUserId, seat.user.displayName, seat.user.nameStyle);
+                    addRoomMentionStyle(out, seatUserId, seat.user.username, seat.user.nameStyle);
                 }
             }
         }
         for (RoomChatDecoration decoration : roomChatDecorationCache.values()) {
             if (decoration == null) continue;
-            addRoomMentionStyle(out, decoration.displayName, decoration.nameStyle);
+            addRoomMentionStyle(out, decoration.userId, decoration.displayName, decoration.nameStyle);
         }
         return out;
     }
@@ -3868,7 +3873,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             } else if ("@ منشن".equals(t)) {
                 String displayName = name != null && !name.trim().isEmpty()
                         ? name.trim() : "مستخدم";
-                String mention = RoomMentionText.token(displayName);
+                String mention = RoomMentionText.token(tapUserId, displayName);
                 focusRoomChatComposer(mention, mention.length());
             } else if ("دعوة للمايك".equals(t)) {
                 viewModel.inviteSeat(roomId, userId);
@@ -10130,7 +10135,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         });
         sheet.findViewById(R.id.actAt).setOnClickListener(v -> {
             dialog.dismiss();
-            String mention = RoomMentionText.token(name);
+            String mention = RoomMentionText.token(userId, name);
             focusRoomChatComposer(mention, mention.length());
         });
         sheet.findViewById(R.id.actReport).setOnClickListener(v -> {
