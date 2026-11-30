@@ -40,6 +40,7 @@ import java.util.Map;
 
 public class AgentWithdrawDetailsActivity extends ThemedActivity {
     public static final String EXTRA_WITHDRAW_ID = "withdraw_id";
+    public static final String EXTRA_AGENT_VIEW = "agent_view";
     private String withdrawId;
     private Map<String, Object> details;
     private LinearLayout content;
@@ -171,8 +172,11 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
     }
 
     private void openAgentChat() {
+        boolean agentView = getIntent() != null && getIntent().getBooleanExtra(EXTRA_AGENT_VIEW, false);
         Map<String, Object> agent = map("agent");
-        String peerId = first(agent, "id");
+        Map<String, Object> user = map("user");
+        Map<String, Object> peer = agentView ? user : agent;
+        String peerId = first(peer, "id");
         if (peerId.isEmpty() || "—".equals(peerId)) {
             Toast.makeText(this, "بيانات وكيل الشحن غير متاحة", Toast.LENGTH_LONG).show();
             return;
@@ -194,8 +198,8 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
                 Intent intent = new Intent(this, ChatConversationActivity.class);
                 intent.putExtra(ChatConversationActivity.EXTRA_CONVERSATION_ID, result.data.id);
                 intent.putExtra(ChatConversationActivity.EXTRA_PEER_ID, peerId);
-                intent.putExtra(ChatConversationActivity.EXTRA_TITLE, first(agent, "displayName", "username"));
-                intent.putExtra(ChatConversationActivity.EXTRA_AVATAR, first(agent, "avatarUrl"));
+                intent.putExtra(ChatConversationActivity.EXTRA_TITLE, first(peer, "displayName", "username"));
+                intent.putExtra(ChatConversationActivity.EXTRA_AVATAR, first(peer, "avatarUrl"));
                 startActivity(intent);
             });
         });
