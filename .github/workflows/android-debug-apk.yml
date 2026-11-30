@@ -420,3 +420,5 @@ jobs:
 # 2026-11-29: run integrated JEHO release validation on current MG-JEHO head.
 
 # 2026-11-30: build and verify release APK from the latest consolidated MG-JEHO source.
+
+# 2026-11-30: rebuild after fresh-room microphone and seat-hop correction.
