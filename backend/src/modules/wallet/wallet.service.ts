@@ -1107,18 +1107,26 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
       // Persist each delivery before returning success. Keep the two admin inboxes
       // in sync: Official News for the system feed and CHAT for Admin Messages.
       for (const admin of adminUsers) {
-        await this.notifications.create({
-          userId: admin.id, type: NotificationType.WALLET,
-          title: 'طلب سحب جديد عبر وكيل الشحن', body: requestBody,
-          data: { ...payload, officialNews: true, action: 'agent_withdraw_request', deepLink: 'agent_withdraw', withdrawId: request.request.id },
-          sendPush: true,
-        });
-        await this.notifications.create({
-          userId: admin.id, type: NotificationType.CHAT,
-          title: 'طلب سحب جديد عبر وكيل الشحن', body: requestBody,
-          data: { ...payload, adminMessage: true, source: 'agent_withdraw', withdrawId: request.request.id },
-          sendPush: false,
-        });
+        try {
+          await this.notifications.create({
+            userId: admin.id, type: NotificationType.WALLET,
+            title: 'طلب سحب جديد عبر وكيل الشحن', body: requestBody,
+            data: { ...payload, officialNews: true, action: 'agent_withdraw_request', deepLink: 'agent_withdraw', withdrawId: request.request.id },
+            sendPush: true,
+          });
+        } catch (err) {
+          this.logger.warn(`Official-news withdrawal alert failed for admin=${admin.id} request=${request.request.id}: ${(err as Error).message}`);
+        }
+        try {
+          await this.notifications.create({
+            userId: admin.id, type: NotificationType.CHAT,
+            title: 'طلب سحب جديد عبر وكيل الشحن', body: requestBody,
+            data: { ...payload, adminMessage: true, source: 'agent_withdraw', withdrawId: request.request.id },
+            sendPush: false,
+          });
+        } catch (err) {
+          this.logger.warn(`Admin-message withdrawal log failed for admin=${admin.id} request=${request.request.id}: ${(err as Error).message}`);
+        }
       }
       if (!agent?.userId) {
         this.logger.error(`Agent withdrawal ${request.request.id} has no assigned agent userId`);
