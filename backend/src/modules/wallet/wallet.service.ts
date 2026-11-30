@@ -1010,81 +1010,85 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
       agentId = agent.id;
     }
 
+    const agentCommissionPercent = viaAgent
+      ? await this.numberSetting('withdrawal.agent_commission_percent', 0, 0, 50)
+      : 0;
     const request = await this.dataSource.transaction(async (manager) => {
       const wallet = await manager.findOne(Wallet, {
         where: { userId },
         lock: { mode: 'pessimistic_write' },
       });
-      if (!wallet) {
-        throw new BadRequestException('Insufficient diamonds');
-      }
-      // CLEAN ECONOMY: one diamond pool. Host earnings, agency commission and
-      // personal-room earnings all withdraw from wallet.diamonds.
+      if (!wallet) throw new BadRequestException('Insufficient diamonds');
+      // Agent cash-outs are not debited until the assigned agent confirms cash delivery.
       const bal = Number(wallet.diamonds || 0);
-      if (bal < dto.diamonds) {
-        throw new BadRequestException('رصيد الألماس غير كافٍ');
+      if (bal < dto.diamonds) throw new BadRequestException('رصيد الألماس غير كافٍ');
+      if (!viaAgent) {
+        wallet.diamonds = bal - dto.diamonds;
+        await manager.save(wallet);
       }
-      wallet.diamonds = bal - dto.diamonds;
-      await manager.save(wallet);
-
       const amountFiat = Number((dto.diamonds * netFiatRate).toFixed(2));
+      const commissionFiat = Number((amountFiat * agentCommissionPercent / 100).toFixed(2));
+      const netPayoutFiat = Number((amountFiat - commissionFiat).toFixed(2));
       const stream = isAgencySource ? 'agency' : 'personal';
-      const agencyKind =
-        sourceRaw === 'agency_host' || sourceRaw === 'host'
-          ? 'agency_host'
-          : 'agency_commission';
-      const sourceTag = isAgencySource
-        ? agencyKind
-        : 'personal_room';
-      const created = await manager.save(
-        manager.create(WithdrawRequest, {
-          userId,
-          diamonds: dto.diamonds,
-          amountFiat,
-          method: dto.method,
-          agentId,
-          payoutDetails: {
-            ...(dto.payoutDetails || {}),
-            channel: viaAgent
-              ? 'agent'
-              : isAgencySource
-                ? 'agency_pool'
-                : 'personal_room',
-            source: sourceTag,
-            stream,
-          },
-          status: WithdrawStatus.PENDING,
-        }),
-      );
-
-      await manager.save(
-        manager.create(WalletTransaction, {
-          userId,
-          type: TransactionType.WITHDRAW,
-          currency: CurrencyType.DIAMONDS,
-          amount: -dto.diamonds,
-          balanceAfter: Number(wallet.diamonds),
-          referenceType: isAgencySource
-            ? 'withdraw_request_agency'
-            : 'withdraw_request_personal',
+      const agencyKind = sourceRaw === 'agency_host' || sourceRaw === 'host'
+        ? 'agency_host' : 'agency_commission';
+      const sourceTag = isAgencySource ? agencyKind : 'personal_room';
+      const created = await manager.save(manager.create(WithdrawRequest, {
+        userId, diamonds: dto.diamonds, amountFiat, method: dto.method, agentId,
+        payoutDetails: {
+          ...(dto.payoutDetails || {}),
+          channel: viaAgent ? 'agent' : isAgencySource ? 'agency_pool' : 'personal_room',
+          source: viaAgent ? 'agent_withdraw' : sourceTag,
+          stream, currency: 'USD',
+          ...(viaAgent ? { commissionPercent: agentCommissionPercent, commissionFiat, netPayoutFiat,
+            receiptNumber: null, paymentConfirmedAt: null } : {}),
+        },
+        status: WithdrawStatus.PENDING,
+      }));
+      if (!viaAgent) {
+        await manager.save(manager.create(WalletTransaction, {
+          userId, type: TransactionType.WITHDRAW, currency: CurrencyType.DIAMONDS,
+          amount: -dto.diamonds, balanceAfter: Number(wallet.diamonds),
+          referenceType: isAgencySource ? 'withdraw_request_agency' : 'withdraw_request_personal',
           referenceId: created.id,
           description: isAgencySource
-            ? agencyKind === 'agency_host'
-              ? `سحب أرباح مضيفة (روم وكالة) ${dto.diamonds} ماسة`
-              : `سحب عمولة وكالة ${dto.diamonds} ماسة`
+            ? agencyKind === 'agency_host' ? `سحب أرباح مضيفة (روم وكالة) ${dto.diamonds} ماسة` : `سحب عمولة وكالة ${dto.diamonds} ماسة`
             : `سحب أرباح روم شخصي ${dto.diamonds} ماسة`,
-          metadata: {
-            stream,
-            source: sourceTag,
-            method: dto.method,
-            grossDiamondUsdRate: fiatRate,
-            withdrawalMarginPercent,
-            netDiamondUsdRate: netFiatRate,
-          },
-        }),
-      );
+          metadata: { stream, source: sourceTag, method: dto.method, grossDiamondUsdRate: fiatRate,
+            withdrawalMarginPercent, netDiamondUsdRate: netFiatRate },
+        }));
+      }
       return { request: created, agencyKind };
     });
+
+    if (viaAgent) {
+      const agent = agentId ? await this.dataSource.getRepository(RechargeAgent).findOne({ where: { id: agentId } }) : null;
+      const requester = await this.usersRepo.findOne({ where: { id: userId } });
+      const adminUsers = await this.usersRepo.find({ where: { staffRole: 'super' } });
+      const payload = {
+        action: 'agent_withdraw_request', withdrawId: request.request.id, receiptNumber: request.request.id,
+        userId, userPublicId: requester?.publicId || null, agentId, diamonds: dto.diamonds,
+        amountFiat: Number(request.request.amountFiat),
+        commissionFiat: Number((request.request.payoutDetails as any)?.commissionFiat || 0),
+        netPayoutFiat: Number((request.request.payoutDetails as any)?.netPayoutFiat || request.request.amountFiat),
+        status: request.request.status,
+      };
+      for (const admin of adminUsers) {
+        void this.notifications.create({
+          userId: admin.id, type: NotificationType.CHAT, title: 'طلب سحب جديد عبر وكيل الشحن',
+          body: `طلب سحب من ${requester?.displayName || requester?.username || 'مستخدم'} بقيمة $${Number(request.request.amountFiat).toFixed(2)}. رقم العملية: ${request.request.id}`,
+          data: { ...payload, adminMessage: true, source: 'agent_withdraw' }, sendPush: true,
+        }).catch((err) => this.logger.warn(`Admin withdraw log notification failed: ${(err as Error).message}`));
+      }
+      if (agent?.userId) {
+        void this.notifications.notifyUser(userId, NotificationType.WALLET, 'تم تسجيل طلب السحب',
+          `تم تسجيل طلبك لدى وكيل الشحن. رقم العملية: ${request.request.id}`,
+          { ...payload, officialNews: true });
+        void this.notifications.notifyUser(agent.userId, NotificationType.WALLET, 'طلب سحب جديد',
+          `لديك طلب سحب جديد. رقم العملية: ${request.request.id}`,
+          { ...payload, officialNews: true });
+      }
+    }
 
     if (
       this.hostTarget &&
