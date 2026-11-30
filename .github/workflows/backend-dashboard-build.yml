@@ -63,6 +63,9 @@ jobs:
       - name: Run games regression tests
         working-directory: backend
         run: npm run test:games
+      - name: Run agent withdrawal hold-to-receipt lifecycle tests
+        working-directory: backend
+        run: npm run test:agent-withdraw
       - name: Run CP PostgreSQL bootstrap and upgrade tests
         working-directory: backend
         env:

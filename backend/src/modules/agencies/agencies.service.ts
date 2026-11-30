@@ -2911,9 +2911,10 @@ export class AgenciesService implements OnModuleInit, OnModuleDestroy {
         where: { userId: ownerId },
         lock: { mode: 'pessimistic_write' },
       });
-      const senderAgencyBal = Number(sender?.diamonds || 0);
+      const senderReserved = Number(sender?.reservedDiamonds || 0);
+      const senderAgencyBal = Number(sender?.diamonds || 0) - senderReserved;
       if (!sender || senderAgencyBal < diamonds) {
-        throw new BadRequestException('رصيد الألماس غير كافٍ للتوزيع');
+        throw new BadRequestException('رصيد الألماس المتاح غير كافٍ للتوزيع');
       }
       let receiver = await manager.findOne(Wallet, {
         where: { userId: toUserId },
@@ -2938,7 +2939,7 @@ export class AgenciesService implements OnModuleInit, OnModuleDestroy {
       if (!receiver) throw new NotFoundException('محفظة المستلم غير موجودة');
 
       // CLEAN ECONOMY: one diamond pool → move diamonds owner → host.
-      sender.diamonds = senderAgencyBal - diamonds;
+      sender.diamonds = Number(sender.diamonds || 0) - diamonds;
       receiver.diamonds = Number(receiver.diamonds || 0) + diamonds;
       await manager.save(sender);
       await manager.save(receiver);
