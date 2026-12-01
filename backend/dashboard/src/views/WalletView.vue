@@ -543,17 +543,17 @@
                   <h2>طلب سحب عبر وكيل</h2>
                   <div class="agent-receipt-subtitle">إيصال عملية سحب رسمي</div>
                 </header>
-                <div class="agent-receipt-number"><span>رقم الإيصال</span><strong>{{ selectedAgentWithdraw.receiptNumber || selectedAgentWithdraw.id }}</strong></div>
+                <div class="agent-receipt-number"><span>رقم الإيصال</span><strong>{{ selectedAgentWithdraw.receiptSnapshot?.receiptNumber || selectedAgentWithdraw.receiptNumber || selectedAgentWithdraw.id }}</strong></div>
                 <div class="agent-receipt-grid">
                   <div class="agent-receipt-field"><span>رقم عملية السحب</span><strong>{{ selectedAgentWithdraw.id || '—' }}</strong></div>
-                  <div class="agent-receipt-field"><span>اسم المستخدم و ID</span><strong>{{ selectedAgentWithdraw.user?.displayName || selectedAgentWithdraw.user?.username || '—' }} · {{ selectedAgentWithdraw.user?.publicId || selectedAgentWithdraw.user?.id || '—' }}</strong></div>
-                  <div class="agent-receipt-field"><span>كمية الألماسات</span><strong>{{ formatNumber(selectedAgentWithdraw.diamonds || 0) }} ألماسة</strong></div>
-                  <div class="agent-receipt-field"><span>المبلغ / القيمة</span><strong>{{ formatMoney(selectedAgentWithdraw.amountFiat || 0, selectedAgentWithdraw.currency || 'USD') }}</strong></div>
-                  <div class="agent-receipt-field"><span>اسم وكيل الشحن و ID</span><strong>{{ selectedAgentWithdraw.agent?.displayName || selectedAgentWithdraw.agent?.username || '—' }} · {{ selectedAgentWithdraw.agent?.publicId || selectedAgentWithdraw.agent?.id || '—' }}</strong></div>
-                  <div class="agent-receipt-field"><span>تاريخ الطلب</span><strong>{{ formatDate(selectedAgentWithdraw.createdAt) }}</strong></div>
+                  <div class="agent-receipt-field"><span>اسم المستخدم و ID</span><strong>{{ selectedAgentWithdraw.receiptSnapshot?.userName || selectedAgentWithdraw.user?.displayName || selectedAgentWithdraw.user?.username || '—' }} · {{ selectedAgentWithdraw.receiptSnapshot?.userPublicId || selectedAgentWithdraw.user?.publicId || selectedAgentWithdraw.user?.id || '—' }}</strong></div>
+                  <div class="agent-receipt-field"><span>كمية الألماسات</span><strong>{{ formatNumber(selectedAgentWithdraw.receiptSnapshot?.diamonds ?? selectedAgentWithdraw.diamonds ?? 0) }} ألماسة</strong></div>
+                  <div class="agent-receipt-field"><span>المبلغ / القيمة</span><strong>{{ formatMoney(selectedAgentWithdraw.receiptSnapshot?.amountFiat ?? selectedAgentWithdraw.amountFiat ?? 0, selectedAgentWithdraw.currency || 'USD') }}</strong></div>
+                  <div class="agent-receipt-field"><span>اسم وكيل الشحن و ID</span><strong>{{ selectedAgentWithdraw.receiptSnapshot?.agentName || selectedAgentWithdraw.agent?.displayName || selectedAgentWithdraw.agent?.username || '—' }} · {{ selectedAgentWithdraw.receiptSnapshot?.agentPublicId || selectedAgentWithdraw.agent?.publicId || selectedAgentWithdraw.agent?.id || '—' }}</strong></div>
+                  <div class="agent-receipt-field"><span>تاريخ الطلب</span><strong>{{ formatDate(selectedAgentWithdraw.receiptSnapshot?.createdAt || selectedAgentWithdraw.createdAt) }}</strong></div>
                   <div class="agent-receipt-field"><span>حالة الطلب</span><strong>{{ selectedAgentWithdraw.status === 'paid' ? 'مكتملة — تم تأكيد الدفع' : selectedAgentWithdraw.status === 'approved' ? 'وافق الوكيل — بانتظار الدفع' : selectedAgentWithdraw.status === 'rejected' ? 'مرفوضة من الوكيل' : 'بانتظار رد وكيل الشحن' }}</strong></div>
-                  <div class="agent-receipt-field"><span>عمولة الوكيل</span><strong>{{ formatMoney(selectedAgentWithdraw.commissionFiat || 0, selectedAgentWithdraw.currency || 'USD') }}</strong></div>
-                  <div class="agent-receipt-field"><span>المبلغ المسلم صافي</span><strong>{{ formatMoney(selectedAgentWithdraw.netPayoutFiat ?? selectedAgentWithdraw.amountFiat ?? 0, selectedAgentWithdraw.currency || 'USD') }}</strong></div>
+                  <div class="agent-receipt-field"><span>عمولة الوكيل</span><strong>{{ formatMoney(selectedAgentWithdraw.receiptSnapshot?.commissionFiat ?? selectedAgentWithdraw.commissionFiat ?? 0, selectedAgentWithdraw.currency || 'USD') }}</strong></div>
+                  <div class="agent-receipt-field"><span>المبلغ المسلم صافي</span><strong>{{ formatMoney(selectedAgentWithdraw.receiptSnapshot?.netPayoutFiat ?? selectedAgentWithdraw.netPayoutFiat ?? selectedAgentWithdraw.amountFiat ?? 0, selectedAgentWithdraw.currency || 'USD') }}</strong></div>
                   <div class="agent-receipt-field"><span>رقم الإيصال</span><strong>{{ selectedAgentWithdraw.receiptNumber || '—' }}</strong></div>
                 </div>
                 <div class="agent-receipt-note">
