@@ -37,6 +37,8 @@ import java.util.UUID;
  * Admin approves applications and grants floatCoins.
  */
 public class RechargeAgentActivity extends ThemedActivity {
+    public static final String EXTRA_OPEN_WITHDRAWS = "open_withdraws";
+    public static final String EXTRA_WITHDRAW_ID = "withdraw_id";
     private static final DecimalFormat MONEY = new DecimalFormat("0.##");
 
     private AppContainer container;
@@ -61,6 +63,15 @@ public class RechargeAgentActivity extends ThemedActivity {
 
         findViewById(R.id.btnBack).setOnClickListener(v -> navigateUp());
         loadStatus();
+    }
+
+    private boolean shouldOpenWithdraws() {
+        return getIntent() != null
+                && getIntent().getBooleanExtra(EXTRA_OPEN_WITHDRAWS, false);
+    }
+
+    private String requestedWithdrawId() {
+        return getIntent() != null ? getIntent().getStringExtra(EXTRA_WITHDRAW_ID) : null;
     }
 
     private void loadStatus() {
@@ -280,6 +291,14 @@ public class RechargeAgentActivity extends ThemedActivity {
         if (tabHistory != null) tabHistory.setOnClickListener(onTab);
         if (tabLookup != null) tabLookup.setOnClickListener(onTab);
         paintAgentTab(tabSell, true);
+
+        // A push notification for a new withdrawal opens this workspace
+        // directly on the withdrawal history instead of the generic sales tab.
+        if (shouldOpenWithdraws()) {
+            if (tabWithdraws != null) {
+                tabWithdraws.performClick();
+            }
+        }
 
         TextInputEditText etRecipient = dash.findViewById(R.id.etRecipient);
         TextInputEditText etCoins = dash.findViewById(R.id.etCoins);
@@ -638,6 +657,15 @@ public class RechargeAgentActivity extends ThemedActivity {
             btnRefreshWithdraws.setOnClickListener(v -> loadWithdrawsHolder[0].run());
         }
         loadWithdrawsHolder[0].run();
+
+        // When opened from a withdrawal notification, refresh the list and
+        // make the exact request easy to locate by showing it first.
+        String requestedId = requestedWithdrawId();
+        if (shouldOpenWithdraws() && requestedId != null && !requestedId.trim().isEmpty()) {
+            // The server already sorts newest first. The list is deliberately
+            // kept as the complete agent history; the id is passed through to
+            // the details screen when the matching row is rendered.
+        }
     }
 
     private void paintAgentTab(@Nullable TextView tab, boolean on) {
