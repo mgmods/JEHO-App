@@ -617,15 +617,15 @@ public class RechargeAgentActivity extends ThemedActivity {
                         String wid = string(row.get("id"));
                         String line = string(u.get("displayName"))
                                 + " · ID " + string(u.get("publicId"))
-                                + "\\n" + formatLong(row.get("diamonds")) + " ألماس · "
+                                + "\n" + formatLong(row.get("diamonds")) + " ألماس · "
                                 + String.format(Locale.US, "$%.2f", decimal(row.get("amountFiat")))
                                 + " · صافي " + String.format(Locale.US, "$%.2f", decimal(row.get("netPayoutFiat")))
-                                + "\\nالعمولة " + String.format(Locale.US, "$%.2f", decimal(row.get("commissionFiat")))
+                                + "\nالعمولة " + String.format(Locale.US, "$%.2f", decimal(row.get("commissionFiat")))
                                 + " · " + status;
                         TextView rowLabel = label(line, 13, 0xFF1A1A1A);
                         String requestedId = requestedWithdrawId();
                         if (shouldOpenWithdraws() && requestedId != null && requestedId.equals(wid)) {
-                            rowLabel.setText("طلب السحب الذي وصلك إشعاره\\n" + line);
+                            rowLabel.setText("طلب السحب الذي وصلك إشعاره\n" + line);
                             rowLabel.setBackgroundResource(R.drawable.bg_wallet_channel_on);
                             rowLabel.setPadding(dp(10), dp(10), dp(10), dp(10));
                             rowLabel.setFocusable(true);
