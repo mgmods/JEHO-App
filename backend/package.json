@@ -88,11 +88,6 @@
     },
     "minimatch": "11.0.1",
     "uuid": "$uuid",
-    "@nestjs/cli": {
-      "glob": "14.0.6"
-    },
-    "typeorm": {
-      "glob": "14.0.6"
-    }
+    "glob": "14.0.6"
   }
 }
