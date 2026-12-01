@@ -199,3 +199,5 @@ jobs:
 # 2026-12-01: force a distinct immutable image tag from the unchanged, merged MG-JEHO source.
 
 # 2026-12-01: second fresh Ghaymah image tag requested because the dashboard remains unavailable.
+
+# 2026-12-01: rebuild Ghaymah candidate after the recharge-agent badge Android compile fix.
