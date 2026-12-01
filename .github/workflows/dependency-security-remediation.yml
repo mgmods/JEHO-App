@@ -2,8 +2,7 @@ name: JEHO dependency security verification
 
 on:
   pull_request:
-    branches:
-      - MG-JEHO
+    branches: [MG-JEHO]
     paths:
       - "backend/package.json"
       - "backend/package-lock.json"
@@ -11,8 +10,7 @@ on:
       - "backend/dashboard/package-lock.json"
       - ".github/workflows/dependency-security-remediation.yml"
   push:
-    branches:
-      - MG-JEHO
+    branches: [MG-JEHO]
     paths:
       - "backend/package.json"
       - "backend/package-lock.json"
@@ -63,6 +61,8 @@ jobs:
         run: npm ci
 
       - name: Backend dependency security audit (all severities)
+        id: backend_audit
+        continue-on-error: true
         working-directory: backend
         run: |
           mkdir -p ../security-audit-results
@@ -92,6 +92,8 @@ jobs:
         run: npm ci
 
       - name: Dashboard dependency security audit (all severities)
+        id: dashboard_audit
+        continue-on-error: true
         working-directory: backend/dashboard
         run: |
           mkdir -p ../../security-audit-results
@@ -113,3 +115,14 @@ jobs:
           path: security-audit-results/
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Fail if either dependency audit reports vulnerabilities
+        if: always()
+        env:
+          BACKEND_AUDIT_OUTCOME: ${{ steps.backend_audit.outcome }}
+          DASHBOARD_AUDIT_OUTCOME: ${{ steps.dashboard_audit.outcome }}
+        run: |
+          if [ "$BACKEND_AUDIT_OUTCOME" != "success" ] || [ "$DASHBOARD_AUDIT_OUTCOME" != "success" ]; then
+            echo "Dependency vulnerabilities remain; inspect the uploaded audit reports."
+            exit 1
+          fi
