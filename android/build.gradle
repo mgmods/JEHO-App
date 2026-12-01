@@ -3,3 +3,36 @@ plugins {
     id 'org.jetbrains.kotlin.android' version '2.0.21' apply false
     id 'com.google.gms.google-services' version '4.4.2' apply false
 }
+
+// Lock dependencies and enforce patched transitive versions across Android configurations.
+allprojects {
+    dependencyLocking {
+        lockAllConfigurations()
+    }
+
+    configurations.configureEach {
+        resolutionStrategy.eachDependency { details ->
+            def requested = details.requested
+            if (requested.group == 'io.netty') {
+                details.useVersion '4.1.137.Final'
+                details.because 'Patch Netty HTTP/TLS/HTTP2 denial-of-service and SNI routing vulnerabilities'
+            } else if (requested.group == 'com.google.protobuf' &&
+                    (requested.name == 'protobuf-java' || requested.name == 'protobuf-javalite')) {
+                details.useVersion '3.25.5'
+                details.because 'Patch protobuf deserialization denial-of-service vulnerability'
+            } else if (requested.group == 'com.google.guava' && requested.name == 'guava') {
+                details.useVersion(requested.version?.endsWith('-android') ? '33.7.2-android' : '33.7.2-jre')
+                details.because 'Patch Guava deserialization and temporary-directory vulnerabilities'
+            } else if (requested.group == 'commons-io' && requested.name == 'commons-io') {
+                details.useVersion '2.14.0'
+                details.because 'Patch Commons IO XmlStreamReader denial-of-service vulnerability'
+            } else if (requested.group == 'com.google.j2objc' && requested.name == 'j2objc-annotations') {
+                details.useVersion '3.1'
+                details.because 'Keep Guava and Android tooling annotation metadata on one compatible version'
+            } else if (requested.group == 'com.squareup.wire' && requested.name == 'wire-runtime') {
+                details.useVersion '6.4.5'
+                details.because 'Patch Wire protobuf decoder denial-of-service vulnerabilities'
+            }
+        }
+    }
+}

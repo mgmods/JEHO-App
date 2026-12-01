@@ -1,22 +1,42 @@
-name: JEHO dependency security remediation
+name: JEHO dependency security verification
 
 on:
-  push:
-    branches:
-      - security/dependency-audit-remediation-20261120
   pull_request:
-    branches:
-      - MG-JEHO
+    branches: [MG-JEHO]
+    paths:
+      - "backend/package.json"
+      - "backend/package-lock.json"
+      - "backend/dashboard/package.json"
+      - "backend/dashboard/package-lock.json"
+      - "android/build.gradle"
+      - "android/app/build.gradle"
+      - "android/settings.gradle"
+      - "android/gradle.lockfile"
+      - "android/app/gradle.lockfile"
+      - ".github/workflows/dependency-security-remediation.yml"
+  push:
+    branches: [MG-JEHO]
+    paths:
+      - "backend/package.json"
+      - "backend/package-lock.json"
+      - "backend/dashboard/package.json"
+      - "backend/dashboard/package-lock.json"
+      - "android/build.gradle"
+      - "android/app/build.gradle"
+      - "android/settings.gradle"
+      - "android/gradle.lockfile"
+      - "android/app/gradle.lockfile"
+      - ".github/workflows/dependency-security-remediation.yml"
 
 permissions:
   contents: write
 
 concurrency:
-  group: jeho-security-remediation
-  cancel-in-progress: false
+  group: jeho-dependency-security-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  remediate:
+  verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     services:
@@ -34,52 +54,81 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     steps:
-      - name: Checkout security branch
+      - name: Checkout the exact commit under review
         uses: actions/checkout@v4
         with:
-          ref: security/dependency-audit-remediation-20261120
-          persist-credentials: true
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
         with:
           node-version: "20"
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            backend/dashboard/package-lock.json
 
-      - name: Probe patched dependency releases without changing manifests
-        shell: bash
-        run: |
-          for package in multer body-parser js-yaml lodash glob minimatch picomatch qs tmp uuid vue-i18n firebase-admin @nestjs/common @nestjs/core @nestjs/platform-express @nestjs/config @nestjs/swagger @nestjs/typeorm typeorm; do
-            printf '%s latest=' "$package"
-            npm view "$package" version
-          done
+      - name: Set up JDK 17 for Android dependency resolution
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
-      - name: Apply compatible backend dependency security fixes
+      - name: Set up Gradle 8.9 for Android dependency resolution
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Regenerate and commit backend and Android dependency lockfiles
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         working-directory: backend
-        shell: bash
+        env:
+          GITHUB_HEAD_REF: ${{ github.head_ref }}
         run: |
-          set +e
-          npm audit fix --no-fund
-          status=$?
-          echo "Backend npm audit fix exit code: $status"
-          exit 0
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          cd ../android
+          gradle --no-daemon :app:dependencies --write-locks
+          cd ..
+          git add backend/package-lock.json
+          find android -type f \( -name 'gradle.lockfile' -o -name 'buildscript-gradle.lockfile' \) -print0 | xargs -0 -r git add --
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "chore(security): regenerate backend and Android dependency lockfiles"
+            git push origin "HEAD:${GITHUB_HEAD_REF}"
+          fi
 
-      - name: Apply compatible dashboard dependency security fixes
-        working-directory: backend/dashboard
-        shell: bash
-        run: |
-          set +e
-          npm audit fix --no-fund
-          status=$?
-          echo "Dashboard npm audit fix exit code: $status"
-          exit 0
-
-      - name: Synchronize backend lockfile after security fixes
-        working-directory: backend
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-
-      - name: Install and validate backend lockfile
+      - name: Install backend dependencies from committed lockfile
         working-directory: backend
         run: npm ci
+
+      - name: Verify TypeORM uses patched glob API
+        working-directory: backend
+        run: |
+          node - <<'NODE'
+          const path = require.resolve('glob', { paths: [require.resolve('typeorm')] });
+          const glob = require(path);
+          const fs = require('fs');
+          const pathModule = require('path');
+          const packageFile = pathModule.resolve(pathModule.dirname(path), '../../package.json');
+          const version = JSON.parse(fs.readFileSync(packageFile, 'utf8')).version;
+          if (version !== '14.0.6') throw new Error(`TypeORM resolved vulnerable or unexpected glob version ${version}`);
+          if (typeof glob.sync !== 'function') throw new Error('TypeORM glob.sync API is unavailable');
+          const matches = glob.sync('src/**/*.ts', { cwd: process.cwd() });
+          if (!matches.length) throw new Error('TypeORM glob compatibility check found no source files');
+          console.log(`TypeORM resolved patched glob ${version} at ${path}`);
+          NODE
+
+      - name: Backend dependency security audit (all severities)
+        id: backend_audit
+        continue-on-error: true
+        working-directory: backend
+        run: |
+          mkdir -p ../security-audit-results
+          npm audit --json > ../security-audit-results/backend-audit.json || true
+          npm audit --audit-level=low
 
       - name: Backend games and utility unit tests
         working-directory: backend
@@ -99,13 +148,18 @@ jobs:
         working-directory: backend
         run: npm run build
 
-      - name: Synchronize dashboard lockfile after security fixes
-        working-directory: backend/dashboard
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-
-      - name: Install and validate dashboard lockfile
+      - name: Install dashboard dependencies from committed lockfile
         working-directory: backend/dashboard
         run: npm ci
+
+      - name: Dashboard dependency security audit (all severities)
+        id: dashboard_audit
+        continue-on-error: true
+        working-directory: backend/dashboard
+        run: |
+          mkdir -p ../../security-audit-results
+          npm audit --json > ../../security-audit-results/dashboard-audit.json || true
+          npm audit --audit-level=low
 
       - name: Dashboard production build
         working-directory: backend/dashboard
@@ -114,61 +168,37 @@ jobs:
           VITE_BASE: /admin/
         run: npm run build
 
-      - name: Generate backend and dashboard audit reports
-        if: always()
+      - name: Scan resolved Android Gradle dependencies with OSV
+        id: android_audit
+        continue-on-error: true
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p security-audit-results
-          (cd backend && npm audit --json > ../security-audit-results/backend-audit.json) || true
-          (cd backend/dashboard && npm audit --json > ../../security-audit-results/dashboard-audit.json) || true
-          node - <<'NODE'
-          const fs = require('fs');
-          for (const name of ['backend', 'dashboard']) {
-            const p = `security-audit-results/${name}-audit.json`;
-            let report = {};
-            try { report = JSON.parse(fs.readFileSync(p, 'utf8')); } catch {}
-            const v = report.metadata?.vulnerabilities || {};
-            const line = `| ${name} | ${v.total ?? 'unknown'} | ${v.low ?? 0} | ${v.moderate ?? 0} | ${v.high ?? 0} | ${v.critical ?? 0} |`;
-            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, line + '\n');
-          }
-          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '\nAudit JSON reports are attached as workflow artifacts. Remaining high/critical findings require manual compatible remediation; no --force upgrades are applied.\n');
-          NODE
-        env:
-          GITHUB_STEP_SUMMARY: ${{ github.step_summary }}
+          mapfile -t gradle_locks < <(find android -type f \( -name 'gradle.lockfile' -o -name 'buildscript-gradle.lockfile' \) -print)
+          if [ "${#gradle_locks[@]}" -eq 0 ]; then
+            echo "::error::Gradle dependency lockfiles were not generated; refusing to report an empty Android audit."
+            exit 1
+          fi
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" ghcr.io/google/osv-scanner:v2.7.1 scan source -r /src/android --format json --output-file /src/security-audit-results/android-osv.json
 
-      - name: Upload audit reports
+      - name: Upload dependency audit reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: jeho-dependency-audit-reports
+          name: jeho-current-branch-dependency-audit
           path: security-audit-results/
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Commit verified lockfile changes
-        if: success()
-        shell: bash
+      - name: Fail if any dependency audit reports vulnerabilities
+        if: always()
+        env:
+          BACKEND_AUDIT_OUTCOME: ${{ steps.backend_audit.outcome }}
+          DASHBOARD_AUDIT_OUTCOME: ${{ steps.dashboard_audit.outcome }}
+          ANDROID_AUDIT_OUTCOME: ${{ steps.android_audit.outcome }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add backend/package.json backend/package-lock.json backend/dashboard/package.json backend/dashboard/package-lock.json
-          if git diff --cached --quiet; then
-            echo "No dependency manifest or lockfile changes were needed."
-          else
-            git commit -m "Fix compatible backend and dashboard dependency advisories"
-            git push origin HEAD:security/dependency-audit-remediation-20261120
-          fi
-
-      - name: Fail if high or critical vulnerabilities remain
-        if: success()
-        shell: bash
-        run: |
-          set +e
-          (cd backend && npm audit --audit-level=high)
-          backend_status=$?
-          (cd backend/dashboard && npm audit --audit-level=high)
-          dashboard_status=$?
-          if [ "$backend_status" -ne 0 ] || [ "$dashboard_status" -ne 0 ]; then
-            echo "High or critical vulnerabilities remain; manual version-aligned remediation is required."
+          if [ "$BACKEND_AUDIT_OUTCOME" != "success" ] || [ "$DASHBOARD_AUDIT_OUTCOME" != "success" ] || [ "$ANDROID_AUDIT_OUTCOME" != "success" ]; then
+            echo "Dependency vulnerabilities remain; inspect the uploaded audit reports."
             exit 1
           fi
