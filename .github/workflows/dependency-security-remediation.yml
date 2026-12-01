@@ -8,6 +8,8 @@ on:
       - "backend/package-lock.json"
       - "backend/dashboard/package.json"
       - "backend/dashboard/package-lock.json"
+      - "android/build.gradle"
+      - "android/app/build.gradle"
       - ".github/workflows/dependency-security-remediation.yml"
   push:
     branches: [MG-JEHO]
@@ -60,18 +62,33 @@ jobs:
             backend/package-lock.json
             backend/dashboard/package-lock.json
 
-      - name: Regenerate and commit backend lockfile for scoped security override
+      - name: Set up JDK 17 for Android dependency resolution
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.9 for Android dependency resolution
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Regenerate and commit backend and Android dependency lockfiles
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         working-directory: backend
         env:
           GITHUB_HEAD_REF: ${{ github.head_ref }}
         run: |
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          if ! git diff --quiet -- package-lock.json; then
+          cd ../android
+          gradle --no-daemon :app:dependencies --write-locks
+          cd ..
+          git add backend/package-lock.json
+          find android -type f \\( -name 'gradle.lockfile' -o -name 'buildscript-gradle.lockfile' \\) -print0 | xargs -0 -r git add --
+          if ! git diff --cached --quiet; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add package-lock.json
-            git commit -m "chore(security): regenerate backend lockfile"
+            git commit -m "chore(security): regenerate backend and Android dependency lockfiles"
             git push origin "HEAD:${GITHUB_HEAD_REF}"
           fi
 
@@ -143,6 +160,20 @@ jobs:
           VITE_BASE: /admin/
         run: npm run build
 
+      - name: Scan resolved Android Gradle dependencies with OSV
+        id: android_audit
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p security-audit-results
+          mapfile -t gradle_locks < <(find android -type f \\( -name 'gradle.lockfile' -o -name 'buildscript-gradle.lockfile' \\) -print)
+          if [ "${#gradle_locks[@]}" -eq 0 ]; then
+            echo "::error::Gradle dependency lockfiles were not generated; refusing to report an empty Android audit."
+            exit 1
+          fi
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" ghcr.io/google/osv-scanner:v2.7.1 scan source -r /src/android --format json --output-file /src/security-audit-results/android-osv.json
+
       - name: Upload dependency audit reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -152,13 +183,14 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Fail if either dependency audit reports vulnerabilities
+      - name: Fail if any dependency audit reports vulnerabilities
         if: always()
         env:
           BACKEND_AUDIT_OUTCOME: ${{ steps.backend_audit.outcome }}
           DASHBOARD_AUDIT_OUTCOME: ${{ steps.dashboard_audit.outcome }}
+          ANDROID_AUDIT_OUTCOME: ${{ steps.android_audit.outcome }}
         run: |
-          if [ "$BACKEND_AUDIT_OUTCOME" != "success" ] || [ "$DASHBOARD_AUDIT_OUTCOME" != "success" ]; then
+          if [ "$BACKEND_AUDIT_OUTCOME" != "success" ] || [ "$DASHBOARD_AUDIT_OUTCOME" != "success" ] || [ "$ANDROID_AUDIT_OUTCOME" != "success" ]; then
             echo "Dependency vulnerabilities remain; inspect the uploaded audit reports."
             exit 1
           fi
