@@ -249,6 +249,13 @@ export class NotificationsService {
         if (sent) {
           notif.fcmSent = true;
           await this.notifRepo.save(notif);
+        } else {
+          // Keep the inbox record, but make an unconfirmed external delivery
+          // explicit in server logs instead of silently treating persistence
+          // as proof that the agent's device received a push.
+          this.logger.error(
+            `FCM delivery not confirmed user=${dto.userId} notification=${notif.id} type=${dto.type}`,
+          );
         }
       } catch (err) {
         this.logger.warn(`Push notification delivery failed: ${(err as Error).message}`);
