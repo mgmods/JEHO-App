@@ -641,29 +641,49 @@ public class RechargeAgentActivity extends ThemedActivity {
                             startActivity(intent);
                         });
                         listWithdraws.addView(details);
+
+                        // Every row has a one-tap PDF download/share action. Paid
+                        // files are receipts; other statuses are clearly records.
+                        Button sharePdf = outlinedButton("تحميل PDF وإرساله");
+                        sharePdf.setOnClickListener(v2 -> {
+                            Intent intent = new Intent(this, AgentWithdrawDetailsActivity.class);
+                            intent.putExtra(AgentWithdrawDetailsActivity.EXTRA_WITHDRAW_ID, wid);
+                            intent.putExtra(AgentWithdrawDetailsActivity.EXTRA_AGENT_VIEW, true);
+                            intent.putExtra(AgentWithdrawDetailsActivity.EXTRA_AUTO_SHARE_PDF, true);
+                            startActivity(intent);
+                        });
+                        listWithdraws.addView(sharePdf);
+
                         if ("pending".equalsIgnoreCase(status) || "approved".equalsIgnoreCase(status)) {
                             LinearLayout actions = new LinearLayout(this);
                             actions.setOrientation(LinearLayout.HORIZONTAL);
+                            actions.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                            LinearLayout.LayoutParams actionButtonParams =
+                                    new LinearLayout.LayoutParams(0, dp(48), 1f);
+                            actionButtonParams.setMargins(0, 0, dp(6), 0);
+                            LinearLayout.LayoutParams secondActionParams =
+                                    new LinearLayout.LayoutParams(0, dp(48), 1f);
+                            secondActionParams.setMargins(dp(6), 0, 0, 0);
                             if ("pending".equalsIgnoreCase(status)) {
                                 Button accept = goldButton("قبول الطلب");
-                                Button reject = outlinedButton("رفض");
+                                Button reject = outlinedButton("رفض الطلب");
                                 accept.setOnClickListener(v2 -> {
                                     accept.setEnabled(false);
                                     agentAcceptWithdrawAction(wid, accept, loadWithdrawsHolder[0]);
                                 });
                                 reject.setOnClickListener(v2 ->
                                         agentReviewWithdraw(wid, false, loadWithdrawsHolder[0]));
-                                actions.addView(accept);
-                                actions.addView(reject);
+                                actions.addView(accept, actionButtonParams);
+                                actions.addView(reject, secondActionParams);
                             } else {
                                 Button paid = goldButton("تأكيد الدفع");
-                                Button reject = outlinedButton("رفض");
+                                Button reject = outlinedButton("رفض الطلب");
                                 paid.setOnClickListener(v2 ->
                                         agentReviewWithdraw(wid, true, loadWithdrawsHolder[0]));
                                 reject.setOnClickListener(v2 ->
                                         agentReviewWithdraw(wid, false, loadWithdrawsHolder[0]));
-                                actions.addView(paid);
-                                actions.addView(reject);
+                                actions.addView(paid, actionButtonParams);
+                                actions.addView(reject, secondActionParams);
                             }
                             listWithdraws.addView(actions);
                         }

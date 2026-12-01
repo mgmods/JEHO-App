@@ -42,6 +42,8 @@ import java.util.Map;
 public class AgentWithdrawDetailsActivity extends ThemedActivity {
     public static final String EXTRA_WITHDRAW_ID = "withdraw_id";
     public static final String EXTRA_AGENT_VIEW = "agent_view";
+    public static final String EXTRA_AUTO_SHARE_PDF = "auto_share_pdf";
+    private boolean autoSharePdfLaunched;
     private String withdrawId;
     private Map<String, Object> details;
     private LinearLayout content;
@@ -208,6 +210,14 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         pdfButton.setVisibility(View.VISIBLE);
         pdfButton.setText(paid ? "تحميل إيصال PDF ومشاركته" : "تحميل سجل العملية PDF ومشاركته");
         pdfButton.setEnabled(true);
+        // Direct PDF action from agent history: generate the status-aware PDF
+        // and open Android's share sheet once after details have loaded.
+        if (isAgent && getIntent() != null
+                && getIntent().getBooleanExtra(EXTRA_AUTO_SHARE_PDF, false)
+                && !autoSharePdfLaunched) {
+            autoSharePdfLaunched = true;
+            pdfButton.post(this::saveReceiptPdf);
+        }
     }
 
     private void reviewAgentRequest(boolean accept, boolean complete) {
