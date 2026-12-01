@@ -79,6 +79,18 @@ jobs:
         working-directory: backend
         run: npm ci
 
+      - name: Verify TypeORM uses patched glob API
+        working-directory: backend
+        run: |
+          node - <<'NODE'
+          const path = require.resolve('glob', { paths: [require.resolve('typeorm')] });
+          const glob = require(path);
+          if (typeof glob.sync !== 'function') throw new Error('TypeORM glob.sync API is unavailable');
+          const matches = glob.sync('src/**/*.ts', { cwd: process.cwd() });
+          if (!matches.length) throw new Error('TypeORM glob compatibility check found no source files');
+          console.log(`TypeORM resolved glob ${require(path.replace(/glob\\.js$/, 'package.json')).version} at ${path}`);
+          NODE
+
       - name: Backend dependency security audit (all severities)
         id: backend_audit
         continue-on-error: true
