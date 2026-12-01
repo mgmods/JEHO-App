@@ -18,6 +18,8 @@ on:
       - "backend/package-lock.json"
       - "backend/dashboard/package.json"
       - "backend/dashboard/package-lock.json"
+      - "android/build.gradle"
+      - "android/app/build.gradle"
       - ".github/workflows/dependency-security-remediation.yml"
 
 permissions:
