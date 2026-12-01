@@ -88,7 +88,7 @@ jobs:
           if (typeof glob.sync !== 'function') throw new Error('TypeORM glob.sync API is unavailable');
           const matches = glob.sync('src/**/*.ts', { cwd: process.cwd() });
           if (!matches.length) throw new Error('TypeORM glob compatibility check found no source files');
-          console.log(`TypeORM resolved glob ${require(path.replace(/glob\\.js$/, 'package.json')).version} at ${path}`);
+          console.log(`TypeORM resolved glob at ${path}`);
           NODE
 
       - name: Backend dependency security audit (all severities)
