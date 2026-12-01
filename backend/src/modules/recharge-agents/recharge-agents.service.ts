@@ -425,13 +425,20 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
 
   async listMyWithdraws(agentUserId: string) {
     const agent = await this.requireActiveAgent(agentUserId);
-    const [items, total] = await this.withdrawRepo.findAndCount({
-      where: { agentId: agent.id, method: 'agent' },
-      relations: { user: true },
-      order: { createdAt: 'DESC' },
-      // Return the complete history for this agent; do not silently truncate
-      // older completed/rejected withdrawals at an arbitrary 500-row cap.
-    });
+    // Include legacy withdrawals created before agentId was added to the
+    // withdraw_requests table. Older builds stored the assignment in the
+    // payoutDetails JSON, so filtering only by the new column hid those rows
+    // from the agent's history and made their PDFs inaccessible.
+    const [items, total] = await this.withdrawRepo
+      .createQueryBuilder('withdraw')
+      .leftJoinAndSelect('withdraw.user', 'user')
+      .where('withdraw.method = :method', { method: 'agent' })
+      .andWhere(
+        '(withdraw.agentId = :agentId OR withdraw.payoutDetails->>\'agentId\' = :agentId OR withdraw.payoutDetails->>\'agentUserId\' = :agentUserId)',
+        { agentId: agent.id, agentUserId },
+      )
+      .orderBy('withdraw.createdAt', 'DESC')
+      .getManyAndCount();
     return {
       items: items.map((w) => ({
         id: w.id,
@@ -602,9 +609,16 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
       relations: { user: true },
     });
     if (!req || req.method !== 'agent') throw new NotFoundException('طلب السحب غير موجود');
-    const agent = req.agentId
+    const details = (req.payoutDetails || {}) as Record<string, any>;
+    const assignedAgent = req.agentId
       ? await this.agentsRepo.findOne({ where: { id: req.agentId }, relations: { user: true } })
-      : null;
+      : await this.agentsRepo.findOne({
+          where: [
+            ...(details.agentId ? [{ id: String(details.agentId) }] : []),
+            { userId: String(details.agentUserId || '') },
+          ],
+          relations: { user: true },
+        });
     // The requester, the specifically assigned agent, and the super admin
     // may read the immutable receipt snapshot and operation timeline.
     const actor = req.userId === userId
@@ -614,12 +628,11 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
           select: { id: true, staffRole: true },
         });
     const isRequester = req.userId === userId;
-    const isAssignedAgent = agent?.userId === userId;
+    const isAssignedAgent = assignedAgent?.userId === userId;
     const isSuperAdmin = actor?.staffRole === 'super';
     if (!isRequester && !isAssignedAgent && !isSuperAdmin) {
       throw new NotFoundException('طلب السحب غير موجود');
     }
-    const details = (req.payoutDetails || {}) as Record<string, any>;
     return {
       id: req.id,
       receiptNumber: details.receiptNumber || `WD-${req.id.replace(/-/g, '').slice(0, 12).toUpperCase()}`,
@@ -636,9 +649,9 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
       receiptSnapshot: req.status === WithdrawStatus.PAID ? details.receiptSnapshot || null : null,
       user: req.user ? { id: req.user.id, publicId: req.user.publicId,
         username: req.user.username, displayName: req.user.displayName, avatarUrl: req.user.avatarUrl } : null,
-      agent: agent?.user ? { id: agent.user.id, publicId: agent.user.publicId,
-        username: agent.user.username, displayName: agent.user.displayName, avatarUrl: agent.user.avatarUrl } : null,
-      conversationTargetUserId: agent?.user?.id || null,
+      agent: assignedAgent?.user ? { id: assignedAgent.user.id, publicId: assignedAgent.user.publicId,
+        username: assignedAgent.user.username, displayName: assignedAgent.user.displayName, avatarUrl: assignedAgent.user.avatarUrl } : null,
+      conversationTargetUserId: assignedAgent?.user?.id || null,
       timeline: [
         { key: 'created', at: req.createdAt },
         { key: 'admin_logged', at: req.createdAt },
