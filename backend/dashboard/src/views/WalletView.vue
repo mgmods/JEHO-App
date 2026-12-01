@@ -554,7 +554,7 @@
                   <div class="agent-receipt-field"><span>حالة الطلب</span><strong>{{ selectedAgentWithdraw.status === 'paid' ? 'مكتملة — تم تأكيد الدفع' : selectedAgentWithdraw.status === 'approved' ? 'وافق الوكيل — بانتظار الدفع' : selectedAgentWithdraw.status === 'rejected' ? 'مرفوضة من الوكيل' : 'بانتظار رد وكيل الشحن' }}</strong></div>
                   <div class="agent-receipt-field"><span>عمولة الوكيل</span><strong>{{ formatMoney(selectedAgentWithdraw.receiptSnapshot?.commissionFiat ?? selectedAgentWithdraw.commissionFiat ?? 0, selectedAgentWithdraw.currency || 'USD') }}</strong></div>
                   <div class="agent-receipt-field"><span>المبلغ المسلم صافي</span><strong>{{ formatMoney(selectedAgentWithdraw.receiptSnapshot?.netPayoutFiat ?? selectedAgentWithdraw.netPayoutFiat ?? selectedAgentWithdraw.amountFiat ?? 0, selectedAgentWithdraw.currency || 'USD') }}</strong></div>
-                  <div class="agent-receipt-field"><span>رقم الإيصال</span><strong>{{ selectedAgentWithdraw.receiptNumber || '—' }}</strong></div>
+                  <div class="agent-receipt-field"><span>رقم الإيصال</span><strong>{{ selectedAgentWithdraw.receiptSnapshot?.receiptNumber || selectedAgentWithdraw.receiptNumber || '—' }}</strong></div>
                 </div>
                 <div class="agent-receipt-note">
                   <strong>ملاحظة مهمة</strong>
@@ -1113,7 +1113,7 @@ async function downloadAgentWithdrawPdf() {
     return
   }
   try {
-    const number = String(receipt.receiptNumber || receipt.id || 'withdrawal').replace(/[^a-zA-Z0-9_-]/g, '_')
+    const number = String(receipt.receiptSnapshot?.receiptNumber || receipt.receiptNumber || receipt.id || 'withdrawal').replace(/[^a-zA-Z0-9_-]/g, '_')
     await html2pdf().set({
       margin: [8, 8, 8, 8],
       filename: `JEHO-Withdrawal-${number}.pdf`,
