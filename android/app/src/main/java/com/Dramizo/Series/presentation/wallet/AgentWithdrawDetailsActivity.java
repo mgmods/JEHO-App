@@ -303,17 +303,23 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         paint.setColor(0xFF153C3A);
         canvas.drawRoundRect(26, 26, 569, 194, 18, 18, paint);
 
-        // App mark centered above the receipt title.
+        // Use the installed JEHO launcher icon in the PDF header.
         paint.setColor(0xFFD8B45A);
         canvas.drawRoundRect(263, 42, 332, 111, 18, 18, paint);
-        paint.setColor(0xFF102A2A);
-        canvas.drawLine(297, 55, 318, 76, paint);
-        canvas.drawLine(318, 76, 297, 97, paint);
-        canvas.drawLine(297, 97, 276, 76, paint);
-        canvas.drawLine(276, 76, 297, 55, paint);
-        paint.setStrokeWidth(2.4f);
-        canvas.drawLine(297, 55, 297, 97, paint);
-        canvas.drawLine(276, 76, 318, 76, paint);
+        try {
+            android.graphics.drawable.Drawable appIcon = getDrawable(getApplicationInfo().icon);
+            if (appIcon != null) {
+                appIcon.setBounds(269, 48, 326, 105);
+                appIcon.draw(canvas);
+            }
+        } catch (Exception ignored) {
+            paint.setColor(0xFF102A2A);
+            paint.setStrokeWidth(2.4f);
+            canvas.drawLine(297, 55, 318, 76, paint);
+            canvas.drawLine(318, 76, 297, 97, paint);
+            canvas.drawLine(297, 97, 276, 76, paint);
+            canvas.drawLine(276, 76, 297, 55, paint);
+        }
 
         drawReceiptText(canvas, "JEHO CHAT", 70, 116, 455, 20, 0xFFE9D49A, Layout.Alignment.ALIGN_CENTER);
         drawReceiptText(canvas, "طلب سحب عبر وكيل", 45, 145, 505, 27, 0xFFFFFFFF, Layout.Alignment.ALIGN_CENTER);
