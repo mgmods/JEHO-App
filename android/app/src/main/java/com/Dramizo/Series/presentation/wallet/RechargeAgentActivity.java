@@ -65,6 +65,18 @@ public class RechargeAgentActivity extends ThemedActivity {
         loadStatus();
     }
 
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        // Re-handle a withdrawal push even when the agent workspace is already
+        // open. CLEAR_TOP|SINGLE_TOP reuses this Activity, so without this hook
+        // the new tab/request extras would otherwise be silently ignored.
+        if (intent != null && intent.getBooleanExtra(EXTRA_OPEN_WITHDRAWS, false)) {
+            loadStatus();
+        }
+    }
+
     private boolean shouldOpenWithdraws() {
         return getIntent() != null
                 && getIntent().getBooleanExtra(EXTRA_OPEN_WITHDRAWS, false);
@@ -602,6 +614,7 @@ public class RechargeAgentActivity extends ThemedActivity {
                         Map<?, ?> row = mapOf(rowObj);
                         Map<?, ?> u = mapOf(row.get("user"));
                         String status = string(row.get("status"));
+                        String wid = string(row.get("id"));
                         String line = string(u.get("displayName"))
                                 + " · ID " + string(u.get("publicId"))
                                 + "\n" + formatLong(row.get("diamonds")) + " ألماس · "
@@ -609,8 +622,17 @@ public class RechargeAgentActivity extends ThemedActivity {
                                 + " · صافي " + String.format(Locale.US, "$%.2f", decimal(row.get("netPayoutFiat")))
                                 + "\nالعمولة " + String.format(Locale.US, "$%.2f", decimal(row.get("commissionFiat")))
                                 + " · " + status;
-                        listWithdraws.addView(label(line, 13, 0xFF1A1A1A));
-                        String wid = string(row.get("id"));
+                        TextView rowLabel = label(line, 13, 0xFF1A1A1A);
+                        String requestedId = requestedWithdrawId();
+                        if (shouldOpenWithdraws() && requestedId != null && requestedId.equals(wid)) {
+                            rowLabel.setText("طلب السحب الذي وصلك إشعاره\n" + line);
+                            rowLabel.setBackgroundResource(R.drawable.bg_wallet_channel_on);
+                            rowLabel.setPadding(dp(10), dp(10), dp(10), dp(10));
+                            rowLabel.setFocusable(true);
+                            rowLabel.setFocusableInTouchMode(true);
+                            rowLabel.requestFocus();
+                        }
+                        listWithdraws.addView(rowLabel);
                         Button details = outlinedButton("تفاصيل العملية / الإيصال");
                         details.setOnClickListener(v2 -> {
                             Intent intent = new Intent(this, AgentWithdrawDetailsActivity.class);
@@ -658,14 +680,7 @@ public class RechargeAgentActivity extends ThemedActivity {
         }
         loadWithdrawsHolder[0].run();
 
-        // When opened from a withdrawal notification, refresh the list and
-        // make the exact request easy to locate by showing it first.
-        String requestedId = requestedWithdrawId();
-        if (shouldOpenWithdraws() && requestedId != null && !requestedId.trim().isEmpty()) {
-            // The server already sorts newest first. The list is deliberately
-            // kept as the complete agent history; the id is passed through to
-            // the details screen when the matching row is rendered.
-        }
+        // The notified request is highlighted in the loaded history above.
     }
 
     private void paintAgentTab(@Nullable TextView tab, boolean on) {
