@@ -1567,12 +1567,17 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
             }
         }
         if (holder.b.tvStaffSeatBadge == null) return;
+
         ViewGroup parent = holder.b.tvStaffSeatBadge.getParent() instanceof ViewGroup
                 ? (ViewGroup) holder.b.tvStaffSeatBadge.getParent() : null;
         ImageView roleImage = parent != null ? parent.findViewWithTag("jeho_staff_role_badge_image") : null;
         final ImageView[] roleImageRef = new ImageView[]{roleImage};
+
+        // This role identity is profile-only. A Recharge Agent must never render
+        // the dashboard badge image or the "وكيل شحن" label on a room seat.
         String role = StaffRoleHelper.normalize(user);
-        if (user == null || role.isEmpty() || StaffRoleHelper.NONE.equals(role)) {
+        if (user == null || role.isEmpty() || StaffRoleHelper.NONE.equals(role)
+                || StaffRoleHelper.RECHARGE_AGENT.equals(role)) {
             holder.b.tvStaffSeatBadge.setVisibility(View.GONE);
             holder.b.tvStaffSeatBadge.setTag(null);
             holder.b.tvStaffSeatBadge.setText("");
@@ -1582,17 +1587,19 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
             }
             return;
         }
+
         StaffIdentityConfigCache.RoleIdentity identity = StaffIdentityConfigCache.get(role);
         String fallbackLabelValue = StaffRoleHelper.badgeAr(user);
         if ("agencyLeader".equals(role)) fallbackLabelValue = "قائد وكالة";
         else if ("host".equals(role)) fallbackLabelValue = "مضيف";
-        else if (StaffRoleHelper.RECHARGE_AGENT.equals(role)) fallbackLabelValue = "وكيل شحن";
         final String fallbackLabel = fallbackLabelValue;
+
         holder.b.tvStaffSeatBadge.setTag(role);
         String initialLabel = identity.label.isEmpty() ? fallbackLabel : identity.label;
         holder.b.tvStaffSeatBadge.setText(initialLabel);
         applyDashboardRoleTextStyle(holder.b.tvStaffSeatBadge, identity);
         holder.b.tvStaffSeatBadge.setVisibility(View.VISIBLE);
+
         StaffIdentityConfigCache.load(holder.itemView.getContext(), () -> {
             if (holder.b.tvStaffSeatBadge == null || !role.equals(holder.b.tvStaffSeatBadge.getTag())) return;
             StaffIdentityConfigCache.RoleIdentity latest = StaffIdentityConfigCache.get(role);
@@ -1605,8 +1612,6 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
                     target = new ImageView(holder.itemView.getContext());
                     target.setTag("jeho_staff_role_badge_image");
                     target.setScaleType(ImageView.ScaleType.FIT_XY);
-                    // The dashboard image replaces the role text and uses the exact
-                    // measured footprint of the text badge, preserving GIF/WebP animation.
                     holder.b.tvStaffSeatBadge.setText(label);
                     holder.b.tvStaffSeatBadge.setIncludeFontPadding(false);
                     int maxWidth = Math.max(1, Math.round(180 * holder.itemView.getResources().getDisplayMetrics().density));
