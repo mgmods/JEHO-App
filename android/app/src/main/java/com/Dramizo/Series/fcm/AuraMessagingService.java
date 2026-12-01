@@ -108,10 +108,15 @@ public class AuraMessagingService extends FirebaseMessagingService {
 
     private void showNotification(String title, String body, String type, Map<String, String> data) {
         String conversationId = firstNonEmpty(data, "conversationId", "conversation_id");
-        if (ActiveChatTracker.shouldMute(type, conversationId)) {
+        // NotificationType.CHAT is also used for actionable wallet/agent alerts.
+        // Only treat it as a direct-message alert when it carries a conversation id;
+        // otherwise foreground handling must still show the normal notification.
+        boolean directMessage = ActiveChatTracker.isChatType(type)
+                && conversationId != null && !conversationId.isEmpty();
+        if (directMessage && ActiveChatTracker.shouldMute(type, conversationId)) {
             return;
         }
-        if (ActiveChatTracker.isChatType(type)) {
+        if (directMessage) {
             try {
                 AppContainer container = ((AuraLiveApp) getApplication()).getContainer();
                 if (container.getSessionManager().isMuteMessageNotifications()) {
@@ -149,7 +154,7 @@ public class AuraMessagingService extends FirebaseMessagingService {
         // tap opens the exact conversation instead of merely opening the inbox.
         Activity active = AuraLiveApp.getForegroundActivity();
         if (active != null && !active.isFinishing() && !active.isDestroyed()) {
-            if (ActiveChatTracker.isChatType(type)) {
+            if (directMessage) {
                 // In foreground, show a persistent unread dot instead of a floating alert.
                 // The inbox API is the source of truth, so opening a conversation clears it.
                 com.Dramizo.Series.util.UnreadMessageBadge.refresh(this);
@@ -163,8 +168,7 @@ public class AuraMessagingService extends FirebaseMessagingService {
 
         // Background/terminated delivery keeps the Android system notification.
         // Foreground direct messages were already handled by the in-app queue above.
-        String notificationChannel = ActiveChatTracker.isChatType(type)
-                && conversationId != null && !conversationId.isEmpty()
+        String notificationChannel = directMessage
                 ? AuraNotificationHelper.CHANNEL_MESSAGES : CHANNEL_ID;
         AuraNotificationHelper.show(
                 this, notificationChannel, title, body, type, intent, notificationId, avatar);
