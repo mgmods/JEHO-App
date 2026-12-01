@@ -1582,7 +1582,7 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
             }
             return;
         }
-        StaffIdentityConfigCache.RoleIdentity identity = StaffIdentityConfigCache.get(role);
+        // Recharge Agent identity is profile-only. Never render its dashboard badge/text on a room seat.\n        if (StaffRoleHelper.RECHARGE_AGENT.equals(role)) {\n            holder.b.tvStaffSeatBadge.setVisibility(View.GONE);\n            holder.b.tvStaffSeatBadge.setTag(null);\n            holder.b.tvStaffSeatBadge.setText("");\n            if (roleImageRef[0] != null) {\n                Glide.with(holder.itemView).clear(roleImageRef[0]);\n                roleImageRef[0].setVisibility(View.GONE);\n            }\n            return;\n        }\n        StaffIdentityConfigCache.RoleIdentity identity = StaffIdentityConfigCache.get(role);
         String fallbackLabelValue = StaffRoleHelper.badgeAr(user);
         if ("agencyLeader".equals(role)) fallbackLabelValue = "قائد وكالة";
         else if ("host".equals(role)) fallbackLabelValue = "مضيف";
