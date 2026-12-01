@@ -429,10 +429,8 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
       where: { agentId: agent.id, method: 'agent' },
       relations: { user: true },
       order: { createdAt: 'DESC' },
-      // Keep a durable agent history in the APK instead of limiting the
-      // workspace to a short recent window. The Android screen still renders
-      // the list efficiently and opens each paid request's PDF receipt.
-      take: 500,
+      // Return the complete history for this agent; do not silently truncate
+      // older completed/rejected withdrawals at an arbitrary 500-row cap.
     });
     return {
       items: items.map((w) => ({
