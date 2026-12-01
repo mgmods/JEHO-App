@@ -71,12 +71,35 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         root.setBackgroundColor(0xFF10131C);
 
+        LinearLayout brandHeader = new LinearLayout(this);
+        brandHeader.setOrientation(LinearLayout.VERTICAL);
+        brandHeader.setGravity(Gravity.CENTER);
+        brandHeader.setPadding(0, dp(4), 0, dp(14));
+        android.widget.ImageView appIcon = new android.widget.ImageView(this);
+        try { appIcon.setImageResource(getApplicationInfo().icon); } catch (Exception ignored) { }
+        appIcon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        brandHeader.addView(appIcon, new LinearLayout.LayoutParams(dp(54), dp(54)));
+        TextView brand = new TextView(this);
+        brand.setText("JEHO CHAT");
+        brand.setTextColor(0xFFD8B45A);
+        brand.setTextSize(11);
+        brand.setGravity(Gravity.CENTER);
+        brand.setLetterSpacing(0.16f);
+        brandHeader.addView(brand, new LinearLayout.LayoutParams(-1, dp(22)));
         TextView title = new TextView(this);
-        title.setText("تفاصيل عملية السحب");
-        title.setTextColor(0xFFFFD978);
-        title.setTextSize(22);
+        title.setText("طلب سحب عبر وكيل");
+        title.setTextColor(0xFFFFFFFF);
+        title.setTextSize(23);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setGravity(Gravity.CENTER);
-        root.addView(title, new LinearLayout.LayoutParams(-1, dp(52)));
+        brandHeader.addView(title, new LinearLayout.LayoutParams(-1, dp(42)));
+        TextView subtitle = new TextView(this);
+        subtitle.setText("تفاصيل العملية والإيصال الرسمي");
+        subtitle.setTextColor(0xFF9FB8B4);
+        subtitle.setTextSize(12);
+        subtitle.setGravity(Gravity.CENTER);
+        brandHeader.addView(subtitle, new LinearLayout.LayoutParams(-1, dp(24)));
+        root.addView(brandHeader, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView scroll = new ScrollView(this);
         content = new LinearLayout(this);
@@ -235,15 +258,34 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
     }
 
     private void addSection(String label, String value) {
-        TextView row = new TextView(this);
-        row.setText(label + "\n" + (value == null || value.isEmpty() ? "—" : value));
-        row.setTextColor(0xFFF4F4F7);
-        row.setTextSize(15);
-        row.setPadding(dp(15), dp(12), dp(15), dp(12));
-        row.setBackgroundColor(0xFF202633);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(15), dp(10), dp(15), dp(11));
+        android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
+        background.setColor(0xFF1B2938);
+        background.setCornerRadius(dp(12));
+        background.setStroke(dp(1), 0xFF344A5A);
+        card.setBackground(background);
+
+        TextView caption = new TextView(this);
+        caption.setText(label);
+        caption.setTextColor(0xFF9FB8B4);
+        caption.setTextSize(11);
+        caption.setGravity(Gravity.RIGHT);
+        card.addView(caption, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView valueView = new TextView(this);
+        valueView.setText(value == null || value.trim().isEmpty() ? "—" : value);
+        valueView.setTextColor(0xFFF6F8FA);
+        valueView.setTextSize(15);
+        valueView.setTypeface(null, android.graphics.Typeface.BOLD);
+        valueView.setGravity(Gravity.RIGHT);
+        valueView.setPadding(0, dp(4), 0, 0);
+        card.addView(valueView, new LinearLayout.LayoutParams(-1, -2));
+
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = dp(8);
-        content.addView(row, lp);
+        lp.bottomMargin = dp(9);
+        content.addView(card, lp);
     }
 
     private void showError(String message) {
@@ -290,51 +332,102 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
             Toast.makeText(this, "يصدر الإيصال النهائي بعد تأكيد الدفع فقط", Toast.LENGTH_LONG).show();
             return;
         }
+
         PdfDocument pdf = new PdfDocument();
         PdfDocument.Page page = pdf.startPage(new PdfDocument.PageInfo.Builder(595, 842, 1).create());
         Canvas canvas = page.getCanvas();
-        Paint heading = new Paint(Paint.ANTI_ALIAS_FLAG);
-        heading.setColor(0xFF8A6818);
-        heading.setTextSize(24);
-        heading.setTextAlign(Paint.Align.CENTER);
-        canvas.drawText("JEHO CHAT", 297, 58, heading);
+
+        // Premium JEHO receipt palette: midnight navy, emerald and warm gold.
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        canvas.drawColor(0xFFF4F2EC);
+        paint.setColor(0xFF101D2A);
+        canvas.drawRoundRect(18, 18, 577, 824, 22, 22, paint);
+        paint.setColor(0xFF153C3A);
+        canvas.drawRoundRect(26, 26, 569, 194, 18, 18, paint);
+
+        // Use the installed JEHO launcher icon in the PDF header.
+        paint.setColor(0xFFD8B45A);
+        canvas.drawRoundRect(263, 42, 332, 111, 18, 18, paint);
+        try {
+            android.graphics.drawable.Drawable appIcon = getDrawable(getApplicationInfo().icon);
+            if (appIcon != null) {
+                appIcon.setBounds(269, 48, 326, 105);
+                appIcon.draw(canvas);
+            }
+        } catch (Exception ignored) {
+            paint.setColor(0xFF102A2A);
+            paint.setStrokeWidth(2.4f);
+            canvas.drawLine(297, 55, 318, 76, paint);
+            canvas.drawLine(318, 76, 297, 97, paint);
+            canvas.drawLine(297, 97, 276, 76, paint);
+            canvas.drawLine(276, 76, 297, 55, paint);
+        }
+
+        drawReceiptText(canvas, "JEHO CHAT", 70, 116, 455, 20, 0xFFE9D49A, Layout.Alignment.ALIGN_CENTER);
+        drawReceiptText(canvas, "طلب سحب عبر وكيل", 45, 145, 505, 27, 0xFFFFFFFF, Layout.Alignment.ALIGN_CENTER);
+        drawReceiptText(canvas, "إيصال عملية سحب رسمي", 45, 177, 505, 12, 0xFFD8E5DF, Layout.Alignment.ALIGN_CENTER);
 
         Map<String, Object> snap = map("receiptSnapshot");
-        String receiptNo = first(snap, "receiptNumber");
-        if ("—".equals(receiptNo)) receiptNo = value("receiptNumber", withdrawId);
-        String receipt = "إيصال عملية سحب عبر وكيل الشحن\n"
-                + "رقم العملية: " + receiptNo + "\n"
-                + "الحالة: مكتملة ومدفوعة\n"
-                + "اسم المستخدم: " + snapshotFirst(snap, "userName", first(map("user"), "displayName", "username")) + "\n"
-                + "معرّف المستخدم: " + snapshotFirst(snap, "userPublicId", first(map("user"), "publicId", "id")) + "\n"
-                + "اسم الوكيل: " + snapshotFirst(snap, "agentName", first(map("agent"), "displayName", "username")) + "\n"
-                + "معرّف الوكيل: " + snapshotFirst(snap, "agentPublicId", first(map("agent"), "publicId", "id")) + "\n"
-                + "مبلغ السحب: " + String.format(Locale.US, "$%.2f", snapshotNumber(snap, "amountFiat", number("amountFiat"))) + "\n"
-                + "الألماسات المخصومة: " + String.format(Locale.US, "%,d", (long) snapshotNumber(snap, "diamonds", number("diamonds"))) + "\n"
-                + "عمولة الوكيل: " + String.format(Locale.US, "$%.2f", snapshotNumber(snap, "commissionFiat", number("commissionFiat"))) + "\n"
-                + "صافي المبلغ المدفوع: " + String.format(Locale.US, "$%.2f", snapshotNumber(snap, "netPayoutFiat", number("netPayoutFiat"))) + "\n"
-                + "تاريخ إنشاء الطلب: " + snapshotFirst(snap, "createdAt", value("createdAt", "—")) + "\n"
-                + "تاريخ تأكيد الدفع: " + snapshotFirst(snap, "paymentConfirmedAt", value("paymentConfirmedAt", "—")) + "\n"
-                + "آخر تحديث: " + snapshotFirst(snap, "updatedAt", value("updatedAt", "—")) + "\n"
-                + "مرجع العملية: " + withdrawId + "\n"
-                + "مرجع الدفع: " + snapshotFirst(snap, "paymentReference", "—") + "\n"
-                + "تم إنشاء هذا الإيصال من JEHO CHAT.";
-        TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        textPaint.setColor(0xFF202020);
-        textPaint.setTextSize(15);
-        StaticLayout layout = StaticLayout.Builder.obtain(receipt, 0, receipt.length(), textPaint, 535)
-                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                .setTextDirection(TextDirectionHeuristics.RTL)
-                .setIncludePad(true)
-                .build();
-        canvas.save();
-        canvas.translate(30, 95);
-        layout.draw(canvas);
-        canvas.restore();
-        pdf.finishPage(page);
+        Map<String, Object> user = map("user");
+        Map<String, Object> agent = map("agent");
+        String receiptNo = snapshotFirst(snap, "receiptNumber", value("receiptNumber", withdrawId));
+        String userLabel = snapshotFirst(snap, "userName", first(user, "displayName", "username"))
+                + "  ·  ID: " + snapshotFirst(snap, "userPublicId", first(user, "publicId", "id"));
+        String agentLabel = snapshotFirst(snap, "agentName", first(agent, "displayName", "username"))
+                + "  ·  ID: " + snapshotFirst(snap, "agentPublicId", first(agent, "publicId", "id"));
+        String diamonds = String.format(Locale.US, "%,d ألماسة",
+                (long) snapshotNumber(snap, "diamonds", number("diamonds")));
+        String amount = String.format(Locale.US, "$%.2f",
+                snapshotNumber(snap, "amountFiat", number("amountFiat")));
+        String commission = String.format(Locale.US, "$%.2f",
+                snapshotNumber(snap, "commissionFiat", number("commissionFiat")));
+        String net = String.format(Locale.US, "$%.2f",
+                snapshotNumber(snap, "netPayoutFiat", number("netPayoutFiat")));
+        String date = snapshotFirst(snap, "createdAt", value("createdAt", "—"));
+        String statusText = "paid".equalsIgnoreCase(value("status", ""))
+                ? "مكتملة — تم تأكيد الدفع" : statusLabel(value("status", ""));
+        String[][] rows = new String[][] {
+                {"رقم عملية السحب", value("id", withdrawId)},
+                {"اسم المستخدم و ID", userLabel},
+                {"كمية الألماسات", diamonds},
+                {"المبلغ / القيمة", amount},
+                {"اسم وكيل الشحن و ID", agentLabel},
+                {"تاريخ الطلب", date},
+                {"حالة الطلب", statusText},
+                {"عمولة الوكيل", commission},
+                {"المبلغ المسلم صافي", net},
+                {"رقم الإيصال", receiptNo}
+        };
 
+        float y = 207;
+        for (int i = 0; i < rows.length; i++) {
+            float bottom = y + 48;
+            paint.setColor(i % 2 == 0 ? 0xFFF9F8F3 : 0xFFECEFEA);
+            canvas.drawRoundRect(38, y, 557, bottom, 9, 9, paint);
+            paint.setColor(0xFFD6C9A6);
+            canvas.drawRoundRect(535, y + 8, 539, bottom - 8, 2, 2, paint);
+            drawReceiptText(canvas, rows[i][0], 386, y + 8, 145, 12, 0xFF53615D, Layout.Alignment.ALIGN_OPPOSITE);
+            drawReceiptText(canvas, rows[i][1], 52, y + 7, 326, 13, 0xFF172A2A, Layout.Alignment.ALIGN_OPPOSITE);
+            y += 51;
+        }
+
+        paint.setColor(0xFF244844);
+        canvas.drawRoundRect(38, 730, 557, 807, 12, 12, paint);
+        drawReceiptText(canvas,
+                "ملاحظة: يُعتمد هذا الإيصال بعد تأكيد وكيل الشحن استلام المبلغ، ولا يتم خصم الألماسات إلا بعد تأكيد تنفيذ العملية.",
+                55, 740, 485, 13, 0xFFFFFFFF, Layout.Alignment.ALIGN_OPPOSITE);
+        drawReceiptText(canvas, "يرجى الاحتفاظ برقم الإيصال للرجوع إليه عند الحاجة.",
+                55, 773, 485, 11, 0xFFE7D6A9, Layout.Alignment.ALIGN_OPPOSITE);
+        paint.setColor(0xFFD8B45A);
+        paint.setStrokeWidth(1.2f);
+        canvas.drawLine(65, 811, 250, 811, paint);
+        canvas.drawLine(345, 811, 530, 811, paint);
+        drawReceiptText(canvas, "اعتماد وكيل الشحن", 255, 798, 85, 12, 0xFFE7D6A9, Layout.Alignment.ALIGN_CENTER);
+
+        pdf.finishPage(page);
         try {
-            String filename = "JEHO-" + value("receiptNumber", withdrawId) + ".pdf";
+            String safeReceipt = receiptNo.replaceAll("[^A-Za-z0-9_-]", "_");
+            String filename = "JEHO-Withdrawal-" + safeReceipt + ".pdf";
             Uri uri;
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentValues values = new ContentValues();
@@ -356,20 +449,37 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
                 out.close();
                 uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", file);
             }
-            Toast.makeText(this, "تم حفظ الإيصال — جارٍ فتح المشاركة", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "تم حفظ الإيصال داخل مجلد JEHO Receipts", Toast.LENGTH_LONG).show();
             Intent share = new Intent(Intent.ACTION_SEND);
             share.setType("application/pdf");
             share.putExtra(Intent.EXTRA_SUBJECT, "إيصال سحب JEHO CHAT");
-            share.putExtra(Intent.EXTRA_TEXT, "إيصال عملية السحب رقم " + value("receiptNumber", withdrawId));
+            share.putExtra(Intent.EXTRA_TEXT, "إيصال عملية السحب رقم " + receiptNo);
             share.putExtra(Intent.EXTRA_STREAM, uri);
             share.setClipData(android.content.ClipData.newUri(getContentResolver(), "JEHO PDF Receipt", uri));
             share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(Intent.createChooser(share, "إرسال إيصال السحب"));
+            startActivity(Intent.createChooser(share, "مشاركة إيصال السحب"));
         } catch (Exception e) {
             Toast.makeText(this, e.getMessage() != null ? e.getMessage() : "تعذر حفظ الإيصال", Toast.LENGTH_LONG).show();
         } finally {
             pdf.close();
         }
+    }
+
+    private void drawReceiptText(Canvas canvas, String text, float x, float y, int width,
+                                 float textSize, int color, Layout.Alignment alignment) {
+        String safe = text == null ? "—" : text;
+        TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        textPaint.setColor(color);
+        textPaint.setTextSize(textSize);
+        StaticLayout layout = StaticLayout.Builder.obtain(safe, 0, safe.length(), textPaint, width)
+                .setAlignment(alignment)
+                .setTextDirection(TextDirectionHeuristics.RTL)
+                .setIncludePad(false)
+                .build();
+        canvas.save();
+        canvas.translate(x, y);
+        layout.draw(canvas);
+        canvas.restore();
     }
 
     @SuppressWarnings("unchecked")

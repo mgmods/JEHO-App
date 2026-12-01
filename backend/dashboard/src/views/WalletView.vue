@@ -372,7 +372,9 @@
                     <button class="btn btn-sm btn-outline-success" type="button" @click="approve(r)">{{ t('wallet.approvePaid') }}</button>
                     <button class="btn btn-sm btn-outline-danger" type="button" @click="reject(r)">{{ t('wallet.reject') }}</button>
                   </div>
-                  <span v-else-if="isAgentWithdraw(r)" class="small text-muted">الوكيل مسؤول عن القبول والرفض والدفع</span>
+                  <button v-else-if="isAgentWithdraw(r)" class="btn btn-sm btn-outline-info" type="button" @click="openAgentWithdrawDetails(r)">
+                    <i class="bi bi-receipt me-1"></i> تفاصيل العملية والإيصال
+                  </button>
                 </td>
               </tr>
             </template>
@@ -517,6 +519,65 @@
       </div>
     </div>
 
+    <div v-if="selectedAgentWithdraw || loadingAgentWithdraw" class="modal fade show d-block" tabindex="-1" style="background:rgba(3,8,18,.78);z-index:1070">
+      <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <div class="modal-content glass-modal agent-withdraw-modal">
+          <div class="modal-header">
+            <div>
+              <div class="small text-info fw-bold mb-1">JEHO · AGENT WITHDRAWAL</div>
+              <h5 class="modal-title mb-0">تفاصيل طلب السحب عبر وكيل الشحن</h5>
+              <div class="small text-muted mt-1">متابعة إدارية فقط — القبول والرفض وتأكيد الدفع من صلاحية الوكيل</div>
+            </div>
+            <button type="button" class="btn-close" :disabled="loadingAgentWithdraw" @click="selectedAgentWithdraw = null"></button>
+          </div>
+          <div v-if="loadingAgentWithdraw" class="modal-body py-5 text-center">
+            <LoadingSpinner />
+            <div class="small text-muted mt-2">جارٍ تحميل تفاصيل العملية...</div>
+          </div>
+          <template v-else-if="selectedAgentWithdraw">
+            <div class="modal-body agent-withdraw-modal-body">
+              <div ref="agentReceiptEl" class="agent-receipt-paper" dir="rtl">
+                <header class="agent-receipt-header">
+                  <div class="agent-receipt-appmark"><i class="bi bi-gem"></i></div>
+                  <div class="agent-receipt-brand">JEHO CHAT</div>
+                  <h2>طلب سحب عبر وكيل</h2>
+                  <div class="agent-receipt-subtitle">إيصال عملية سحب رسمي</div>
+                </header>
+                <div class="agent-receipt-number"><span>رقم الإيصال</span><strong>{{ selectedAgentWithdraw.receiptSnapshot?.receiptNumber || selectedAgentWithdraw.receiptNumber || selectedAgentWithdraw.id }}</strong></div>
+                <div class="agent-receipt-grid">
+                  <div class="agent-receipt-field"><span>رقم عملية السحب</span><strong>{{ selectedAgentWithdraw.id || '—' }}</strong></div>
+                  <div class="agent-receipt-field"><span>اسم المستخدم و ID</span><strong>{{ selectedAgentWithdraw.receiptSnapshot?.userName || selectedAgentWithdraw.user?.displayName || selectedAgentWithdraw.user?.username || '—' }} · {{ selectedAgentWithdraw.receiptSnapshot?.userPublicId || selectedAgentWithdraw.user?.publicId || selectedAgentWithdraw.user?.id || '—' }}</strong></div>
+                  <div class="agent-receipt-field"><span>كمية الألماسات</span><strong>{{ formatNumber(selectedAgentWithdraw.receiptSnapshot?.diamonds ?? selectedAgentWithdraw.diamonds ?? 0) }} ألماسة</strong></div>
+                  <div class="agent-receipt-field"><span>المبلغ / القيمة</span><strong>{{ formatMoney(selectedAgentWithdraw.receiptSnapshot?.amountFiat ?? selectedAgentWithdraw.amountFiat ?? 0, selectedAgentWithdraw.currency || 'USD') }}</strong></div>
+                  <div class="agent-receipt-field"><span>اسم وكيل الشحن و ID</span><strong>{{ selectedAgentWithdraw.receiptSnapshot?.agentName || selectedAgentWithdraw.agent?.displayName || selectedAgentWithdraw.agent?.username || '—' }} · {{ selectedAgentWithdraw.receiptSnapshot?.agentPublicId || selectedAgentWithdraw.agent?.publicId || selectedAgentWithdraw.agent?.id || '—' }}</strong></div>
+                  <div class="agent-receipt-field"><span>تاريخ الطلب</span><strong>{{ formatDate(selectedAgentWithdraw.receiptSnapshot?.createdAt || selectedAgentWithdraw.createdAt) }}</strong></div>
+                  <div class="agent-receipt-field"><span>حالة الطلب</span><strong>{{ selectedAgentWithdraw.status === 'paid' ? 'مكتملة — تم تأكيد الدفع' : selectedAgentWithdraw.status === 'approved' ? 'وافق الوكيل — بانتظار الدفع' : selectedAgentWithdraw.status === 'rejected' ? 'مرفوضة من الوكيل' : 'بانتظار رد وكيل الشحن' }}</strong></div>
+                  <div class="agent-receipt-field"><span>عمولة الوكيل</span><strong>{{ formatMoney(selectedAgentWithdraw.receiptSnapshot?.commissionFiat ?? selectedAgentWithdraw.commissionFiat ?? 0, selectedAgentWithdraw.currency || 'USD') }}</strong></div>
+                  <div class="agent-receipt-field"><span>المبلغ المسلم صافي</span><strong>{{ formatMoney(selectedAgentWithdraw.receiptSnapshot?.netPayoutFiat ?? selectedAgentWithdraw.netPayoutFiat ?? selectedAgentWithdraw.amountFiat ?? 0, selectedAgentWithdraw.currency || 'USD') }}</strong></div>
+                  <div class="agent-receipt-field"><span>رقم الإيصال</span><strong>{{ selectedAgentWithdraw.receiptSnapshot?.receiptNumber || selectedAgentWithdraw.receiptNumber || '—' }}</strong></div>
+                </div>
+                <div class="agent-receipt-note">
+                  <strong>ملاحظة مهمة</strong>
+                  <p>يُعتمد هذا الإيصال بعد تأكيد وكيل الشحن استلام المبلغ، ولا يتم خصم الألماسات إلا بعد تأكيد تنفيذ العملية.</p>
+                  <small>يرجى الاحتفاظ برقم الإيصال للرجوع إليه عند الحاجة.</small>
+                </div>
+                <footer class="agent-receipt-footer"><span>اعتماد وكيل الشحن</span><span>JEHO CHAT · سجل عملية رسمي</span></footer>
+              </div>
+              <div v-if="selectedAgentWithdraw.status !== 'paid'" class="alert alert-info mt-3 mb-0 small">
+                الإيصال النهائي القابل للتنزيل يتاح بعد تأكيد الوكيل استلام المبلغ وإكمال العملية.
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button class="btn btn-ghost" type="button" @click="selectedAgentWithdraw = null">إغلاق</button>
+              <button class="btn btn-aurora" type="button" :disabled="selectedAgentWithdraw.status !== 'paid'" @click="downloadAgentWithdrawPdf">
+                <i class="bi bi-file-earmark-pdf me-1"></i> تحميل إيصال PDF
+              </button>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+
     <div v-if="showAdjust" class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,.45)">
       <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content glass-modal">
@@ -564,6 +625,7 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import html2pdf from 'html2pdf.js'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { settingsApi, walletApi } from '@/api'
@@ -645,6 +707,9 @@ const error = ref('')
 const success = ref('')
 const showAdjust = ref(false)
 const selectedRecharge = ref(null)
+const selectedAgentWithdraw = ref(null)
+const loadingAgentWithdraw = ref(false)
+const agentReceiptEl = ref(null)
 const reviewingRecharge = ref(false)
 const pendingRechargeCount = computed(() => rows.value.filter((row) => (row.status || 'pending').toLowerCase() === 'pending').length)
 let rechargePollTimer = null
@@ -1026,6 +1091,43 @@ async function approve(r) {
   }
 }
 
+async function openAgentWithdrawDetails(row) {
+  if (!row?.id || loadingAgentWithdraw.value) return
+  loadingAgentWithdraw.value = true
+  selectedAgentWithdraw.value = null
+  const result = await walletApi.agentWithdrawDetails(row.id)
+  loadingAgentWithdraw.value = false
+  if (result.error) {
+    toast().danger(result.error.message || 'تعذر تحميل تفاصيل طلب السحب')
+    return
+  }
+  const data = result.data?.data ?? result.data
+  selectedAgentWithdraw.value = { ...row, ...(data || {}) }
+}
+
+async function downloadAgentWithdrawPdf() {
+  const receipt = selectedAgentWithdraw.value
+  const element = agentReceiptEl.value
+  if (!receipt || receipt.status !== 'paid' || !element) {
+    toast().danger('يتاح الإيصال النهائي بعد تأكيد الدفع فقط')
+    return
+  }
+  try {
+    const number = String(receipt.receiptSnapshot?.receiptNumber || receipt.receiptNumber || receipt.id || 'withdrawal').replace(/[^a-zA-Z0-9_-]/g, '_')
+    await html2pdf().set({
+      margin: [8, 8, 8, 8],
+      filename: `JEHO-Withdrawal-${number}.pdf`,
+      image: { type: 'jpeg', quality: 0.98 },
+      html2canvas: { scale: 2, useCORS: true, backgroundColor: '#f4f2ec', logging: false },
+      jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+      pagebreak: { mode: ['avoid-all', 'css', 'legacy'] },
+    }).from(element).save()
+    toast().success('تم تجهيز إيصال PDF للتنزيل')
+  } catch (error) {
+    toast().danger(error?.message || 'تعذر إنشاء ملف PDF')
+  }
+}
+
 function openRechargeDetails(r) {
   selectedRecharge.value = r
 }
@@ -1253,5 +1355,28 @@ onUnmounted(() => {
   .recharge-detail-grid { grid-template-columns:1fr; }
   .recharge-card-details { grid-template-columns:1fr 1fr; }
 }
+
+
+.agent-withdraw-modal { border:1px solid rgba(216,180,90,.32); border-radius:1.2rem; overflow:hidden; background:linear-gradient(155deg,#17263a,#0e1828); color:#f4f7fb; }
+.agent-withdraw-modal .modal-header,.agent-withdraw-modal .modal-footer { border-color:rgba(216,180,90,.18); background:rgba(7,15,28,.38); }
+.agent-withdraw-modal-body { padding:1.15rem; background:#101a29; }
+.agent-receipt-paper { max-width:760px; margin:0 auto; padding:1.25rem; border-radius:1rem; color:#172a2a; background:#f4f2ec; box-shadow:0 18px 45px rgba(0,0,0,.24); font-family:Tahoma,Arial,sans-serif; }
+.agent-receipt-header { padding:1.35rem 1rem 1.15rem; text-align:center; color:#fff; border-radius:.85rem; background:linear-gradient(135deg,#102b34,#15544a); }
+.agent-receipt-appmark { display:grid; place-items:center; width:54px; height:54px; margin:0 auto .55rem; border-radius:16px; color:#183b38; background:linear-gradient(145deg,#f3d994,#c99c42); font-size:1.55rem; }
+.agent-receipt-brand { color:#e7d39b; font-size:.72rem; font-weight:900; letter-spacing:.16em; }
+.agent-receipt-header h2 { margin:.25rem 0; color:#fff; font-size:1.65rem; font-weight:900; }
+.agent-receipt-subtitle { color:#d5e5dd; font-size:.78rem; }
+.agent-receipt-number { display:flex; align-items:center; justify-content:space-between; gap:1rem; margin:.9rem 0; padding:.75rem .9rem; border:1px solid #e1d6b9; border-radius:.7rem; background:#fffdf7; }
+.agent-receipt-number span,.agent-receipt-field span { color:#63736e; font-size:.72rem; font-weight:700; }
+.agent-receipt-number strong { color:#986d20; font-size:.92rem; overflow-wrap:anywhere; }
+.agent-receipt-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.55rem; }
+.agent-receipt-field { min-width:0; padding:.72rem .8rem; border:1px solid #e3e7df; border-radius:.65rem; background:#fff; }
+.agent-receipt-field strong { display:block; margin-top:.28rem; color:#172a2a; font-size:.86rem; font-weight:850; overflow-wrap:anywhere; }
+.agent-receipt-note { margin-top:.85rem; padding:.85rem .95rem; border-radius:.7rem; color:#eff7f2; background:#244844; }
+.agent-receipt-note strong { color:#e8d39b; font-size:.8rem; }
+.agent-receipt-note p { margin:.3rem 0; font-size:.78rem; line-height:1.65; }
+.agent-receipt-note small { color:#d7e3d9; font-size:.7rem; }
+.agent-receipt-footer { display:flex; justify-content:space-between; gap:1rem; margin-top:.85rem; padding-top:.7rem; border-top:1px solid #d6c9a6; color:#68756f; font-size:.68rem; font-weight:700; }
+@media (max-width:640px) { .agent-receipt-grid { grid-template-columns:1fr; } .agent-receipt-header h2 { font-size:1.35rem; } }
 
 </style>
