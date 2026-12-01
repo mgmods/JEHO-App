@@ -12,6 +12,7 @@ import com.Dramizo.Series.presentation.main.MainActivity;
 import com.Dramizo.Series.presentation.notifications.OfficialNewsActivity;
 import com.Dramizo.Series.presentation.notifications.NotificationsActivity;
 import com.Dramizo.Series.presentation.wallet.AgentWithdrawDetailsActivity;
+import com.Dramizo.Series.presentation.agency.AgentWithdrawRequestsActivity;
 import com.Dramizo.Series.presentation.profile.ProfileActivity;
 import com.Dramizo.Series.presentation.voiceroom.VoiceRoomActivity;
 
@@ -84,12 +85,22 @@ public final class NotificationRouter {
                 || normalizedAction.startsWith("agent_withdraw_")
                 || "agent_withdraw".equalsIgnoreCase(notificationKind);
         if (agentWithdraw && !TextUtils.isEmpty(withdrawId)) {
-            Intent i = new Intent(context, AgentWithdrawDetailsActivity.class);
-            i.putExtra(AgentWithdrawDetailsActivity.EXTRA_WITHDRAW_ID, withdrawId);
             boolean assignedAgentRequest = notificationKind != null
                     ? "agent_withdraw_request".equalsIgnoreCase(notificationKind)
                     : "agent_withdraw_request".equalsIgnoreCase(normalizedAction);
-            i.putExtra(AgentWithdrawDetailsActivity.EXTRA_AGENT_VIEW, assignedAgentRequest);
+            Intent i;
+            if (assignedAgentRequest) {
+                // Agent request notifications open the shared inbox/history and
+                // highlight the exact request, rather than dropping the agent on
+                // a standalone details page.
+                i = new Intent(context, AgentWithdrawRequestsActivity.class);
+                i.putExtra(AgentWithdrawRequestsActivity.EXTRA_SELECTED_WITHDRAW_ID, withdrawId);
+            } else {
+                // Requester lifecycle notifications continue to open their own receipt/details.
+                i = new Intent(context, AgentWithdrawDetailsActivity.class);
+                i.putExtra(AgentWithdrawDetailsActivity.EXTRA_WITHDRAW_ID, withdrawId);
+                i.putExtra(AgentWithdrawDetailsActivity.EXTRA_AGENT_VIEW, false);
+            }
             i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             return i;
         }
