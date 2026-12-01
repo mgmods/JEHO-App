@@ -132,6 +132,7 @@ export const giftsApi = {
 export const walletApi = {
   transactions: (params) => safeRequest(() => api.get('/admin/wallet/transactions', { params, timeout: 10000 })),
   withdraws: (params) => safeRequest(() => api.get('/admin/wallet/withdraws', { params })),
+  agentWithdrawDetails: (id) => safeRequest(() => api.get(`/recharge-agents/withdraws/${id}`)),
   approveWithdraw: (id) => safeRequest(() => api.post(`/admin/wallet/withdraws/${id}/approve`)),
   rejectWithdraw: (id, data = {}) => safeRequest(() => api.post(`/admin/wallet/withdraws/${id}/reject`, data)),
   recharges: (params) => safeRequest(() => api.get('/admin/wallet/recharges', { params })),
