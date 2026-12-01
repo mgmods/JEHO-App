@@ -300,7 +300,7 @@
                 </LinearLayout>
                 <LinearLayout android:id="@+id/actionAgency" style="@style/ProfileLuxuryShortcut" android:layout_columnWeight="1" android:orientation="vertical" android:gravity="center" android:padding="10dp">
                     <TextView style="@style/ProfileLuxuryEmoji" android:text="🏢"/>
-                    <TextView style="@style/ProfileLuxuryLabel" android:text="افتح وكالة"/>
+                    <TextView style="@style/ProfileLuxuryLabel" android:text="الوكالة"/>
                 </LinearLayout>
                 <LinearLayout android:id="@+id/actionRechargeAgent" style="@style/ProfileLuxuryShortcut" android:layout_columnWeight="1" android:orientation="vertical" android:gravity="center" android:padding="10dp">
                     <TextView style="@style/ProfileLuxuryEmoji" android:text="💳"/>
