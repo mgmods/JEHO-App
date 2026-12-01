@@ -77,6 +77,34 @@ describe('NotificationsService lucky-win suppression', () => {
     assert.equal(state.firebaseSends, 0);
   });
 
+  it('persists and routes agent withdrawal alerts with payout metadata', async () => {
+    const { service, state } = makeService();
+
+    const result = await service.create({
+      userId: 'agent-user-123',
+      type: NotificationType.CHAT,
+      title: 'طلب سحب جديد عبر وكيل الشحن',
+      body: 'طلب سحب من مستخدم بقيمة 12.50',
+      data: {
+        action: 'agent_withdraw_request',
+        notificationKind: 'agent_withdraw_request',
+        deepLink: 'agent_withdraw',
+        withdrawId: 'withdraw-123',
+        amountFiat: 12.5,
+        netPayoutFiat: 12,
+        commissionFiat: 0.5,
+        diamonds: 250000,
+      },
+    } as any);
+
+    assert.ok(result);
+    assert.equal(state.saved, 1);
+    assert.equal(state.realtimeEmits, 1);
+    // FCM is attempted for the assigned agent; this harness has no device token.
+    assert.equal(state.deviceLookups, 1);
+    assert.equal(state.firebaseSends, 0);
+  });
+
   it('keeps unrelated follow notifications working', async () => {
     const { service, state } = makeService();
 
