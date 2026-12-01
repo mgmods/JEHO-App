@@ -4,12 +4,13 @@ import { NotificationType } from '../../database/entities/notification.entity';
 import { NotificationsService } from './notifications.service';
 
 describe('NotificationsService lucky-win suppression', () => {
-  const makeService = () => {
+  const makeService = (registeredDevices: Array<{ fcmToken: string }> = []) => {
     const state = {
       saved: 0,
       realtimeEmits: 0,
       deviceLookups: 0,
       firebaseSends: 0,
+      sentTokens: [] as string[],
     };
     const notifRepo = {
       create: (value: any) => value,
@@ -21,14 +22,15 @@ describe('NotificationsService lucky-win suppression', () => {
     const devicesRepo = {
       find: async () => {
         state.deviceLookups += 1;
-        return [];
+        return registeredDevices;
       },
       update: async () => undefined,
     };
     const firebase = {
       isReady: () => true,
-      sendToTokens: async () => {
+      sendToTokens: async (tokens: string[]) => {
         state.firebaseSends += 1;
+        state.sentTokens.push(...tokens);
         return { success: 1, failure: 0, invalidTokens: [] };
       },
     };
@@ -103,6 +105,35 @@ describe('NotificationsService lucky-win suppression', () => {
     // FCM is attempted for the assigned agent; this harness has no device token.
     assert.equal(state.deviceLookups, 1);
     assert.equal(state.firebaseSends, 0);
+  });
+
+  it('sends agent withdrawal FCM to the registered agent device token', async () => {
+    const { service, state } = makeService([{ fcmToken: 'registered-agent-device-token' }]);
+
+    const result = await service.notifyUser(
+      'agent-user-123',
+      NotificationType.CHAT,
+      'طلب سحب جديد عبر وكيل الشحن',
+      'طلب سحب من مستخدم بقيمة 12.50',
+      {
+        action: 'agent_withdraw_request',
+        notificationKind: 'agent_withdraw_request',
+        deepLink: 'agent_withdraw',
+        withdrawId: 'withdraw-123',
+        amountFiat: 12.5,
+        netPayoutFiat: 12,
+        commissionFiat: 0.5,
+        diamonds: 250000,
+      },
+    );
+
+    assert.ok(result);
+    assert.equal(state.realtimeEmits, 1);
+    assert.equal(state.deviceLookups, 1);
+    assert.equal(state.firebaseSends, 1);
+    assert.deepEqual(state.sentTokens, ['registered-agent-device-token']);
+    // One save for the inbox row and one to mark successful FCM delivery.
+    assert.equal(state.saved, 2);
   });
 
   it('keeps unrelated follow notifications working', async () => {
