@@ -197,3 +197,5 @@ jobs:
 # 2026-12-01: user-requested fresh Ghaymah candidate rebuild; publish only, do not deploy.
 
 # 2026-12-01: force a distinct immutable image tag from the unchanged, merged MG-JEHO source.
+
+# 2026-12-01: second fresh Ghaymah image tag requested because the dashboard remains unavailable.
