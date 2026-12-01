@@ -20,6 +20,7 @@ import com.Dramizo.Series.domain.model.Result;
 import com.Dramizo.Series.presentation.common.ContainerProvider;
 import com.Dramizo.Series.presentation.common.EdgeToEdgeHelper;
 import com.Dramizo.Series.presentation.common.ThemedActivity;
+import com.Dramizo.Series.presentation.agency.AgentWithdrawRequestsActivity;
 import com.Dramizo.Series.util.ApiCall;
 import com.Dramizo.Series.util.AuraDialogHelper;
 import com.Dramizo.Series.util.AvatarCosmetics;
@@ -262,9 +263,14 @@ public class RechargeAgentActivity extends ThemedActivity {
         }
 
         View.OnClickListener onTab = v -> {
+            if (v.getId() == R.id.tabWithdraws) {
+                // Keep all assigned agent-withdraw requests and their complete history
+                // in one dedicated screen, shared with the notification deep link.
+                startActivity(new Intent(this, AgentWithdrawRequestsActivity.class));
+                return;
+            }
             int which = 0;
-            if (v.getId() == R.id.tabWithdraws) which = 1;
-            else if (v.getId() == R.id.tabHistory) which = 2;
+            if (v.getId() == R.id.tabHistory) which = 2;
             else if (v.getId() == R.id.tabLookup) which = 3;
             paintAgentTab(tabSell, which == 0);
             paintAgentTab(tabWithdraws, which == 1);

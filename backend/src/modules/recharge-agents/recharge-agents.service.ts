@@ -429,7 +429,7 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
       where: { agentId: agent.id, method: 'agent' },
       relations: { user: true },
       order: { createdAt: 'DESC' },
-      take: 100,
+      // Return the full agent history, not only the latest 100 requests.
     });
     return {
       items: items.map((w) => ({
