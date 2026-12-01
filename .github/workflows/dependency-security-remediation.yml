@@ -10,6 +10,8 @@ on:
       - "backend/dashboard/package-lock.json"
       - "android/build.gradle"
       - "android/app/build.gradle"
+      - "android/gradle.lockfile"
+      - "android/app/gradle.lockfile"
       - ".github/workflows/dependency-security-remediation.yml"
   push:
     branches: [MG-JEHO]
@@ -20,6 +22,8 @@ on:
       - "backend/dashboard/package-lock.json"
       - "android/build.gradle"
       - "android/app/build.gradle"
+      - "android/gradle.lockfile"
+      - "android/app/gradle.lockfile"
       - ".github/workflows/dependency-security-remediation.yml"
 
 permissions:
