@@ -72,6 +72,19 @@ public class AuraMessagingService extends FirebaseMessagingService {
 
     private static boolean isRoomRewardWinMessage(String type, String title, String body,
                                                     Map<String, String> data) {
+        // Agent cash-outs carry netPayoutFiat/amountFiat. Those fields match
+        // the legacy game-win "payout" heuristic, so explicitly preserve
+        // withdrawal lifecycle pushes before applying the game-only filter.
+        if (data != null) {
+            String action = data.get("action");
+            String kind = data.get("notificationKind");
+            String deepLink = data.get("deepLink");
+            if ((action != null && action.toLowerCase(java.util.Locale.ROOT).contains("agent_withdraw"))
+                    || (kind != null && kind.toLowerCase(java.util.Locale.ROOT).contains("agent_withdraw"))
+                    || "agent_withdraw".equalsIgnoreCase(deepLink)) {
+                return false;
+            }
+        }
         StringBuilder markers = new StringBuilder();
         if (type != null) markers.append(type).append(' ');
         if (title != null) markers.append(title).append(' ');
