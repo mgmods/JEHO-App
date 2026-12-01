@@ -139,7 +139,7 @@ jobs:
         working-directory: android
         env:
           JEHO_OWN_API_URL: https://jeho-own-web-910481ae.hosted.cumin.dev/api/v1
-        run: gradle --no-daemon -PJEHO_OWN_API_URL="$JEHO_OWN_API_URL" assembleDebug
+        run: gradle --no-daemon --refresh-dependencies -PJEHO_OWN_API_URL="$JEHO_OWN_API_URL" assembleDebug
 
   build-debug-apk:
     runs-on: ubuntu-latest
@@ -268,7 +268,7 @@ jobs:
         working-directory: android
         env:
           JEHO_OWN_API_URL: https://jeho-own-web-910481ae.hosted.cumin.dev/api/v1
-        run: gradle --no-daemon -PJEHO_OWN_API_URL="$JEHO_OWN_API_URL" assembleRelease
+        run: gradle --no-daemon --refresh-dependencies -PJEHO_OWN_API_URL="$JEHO_OWN_API_URL" assembleRelease
 
       - name: Verify universal APK, HTML assets, and signing certificate
         shell: bash
