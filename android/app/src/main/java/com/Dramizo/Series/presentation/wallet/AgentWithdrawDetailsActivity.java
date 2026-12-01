@@ -202,8 +202,12 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
             agentActions.setVisibility(View.GONE);
         }
         boolean paid = isPaidStatus(status);
-        pdfButton.setVisibility(paid ? View.VISIBLE : View.GONE);
-        pdfButton.setEnabled(paid);
+        // Every operation in the agent's history gets a downloadable PDF.
+        // Only paid operations are labelled as an official payment receipt;
+        // pending/approved/rejected operations are clearly labelled as records.
+        pdfButton.setVisibility(View.VISIBLE);
+        pdfButton.setText(paid ? "تحميل إيصال PDF ومشاركته" : "تحميل سجل العملية PDF ومشاركته");
+        pdfButton.setEnabled(true);
     }
 
     private void reviewAgentRequest(boolean accept, boolean complete) {
@@ -328,10 +332,11 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
     }
 
     private void saveReceiptPdf() {
-        if (details == null || !isPaidStatus(value("status", ""))) {
-            Toast.makeText(this, "يصدر الإيصال النهائي بعد تأكيد الدفع فقط", Toast.LENGTH_LONG).show();
+        if (details == null) {
+            Toast.makeText(this, "تفاصيل العملية غير متاحة لإنشاء ملف PDF", Toast.LENGTH_LONG).show();
             return;
         }
+        boolean paid = isPaidStatus(value("status", ""));
 
         PdfDocument pdf = new PdfDocument();
         PdfDocument.Page page = pdf.startPage(new PdfDocument.PageInfo.Builder(595, 842, 1).create());
@@ -365,12 +370,14 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
 
         drawReceiptText(canvas, "JEHO CHAT", 70, 116, 455, 20, 0xFFE9D49A, Layout.Alignment.ALIGN_CENTER);
         drawReceiptText(canvas, "طلب سحب عبر وكيل", 45, 145, 505, 27, 0xFFFFFFFF, Layout.Alignment.ALIGN_CENTER);
-        drawReceiptText(canvas, "إيصال عملية سحب رسمي", 45, 177, 505, 12, 0xFFD8E5DF, Layout.Alignment.ALIGN_CENTER);
+        drawReceiptText(canvas, paid ? "إيصال دفع رسمي" : "سجل تفاصيل عملية السحب", 45, 177, 505, 12, 0xFFD8E5DF, Layout.Alignment.ALIGN_CENTER);
 
         Map<String, Object> snap = map("receiptSnapshot");
         Map<String, Object> user = map("user");
         Map<String, Object> agent = map("agent");
-        String receiptNo = snapshotFirst(snap, "receiptNumber", value("receiptNumber", withdrawId));
+        String receiptNo = paid
+                ? snapshotFirst(snap, "receiptNumber", value("receiptNumber", withdrawId))
+                : "OP-" + withdrawId.replace("-", "").substring(0, Math.min(12, withdrawId.replace("-", "").length())).toUpperCase(Locale.ROOT);
         String userLabel = snapshotFirst(snap, "userName", first(user, "displayName", "username"))
                 + "  ·  ID: " + snapshotFirst(snap, "userPublicId", first(user, "publicId", "id"));
         String agentLabel = snapshotFirst(snap, "agentName", first(agent, "displayName", "username"))
@@ -384,8 +391,7 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         String net = String.format(Locale.US, "$%.2f",
                 snapshotNumber(snap, "netPayoutFiat", number("netPayoutFiat")));
         String date = snapshotFirst(snap, "createdAt", value("createdAt", "—"));
-        String statusText = "paid".equalsIgnoreCase(value("status", ""))
-                ? "مكتملة — تم تأكيد الدفع" : statusLabel(value("status", ""));
+        String statusText = paid ? "مكتملة — تم تأكيد الدفع" : statusLabel(value("status", ""));
         String[][] rows = new String[][] {
                 {"رقم عملية السحب", value("id", withdrawId)},
                 {"اسم المستخدم و ID", userLabel},
@@ -395,8 +401,8 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
                 {"تاريخ الطلب", date},
                 {"حالة الطلب", statusText},
                 {"عمولة الوكيل", commission},
-                {"المبلغ المسلم صافي", net},
-                {"رقم الإيصال", receiptNo}
+                {paid ? "المبلغ المسلم صافي" : "صافي المبلغ المتوقع", net},
+                {paid ? "رقم الإيصال" : "رقم سجل العملية", receiptNo}
         };
 
         float y = 207;
@@ -413,10 +419,11 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
 
         paint.setColor(0xFF244844);
         canvas.drawRoundRect(38, 730, 557, 807, 12, 12, paint);
-        drawReceiptText(canvas,
-                "ملاحظة: يُعتمد هذا الإيصال بعد تأكيد وكيل الشحن استلام المبلغ، ولا يتم خصم الألماسات إلا بعد تأكيد تنفيذ العملية.",
-                55, 740, 485, 13, 0xFFFFFFFF, Layout.Alignment.ALIGN_OPPOSITE);
-        drawReceiptText(canvas, "يرجى الاحتفاظ برقم الإيصال للرجوع إليه عند الحاجة.",
+        String note = paid
+                ? "هذا إيصال دفع نهائي بعد تأكيد وكيل الشحن استلام المبلغ وتنفيذ العملية."
+                : "هذا سجل متابعة وليس إيصال دفع. لا يُعد المبلغ مدفوعاً ولا تُخصم الألماسات إلا بعد تأكيد الدفع.";
+        drawReceiptText(canvas, note, 55, 740, 485, 13, 0xFFFFFFFF, Layout.Alignment.ALIGN_OPPOSITE);
+        drawReceiptText(canvas, "يرجى الاحتفاظ برقم العملية للرجوع إليه عند الحاجة.",
                 55, 773, 485, 11, 0xFFE7D6A9, Layout.Alignment.ALIGN_OPPOSITE);
         paint.setColor(0xFFD8B45A);
         paint.setStrokeWidth(1.2f);
@@ -427,7 +434,9 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         pdf.finishPage(page);
         try {
             String safeReceipt = receiptNo.replaceAll("[^A-Za-z0-9_-]", "_");
-            String filename = "JEHO-Withdrawal-" + safeReceipt + ".pdf";
+            String filename = paid
+                    ? "JEHO-Withdrawal-Receipt-" + safeReceipt + ".pdf"
+                    : "JEHO-Withdrawal-Record-" + safeReceipt + ".pdf";
             Uri uri;
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentValues values = new ContentValues();
@@ -449,7 +458,9 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
                 out.close();
                 uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", file);
             }
-            Toast.makeText(this, "تم حفظ الإيصال داخل مجلد JEHO Receipts", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, paid
+                    ? "تم حفظ إيصال الدفع داخل مجلد JEHO Receipts"
+                    : "تم حفظ سجل العملية PDF داخل مجلد JEHO Receipts", Toast.LENGTH_LONG).show();
             Intent share = new Intent(Intent.ACTION_SEND);
             share.setType("application/pdf");
             share.putExtra(Intent.EXTRA_SUBJECT, "إيصال سحب JEHO CHAT");
