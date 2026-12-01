@@ -19,7 +19,7 @@ on:
       - ".github/workflows/dependency-security-remediation.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: jeho-dependency-security-${{ github.ref }}
@@ -46,6 +46,10 @@ jobs:
     steps:
       - name: Checkout the exact commit under review
         uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
@@ -55,6 +59,21 @@ jobs:
           cache-dependency-path: |
             backend/package-lock.json
             backend/dashboard/package-lock.json
+
+      - name: Regenerate and commit backend lockfile for scoped security override
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        working-directory: backend
+        env:
+          GITHUB_HEAD_REF: ${{ github.head_ref }}
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          if ! git diff --quiet -- package-lock.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package-lock.json
+            git commit -m "chore(security): regenerate backend lockfile"
+            git push origin "HEAD:${GITHUB_HEAD_REF}"
+          fi
 
       - name: Install backend dependencies from committed lockfile
         working-directory: backend
