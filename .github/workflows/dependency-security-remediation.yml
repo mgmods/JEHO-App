@@ -85,10 +85,15 @@ jobs:
           node - <<'NODE'
           const path = require.resolve('glob', { paths: [require.resolve('typeorm')] });
           const glob = require(path);
+          const fs = require('fs');
+          const pathModule = require('path');
+          const packageFile = pathModule.resolve(pathModule.dirname(path), '../../package.json');
+          const version = JSON.parse(fs.readFileSync(packageFile, 'utf8')).version;
+          if (version !== '14.0.6') throw new Error(`TypeORM resolved vulnerable or unexpected glob version ${version}`);
           if (typeof glob.sync !== 'function') throw new Error('TypeORM glob.sync API is unavailable');
           const matches = glob.sync('src/**/*.ts', { cwd: process.cwd() });
           if (!matches.length) throw new Error('TypeORM glob compatibility check found no source files');
-          console.log(`TypeORM resolved glob at ${path}`);
+          console.log(`TypeORM resolved patched glob ${version} at ${path}`);
           NODE
 
       - name: Backend dependency security audit (all severities)
