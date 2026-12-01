@@ -71,12 +71,35 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         root.setBackgroundColor(0xFF10131C);
 
+        LinearLayout brandHeader = new LinearLayout(this);
+        brandHeader.setOrientation(LinearLayout.VERTICAL);
+        brandHeader.setGravity(Gravity.CENTER);
+        brandHeader.setPadding(0, dp(4), 0, dp(14));
+        android.widget.ImageView appIcon = new android.widget.ImageView(this);
+        try { appIcon.setImageResource(getApplicationInfo().icon); } catch (Exception ignored) { }
+        appIcon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        brandHeader.addView(appIcon, new LinearLayout.LayoutParams(dp(54), dp(54)));
+        TextView brand = new TextView(this);
+        brand.setText("JEHO CHAT");
+        brand.setTextColor(0xFFD8B45A);
+        brand.setTextSize(11);
+        brand.setGravity(Gravity.CENTER);
+        brand.setLetterSpacing(0.16f);
+        brandHeader.addView(brand, new LinearLayout.LayoutParams(-1, dp(22)));
         TextView title = new TextView(this);
-        title.setText("تفاصيل عملية السحب");
-        title.setTextColor(0xFFFFD978);
-        title.setTextSize(22);
+        title.setText("طلب سحب عبر وكيل");
+        title.setTextColor(0xFFFFFFFF);
+        title.setTextSize(23);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setGravity(Gravity.CENTER);
-        root.addView(title, new LinearLayout.LayoutParams(-1, dp(52)));
+        brandHeader.addView(title, new LinearLayout.LayoutParams(-1, dp(42)));
+        TextView subtitle = new TextView(this);
+        subtitle.setText("تفاصيل العملية والإيصال الرسمي");
+        subtitle.setTextColor(0xFF9FB8B4);
+        subtitle.setTextSize(12);
+        subtitle.setGravity(Gravity.CENTER);
+        brandHeader.addView(subtitle, new LinearLayout.LayoutParams(-1, dp(24)));
+        root.addView(brandHeader, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView scroll = new ScrollView(this);
         content = new LinearLayout(this);
@@ -235,15 +258,34 @@ public class AgentWithdrawDetailsActivity extends ThemedActivity {
     }
 
     private void addSection(String label, String value) {
-        TextView row = new TextView(this);
-        row.setText(label + "\n" + (value == null || value.isEmpty() ? "—" : value));
-        row.setTextColor(0xFFF4F4F7);
-        row.setTextSize(15);
-        row.setPadding(dp(15), dp(12), dp(15), dp(12));
-        row.setBackgroundColor(0xFF202633);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(15), dp(10), dp(15), dp(11));
+        android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
+        background.setColor(0xFF1B2938);
+        background.setCornerRadius(dp(12));
+        background.setStroke(dp(1), 0xFF344A5A);
+        card.setBackground(background);
+
+        TextView caption = new TextView(this);
+        caption.setText(label);
+        caption.setTextColor(0xFF9FB8B4);
+        caption.setTextSize(11);
+        caption.setGravity(Gravity.RIGHT);
+        card.addView(caption, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView valueView = new TextView(this);
+        valueView.setText(value == null || value.trim().isEmpty() ? "—" : value);
+        valueView.setTextColor(0xFFF6F8FA);
+        valueView.setTextSize(15);
+        valueView.setTypeface(null, android.graphics.Typeface.BOLD);
+        valueView.setGravity(Gravity.RIGHT);
+        valueView.setPadding(0, dp(4), 0, 0);
+        card.addView(valueView, new LinearLayout.LayoutParams(-1, -2));
+
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = dp(8);
-        content.addView(row, lp);
+        lp.bottomMargin = dp(9);
+        content.addView(card, lp);
     }
 
     private void showError(String message) {
