@@ -1,6 +1,8 @@
 pluginManagement {
     repositories {
         google()
+        // Google-hosted Maven Central mirror also serves transitive Android Gradle Plugin dependencies.
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2' }
         mavenCentral()
         gradlePluginPortal()
     }
