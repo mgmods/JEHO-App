@@ -12,6 +12,7 @@ import com.Dramizo.Series.presentation.main.MainActivity;
 import com.Dramizo.Series.presentation.notifications.OfficialNewsActivity;
 import com.Dramizo.Series.presentation.notifications.NotificationsActivity;
 import com.Dramizo.Series.presentation.wallet.AgentWithdrawDetailsActivity;
+import com.Dramizo.Series.presentation.wallet.RechargeAgentActivity;
 import com.Dramizo.Series.presentation.profile.ProfileActivity;
 import com.Dramizo.Series.presentation.voiceroom.VoiceRoomActivity;
 
@@ -83,13 +84,14 @@ public final class NotificationRouter {
         boolean agentWithdraw = "agent_withdraw".equalsIgnoreCase(deepLink)
                 || normalizedAction.startsWith("agent_withdraw_")
                 || "agent_withdraw".equalsIgnoreCase(notificationKind);
-        if (agentWithdraw && !TextUtils.isEmpty(withdrawId)) {
-            Intent i = new Intent(context, AgentWithdrawDetailsActivity.class);
-            i.putExtra(AgentWithdrawDetailsActivity.EXTRA_WITHDRAW_ID, withdrawId);
-            boolean assignedAgentRequest = notificationKind != null
-                    ? "agent_withdraw_request".equalsIgnoreCase(notificationKind)
-                    : "agent_withdraw_request".equalsIgnoreCase(normalizedAction);
-            i.putExtra(AgentWithdrawDetailsActivity.EXTRA_AGENT_VIEW, assignedAgentRequest);
+        if (agentWithdraw) {
+            // A withdrawal notification for the recharge agent must land in the
+            // agent workspace's "السحب" section. The section contains the full
+            // history (new/approved/rejected/paid), while the request id is
+            // retained so the workspace can highlight the notified request.
+            Intent i = new Intent(context, RechargeAgentActivity.class);
+            i.putExtra(RechargeAgentActivity.EXTRA_OPEN_WITHDRAWS, true);
+            put(i, RechargeAgentActivity.EXTRA_WITHDRAW_ID, withdrawId);
             i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             return i;
         }
