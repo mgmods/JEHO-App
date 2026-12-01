@@ -33,6 +33,13 @@ function isDirectMessageNotification(notification: Notification): boolean {
 
 /** Room/game/gift win celebrations are room/app-only, never external FCM alerts. */
 function isRoomRewardWinPayload(data?: Record<string, unknown>, title?: string, body?: string): boolean {
+  // Cash-out notifications contain amountFiat/netPayoutFiat metadata. The
+  // broad legacy "payout" matcher below is intended for game wins only; never
+  // suppress an explicitly tagged agent-withdrawal lifecycle event.
+  const eventMarkers = [data?.action, data?.notificationKind, data?.eventType, data?.deepLink]
+    .map((value) => String(value || '').toLowerCase());
+  if (eventMarkers.some((value) => value.includes('agent_withdraw'))) return false;
+
   const values: string[] = [];
   const keys: string[] = [];
   let hasLuckyPayout = false;
