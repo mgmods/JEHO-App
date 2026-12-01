@@ -478,20 +478,60 @@ public final class UserProfileCardSheet {
                         String roleLabel = StaffRoleHelper.genderizeLabel(
                                 identity.label.isEmpty() ? staffBadge : identity.label, u.gender);
                         tvName.setTag("staff:" + staffRole);
-                        tvName.setText(displayName + "\n" + roleLabel);
+
+                        // Role identity is rendered in its own slot so a dashboard image
+                        // replaces the text completely instead of being appended to the name.
+                        ViewGroup nameRow = tvName.getParent() instanceof ViewGroup
+                                ? (ViewGroup) tvName.getParent() : null;
+                        TextView roleText = nameRow == null ? null
+                                : (TextView) nameRow.findViewWithTag("jeho_role_identity_text");
+                        ImageView roleImage = nameRow == null ? null
+                                : nameRow.findViewWithTag("jeho_role_identity_image");
+
+                        if (roleText == null && nameRow != null) {
+                            roleText = new TextView(activity);
+                            roleText.setTag("jeho_role_identity_text");
+                            roleText.setSingleLine(true);
+                            roleText.setMaxLines(1);
+                            roleText.setIncludeFontPadding(false);
+                            roleText.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f);
+                            int padH = Math.round(7 * activity.getResources().getDisplayMetrics().density);
+                            int padV = Math.round(2 * activity.getResources().getDisplayMetrics().density);
+                            roleText.setPadding(padH, padV, padH, padV);
+                            int index = Math.min(nameRow.indexOfChild(tvName) + 1, nameRow.getChildCount());
+                            nameRow.addView(roleText, index);
+                        }
+
+                        if (roleText != null) {
+                            roleText.setText(roleLabel);
+                            applyDashboardRoleTextStyle(roleText, identity.accentColor);
+                            roleText.setVisibility(View.VISIBLE);
+                        }
+                        tvName.setText(displayName);
+
+                        final TextView roleTextFinal = roleText;
+                        final ViewGroup nameRowFinal = nameRow;
+                        final ImageView[] roleImageRef = new ImageView[]{roleImage};
                         StaffIdentityConfigCache.load(activity, () -> {
                             if (!dialog.isShowing() || !("staff:" + staffRole).equals(tvName.getTag())) return;
                             StaffIdentityConfigCache.RoleIdentity latest = StaffIdentityConfigCache.get(staffRole);
-                            tvName.setText(displayName + "\n" + StaffRoleHelper.genderizeLabel(
-                                    latest.label.isEmpty() ? staffBadge : latest.label, u.gender));
-                            // Staff role frames are assigned by role, not by mall ownership.
-                            // Keep normal user wear when no dedicated staff frame is configured.
+                            String latestLabel = StaffRoleHelper.genderizeLabel(
+                                    latest.label.isEmpty() ? staffBadge : latest.label, u.gender);
+
+                            tvName.setText(displayName);
+                            if (roleTextFinal != null) {
+                                roleTextFinal.setText(latestLabel);
+                                applyDashboardRoleTextStyle(roleTextFinal, latest.accentColor);
+                                roleTextFinal.setVisibility(View.VISIBLE);
+                            }
+
                             if (!latest.frameUrl.isEmpty() && frame != null) {
                                 try {
                                     frame.setVisibility(View.VISIBLE);
                                     Glide.with(activity).load(AssetCatalog.absoluteUrl(latest.frameUrl)).into(frame);
                                 } catch (Exception ignored) { }
                             }
+
                             if (!latest.nameplateUrl.isEmpty()) {
                                 try {
                                     Glide.with(activity).load(AssetCatalog.absoluteUrl(latest.nameplateUrl)).into(new CustomTarget<Drawable>() {
@@ -502,33 +542,64 @@ public final class UserProfileCardSheet {
                                     });
                                 } catch (Exception ignored) { }
                             }
-                            if (!latest.badgeUrl.isEmpty()) {
-                                try {
-                                    Glide.with(activity).load(AssetCatalog.absoluteUrl(latest.badgeUrl)).into(new CustomTarget<Drawable>() {
-                                        @Override public void onResourceReady(@NonNull Drawable resource, @Nullable Transition<? super Drawable> transition) {
-                                            if (dialog.isShowing() && ("staff:" + staffRole).equals(tvName.getTag())) {
-                                                resource.setBounds(0, 0, Math.round(18 * activity.getResources().getDisplayMetrics().density), Math.round(18 * activity.getResources().getDisplayMetrics().density));
-                                                tvName.setCompoundDrawables(null, null, resource, null);
-                                            }
-                                        }
-                                        @Override public void onLoadCleared(@Nullable Drawable placeholder) { }
-                                    });
-                                } catch (Exception ignored) { }
-                            }
-                            if (!latest.messageCardUrl.isEmpty() && userCardBg != null) {
-                                try {
-                                    Glide.with(activity).load(AssetCatalog.absoluteUrl(latest.messageCardUrl)).into(new CustomTarget<Drawable>() {
-                                        @Override public void onResourceReady(@NonNull Drawable resource, @Nullable Transition<? super Drawable> transition) {
-                                            if (dialog.isShowing() && ("staff:" + staffRole).equals(tvName.getTag())) userCardBg.setBackground(resource);
-                                        }
-                                        @Override public void onLoadCleared(@Nullable Drawable placeholder) { }
-                                    });
-                                } catch (Exception ignored) { }
+
+                            String badgeUrl = latest.badgeUrl == null ? "" : latest.badgeUrl.trim();
+                            if (!badgeUrl.isEmpty() && nameRowFinal != null && roleTextFinal != null) {
+                                if (roleImageRef[0] == null) {
+                                    ImageView target = new ImageView(activity);
+                                    target.setTag("jeho_role_identity_image");
+                                    target.setScaleType(ImageView.ScaleType.FIT_XY);
+                                    roleImageRef[0] = target;
+                                    int index = Math.min(nameRowFinal.indexOfChild(roleTextFinal) + 1, nameRowFinal.getChildCount());
+                                    nameRowFinal.addView(target, index);
+                                }
+
+                                // Match the exact measured text-chip footprint.
+                                roleTextFinal.measure(
+                                        View.MeasureSpec.makeMeasureSpec(
+                                                Math.round(180 * activity.getResources().getDisplayMetrics().density),
+                                                View.MeasureSpec.AT_MOST),
+                                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                                int width = Math.max(1, roleTextFinal.getMeasuredWidth());
+                                int height = Math.max(1, roleTextFinal.getMeasuredHeight());
+                                ViewGroup.LayoutParams lp = roleImageRef[0].getLayoutParams();
+                                if (lp == null) {
+                                    lp = new LinearLayout.LayoutParams(width, height);
+                                } else {
+                                    lp.width = width;
+                                    lp.height = height;
+                                }
+                                roleImageRef[0].setLayoutParams(lp);
+                                roleImageRef[0].setContentDescription(latestLabel);
+                                roleImageRef[0].setVisibility(View.VISIBLE);
+                                roleTextFinal.setVisibility(View.GONE);
+
+                                // Glide keeps animated GIF/WebP drawables animated; do not
+                                // call dontAnimate() or convert the dashboard asset to a bitmap.
+                                Glide.with(activity)
+                                        .load(AssetCatalog.absoluteUrl(badgeUrl))
+                                        .fitCenter()
+                                        .into(roleImageRef[0]);
+                            } else if (roleImageRef[0] != null) {
+                                Glide.with(activity).clear(roleImageRef[0]);
+                                roleImageRef[0].setVisibility(View.GONE);
+                                if (roleTextFinal != null) roleTextFinal.setVisibility(View.VISIBLE);
                             }
                         });
                     } else {
                         tvName.setTag(null);
                         tvName.setText(displayName);
+                        ViewGroup nameRow = tvName.getParent() instanceof ViewGroup
+                                ? (ViewGroup) tvName.getParent() : null;
+                        if (nameRow != null) {
+                            View roleText = nameRow.findViewWithTag("jeho_role_identity_text");
+                            View roleImage = nameRow.findViewWithTag("jeho_role_identity_image");
+                            if (roleText != null) roleText.setVisibility(View.GONE);
+                            if (roleImage instanceof ImageView) {
+                                try { Glide.with(activity).clear((ImageView) roleImage); } catch (Exception ignored) {}
+                                roleImage.setVisibility(View.GONE);
+                            }
+                        }
                     }
                     VipNameStyle.bind(tvName, u);
                     GenderVerifiedBadge.bind(tvName, null, u.genderVerified);
@@ -982,6 +1053,24 @@ public final class UserProfileCardSheet {
         }
         vipHead.setVisibility(View.VISIBLE);
         com.Dramizo.Series.util.ServerAssets.load(vipHead, path);
+    }
+
+    private static void applyDashboardRoleTextStyle(@Nullable TextView view, @Nullable String accentColor) {
+        if (view == null) return;
+        int color = Color.rgb(216, 179, 91);
+        try {
+            if (accentColor != null && !accentColor.trim().isEmpty()) {
+                color = Color.parseColor(accentColor.trim());
+            }
+        } catch (Exception ignored) { }
+        view.setTextColor(color);
+        float d = view.getResources().getDisplayMetrics().density;
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.RECTANGLE);
+        bg.setColor(Color.TRANSPARENT);
+        bg.setCornerRadius(10f * d);
+        bg.setStroke(Math.max(1, Math.round(1f * d)), color);
+        view.setBackground(bg);
     }
 
     private static void bindVipMedal(

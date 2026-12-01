@@ -1586,25 +1586,27 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
         String fallbackLabelValue = StaffRoleHelper.badgeAr(user);
         if ("agencyLeader".equals(role)) fallbackLabelValue = "قائد وكالة";
         else if ("host".equals(role)) fallbackLabelValue = "مضيف";
+        else if (StaffRoleHelper.RECHARGE_AGENT.equals(role)) fallbackLabelValue = "وكيل شحن";
         final String fallbackLabel = fallbackLabelValue;
         holder.b.tvStaffSeatBadge.setTag(role);
-        holder.b.tvStaffSeatBadge.setText(identity.label.isEmpty() ? fallbackLabel : identity.label);
-        holder.b.tvStaffSeatBadge.setBackgroundResource(
-                StaffRoleHelper.SUPER.equals(role) ? R.drawable.bg_chip_staff_super : R.drawable.bg_chip_staff_manager);
+        String initialLabel = identity.label.isEmpty() ? fallbackLabel : identity.label;
+        holder.b.tvStaffSeatBadge.setText(initialLabel);
+        applyDashboardRoleTextStyle(holder.b.tvStaffSeatBadge, identity);
         holder.b.tvStaffSeatBadge.setVisibility(View.VISIBLE);
         StaffIdentityConfigCache.load(holder.itemView.getContext(), () -> {
             if (holder.b.tvStaffSeatBadge == null || !role.equals(holder.b.tvStaffSeatBadge.getTag())) return;
             StaffIdentityConfigCache.RoleIdentity latest = StaffIdentityConfigCache.get(role);
             String label = latest.label.isEmpty() ? fallbackLabel : latest.label;
+            applyDashboardRoleTextStyle(holder.b.tvStaffSeatBadge, latest);
             if (latest.badgeUrl != null && !latest.badgeUrl.trim().isEmpty() && parent != null) {
-                holder.b.tvStaffSeatBadge.setVisibility(View.VISIBLE);
+                holder.b.tvStaffSeatBadge.setVisibility(View.GONE);
                 ImageView target = roleImageRef[0];
                 if (target == null) {
                     target = new ImageView(holder.itemView.getContext());
                     target.setTag("jeho_staff_role_badge_image");
                     target.setScaleType(ImageView.ScaleType.FIT_XY);
-                    // Match the exact measured text badge footprint; the dashboard image
-                    // replaces the text instead of adding a second badge.
+                    // The dashboard image replaces the role text and uses the exact
+                    // measured footprint of the text badge, preserving GIF/WebP animation.
                     holder.b.tvStaffSeatBadge.setText(label);
                     holder.b.tvStaffSeatBadge.setIncludeFontPadding(false);
                     int maxWidth = Math.max(1, Math.round(180 * holder.itemView.getResources().getDisplayMetrics().density));
@@ -1617,9 +1619,25 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
                     int index = Math.max(0, parent.indexOfChild(holder.b.tvStaffSeatBadge));
                     parent.addView(target, index, lp);
                     roleImageRef[0] = target;
+                } else {
+                    ViewGroup.LayoutParams lp = target.getLayoutParams();
+                    if (lp != null) {
+                        holder.b.tvStaffSeatBadge.setText(label);
+                        holder.b.tvStaffSeatBadge.setIncludeFontPadding(false);
+                        int maxWidth = Math.max(1, Math.round(180 * holder.itemView.getResources().getDisplayMetrics().density));
+                        holder.b.tvStaffSeatBadge.measure(
+                                View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
+                                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                        lp.width = Math.max(1, holder.b.tvStaffSeatBadge.getMeasuredWidth());
+                        lp.height = Math.max(1, holder.b.tvStaffSeatBadge.getMeasuredHeight());
+                        target.setLayoutParams(lp);
+                    }
                 }
                 target.setVisibility(View.VISIBLE);
-                Glide.with(holder.itemView).load(com.Dramizo.Series.util.AssetCatalog.absoluteUrl(latest.badgeUrl.trim())).into(target);
+                Glide.with(holder.itemView)
+                        .load(com.Dramizo.Series.util.AssetCatalog.absoluteUrl(latest.badgeUrl.trim()))
+                        .fitCenter()
+                        .into(target);
                 target.setContentDescription(label);
             } else {
                 if (roleImageRef[0] != null) {
@@ -1637,6 +1655,23 @@ public class SeatAdapter extends RecyclerView.Adapter<SeatAdapter.VH> {
                 } catch (Exception ignored) { }
             }
         });
+    }
+
+    private void applyDashboardRoleTextStyle(@Nullable TextView view, @Nullable StaffIdentityConfigCache.RoleIdentity identity) {
+        if (view == null) return;
+        String accent = identity == null ? "" : identity.accentColor;
+        int color = Color.rgb(216, 179, 91);
+        try {
+            if (accent != null && !accent.trim().isEmpty()) color = Color.parseColor(accent.trim());
+        } catch (Exception ignored) { }
+        view.setTextColor(color);
+        float d = view.getResources().getDisplayMetrics().density;
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.RECTANGLE);
+        bg.setColor(Color.TRANSPARENT);
+        bg.setCornerRadius(10f * d);
+        bg.setStroke(Math.max(1, Math.round(1f * d)), color);
+        view.setBackground(bg);
     }
 
     private void bindSpeaking(VH holder, boolean speaking) {
