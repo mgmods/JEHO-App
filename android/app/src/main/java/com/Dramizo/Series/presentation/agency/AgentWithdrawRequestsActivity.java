@@ -15,7 +15,6 @@ import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 
-import com.Dramizo.Series.data.remote.dto.WalletDtos;
 import com.Dramizo.Series.domain.model.Result;
 import com.Dramizo.Series.presentation.common.ContainerProvider;
 import com.Dramizo.Series.presentation.common.ThemedActivity;
@@ -45,12 +44,20 @@ public class AgentWithdrawRequestsActivity extends ThemedActivity {
         selectedId = getIntent() != null
                 ? getIntent().getStringExtra(EXTRA_SELECTED_WITHDRAW_ID) : null;
         buildScreen();
-        load();
     }
 
     @Override protected void onResume() {
         super.onResume();
         if (list != null) load();
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        selectedId = intent != null ? intent.getStringExtra(EXTRA_SELECTED_WITHDRAW_ID) : null;
+        activeFilter = "all";
+        renderTabs();
+        load();
     }
 
     private void buildScreen() {
@@ -262,7 +269,7 @@ public class AgentWithdrawRequestsActivity extends ThemedActivity {
 
         TextView amount = new TextView(this);
         amount.setText(String.format(Locale.US, "%,d ألماسة  ·  $%.2f",
-                number(item.get("diamonds")), number(item.get("amountFiat"))));
+                longNumber(item.get("diamonds")), decimal(item.get("amountFiat"))));
         amount.setTextColor(0xFF7A581E);
         amount.setTextSize(15);
         amount.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -325,10 +332,16 @@ public class AgentWithdrawRequestsActivity extends ThemedActivity {
         return raw instanceof Map ? (Map<String, Object>) raw : null;
     }
 
-    private static long number(Object value) {
+    private static long longNumber(Object value) {
         if (value instanceof Number) return ((Number) value).longValue();
-        try { return Math.round(Double.parseDouble(String.valueOf(value))); }
+        try { return Long.parseLong(String.valueOf(value)); }
         catch (Exception ignored) { return 0L; }
+    }
+
+    private static double decimal(Object value) {
+        if (value instanceof Number) return ((Number) value).doubleValue();
+        try { return Double.parseDouble(String.valueOf(value)); }
+        catch (Exception ignored) { return 0d; }
     }
 
     private int dp(int value) {
