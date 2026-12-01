@@ -351,6 +351,24 @@ public class ProfileFragment extends Fragment {
     }
 
     /** Agency role stays beside the platform staff role on profile; dashboard artwork replaces its text. */
+    private void applyDashboardRoleTextStyle(@Nullable TextView view, @Nullable String accentColor) {
+        if (view == null) return;
+        int color = android.graphics.Color.rgb(216, 179, 91);
+        try {
+            if (accentColor != null && !accentColor.trim().isEmpty()) {
+                color = android.graphics.Color.parseColor(accentColor.trim());
+            }
+        } catch (Exception ignored) { }
+        view.setTextColor(color);
+        float d = view.getResources().getDisplayMetrics().density;
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        bg.setColor(android.graphics.Color.TRANSPARENT);
+        bg.setCornerRadius(10f * d);
+        bg.setStroke(Math.max(1, Math.round(1f * d)), color);
+        view.setBackground(bg);
+    }
+
     private void bindMyAgencyRoleBadge(@Nullable com.Dramizo.Series.data.remote.dto.AuthDtos.UserDto user) {
         if (binding == null || binding.tvMyAgencyRoleBadge == null) return;
         TextView badge = binding.tvMyAgencyRoleBadge;
@@ -999,6 +1017,7 @@ public class ProfileFragment extends Fragment {
         if (binding == null) return;
         String role = StaffRoleHelper.normalize(user);
         boolean isStaff = StaffRoleHelper.isStaff(user);
+        boolean hasRoleIdentity = isStaff || StaffRoleHelper.isRechargeAgent(user);
         if (binding.tvStaffBadge != null) {
             String badgeRole = role;
             String fallbackLabel = StaffRoleHelper.badgeAr(user);
@@ -1012,12 +1031,9 @@ public class ProfileFragment extends Fragment {
                     ? parent.findViewWithTag("jeho_profile_staff_role_badge_image") : null;
             final ImageView[] imageRef = new ImageView[]{image};
             binding.tvStaffBadge.setTag(badgeRole);
-            if (isStaff) {
+            if (hasRoleIdentity) {
                 binding.tvStaffBadge.setText(label);
-                binding.tvStaffBadge.setBackgroundResource(
-                        StaffRoleHelper.SUPER.equals(role)
-                                ? R.drawable.bg_chip_staff_super
-                                : R.drawable.bg_chip_staff_manager);
+                applyDashboardRoleTextStyle(binding.tvStaffBadge, identity.accentColor);
                 binding.tvStaffBadge.setVisibility(View.VISIBLE);
             } else {
                 binding.tvStaffBadge.setVisibility(View.GONE);
