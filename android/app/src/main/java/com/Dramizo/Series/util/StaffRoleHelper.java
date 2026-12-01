@@ -13,10 +13,15 @@ public final class StaffRoleHelper {
     public static final String SUPER = "super";
     public static final String ADMIN = "admin";
     public static final String MANAGER = "manager";
+    /** Active recharge-agent assignment; independent from platform staff roles. */
+    public static final String RECHARGE_AGENT = "rechargeAgent";
     public static final String NONE = "none";
 
     public static String normalize(@Nullable AuthDtos.UserDto user) {
         if (user == null) return NONE;
+        // Recharge-agent status is a separate capability from platform staffRole.
+        // It must survive normal user staffRole values and legacy staff flags.
+        if (user.isRechargeAgent) return RECHARGE_AGENT;
         String role = normalize(user.staffRole);
         if (!NONE.equals(role)) return role;
         // An explicit role from the server is authoritative; do not revive a
@@ -29,8 +34,11 @@ public final class StaffRoleHelper {
         if (raw == null) return NONE;
         String r = raw.trim().toLowerCase(Locale.US);
         if (r.isEmpty() || "none".equals(r) || "null".equals(r)) return NONE;
-        if ("super".equals(r) || "super_admin".equals(r) || "superadmin".equals(r)
-                 ) {
+        if ("rechargeagent".equals(r) || "recharge_agent".equals(r)
+                || "recharge-agent".equals(r) || "shipping_agent".equals(r)) {
+            return RECHARGE_AGENT;
+        }
+        if ("super".equals(r) || "super_admin".equals(r) || "superadmin".equals(r)) {
             return SUPER;
         }
         if ("admin".equals(r) || "administrator".equals(r) || "platform_admin".equals(r)) return ADMIN;
@@ -52,6 +60,10 @@ public final class StaffRoleHelper {
         return SUPER.equals(r) || ADMIN.equals(r) || MANAGER.equals(r);
     }
 
+    public static boolean isRechargeAgent(@Nullable AuthDtos.UserDto user) {
+        return RECHARGE_AGENT.equals(normalize(user));
+    }
+
     public static boolean isSuper(@Nullable AuthDtos.UserDto user) {
         return SUPER.equals(normalize(user));
     }
@@ -70,6 +82,7 @@ public final class StaffRoleHelper {
         if (SUPER.equals(r)) return "Super Admin";
         if (ADMIN.equals(r)) return "Admin";
         if (MANAGER.equals(r)) return "Manager";
+        if (RECHARGE_AGENT.equals(r)) return "وكيل شحن";
         return "";
     }
 
