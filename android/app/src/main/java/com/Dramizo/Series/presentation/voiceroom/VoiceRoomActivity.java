@@ -1,6 +1,7 @@
 package com.Dramizo.Series.presentation.voiceroom;
 
 import com.Dramizo.Series.util.VipNameStyle;
+import com.Dramizo.Series.util.RoomMentionText;
 import com.Dramizo.Series.presentation.common.ThemedActivity;
 import com.Dramizo.Series.presentation.common.AgencyFamilyInfoSheet;
 
@@ -2866,7 +2867,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     /** Resolve the VIP name treatment from the latest room payload for seated speakers. */
     @Nullable
     private java.util.Map<String, Object> roomNameStyleForUser(@Nullable String userId) {
-        if (userId == null || userId.trim().isEmpty() || viewModel == null) return null;
+        if (userId == null || userId.trim().isEmpty()) return null;
+        RoomChatDecoration cached = roomChatDecorationCache.get(userId);
+        if (cached != null && cached.nameStyle != null) return cached.nameStyle;
+        if (viewModel == null) return null;
         RoomDtos.RoomDto room = viewModel.getRoom().getValue();
         if (room == null) return null;
         if (room.host != null && sameUser(userId, room.host.id)) return room.host.nameStyle;
@@ -2878,6 +2882,93 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             }
         }
         return null;
+    }
+
+    private void addRoomMentionStyle(
+            @NonNull java.util.Map<String, java.util.Map<String, Object>> out,
+            @Nullable String userId,
+            @Nullable String displayName,
+            @Nullable java.util.Map<String, Object> style) {
+        if (style == null) return;
+        if (userId != null && !userId.trim().isEmpty()) out.put("id:" + userId.trim(), style);
+        if (displayName != null && !displayName.trim().isEmpty()) {
+            out.put(RoomMentionText.key(displayName), style);
+        }
+    }
+
+    /** Current room profiles plus asynchronously loaded profile cards, keyed by exact display name. */
+    private java.util.Map<String, java.util.Map<String, Object>> roomMentionStyles() {
+        java.util.Map<String, java.util.Map<String, Object>> out = new java.util.HashMap<>();
+        RoomDtos.RoomDto room = viewModel != null ? viewModel.getRoom().getValue() : null;
+        if (room != null) {
+            if (room.host != null) {
+                addRoomMentionStyle(out, room.host.id, room.host.displayName, room.host.nameStyle);
+                addRoomMentionStyle(out, room.host.id, room.host.username, room.host.nameStyle);
+            }
+            if (room.seats != null) {
+                for (RoomDtos.SeatDto seat : room.seats) {
+                    if (seat == null || seat.user == null) continue;
+                    String seatUserId = seat.userId != null ? seat.userId : seat.user.id;
+                    addRoomMentionStyle(out, seatUserId, seat.user.displayName, seat.user.nameStyle);
+                    addRoomMentionStyle(out, seatUserId, seat.user.username, seat.user.nameStyle);
+                }
+            }
+        }
+        for (RoomChatDecoration decoration : roomChatDecorationCache.values()) {
+            if (decoration == null) continue;
+            addRoomMentionStyle(out, decoration.userId, decoration.displayName, decoration.nameStyle);
+        }
+        return out;
+    }
+
+    private void refreshRoomChatMentionRows() {
+        if (binding == null || binding.chatLog == null) return;
+        java.util.Map<String, java.util.Map<String, Object>> styles = roomMentionStyles();
+        for (int i = 0; i < binding.chatLog.getChildCount(); i++) {
+            View row = binding.chatLog.getChildAt(i);
+            if (row == null) continue;
+            TextView line = row.findViewById(R.id.tvChatLine);
+            if (line == null) continue;
+            Object raw = line.getTag(R.id.tag_room_chat_raw_text);
+            if (raw instanceof String) RoomMentionText.setText(line, (String) raw, styles);
+        }
+    }
+
+    /** Fetches profile name styling for mentioned accounts that are not otherwise in the room cache. */
+    private void preloadRoomMentionStyles(@Nullable String rawText) {
+        for (String mentionedId : RoomMentionText.mentionedUserIds(rawText)) {
+            if (roomMentionStyleLoaded.contains(mentionedId)
+                    || !roomMentionStyleLoading.add(mentionedId)) continue;
+            final AppContainer container;
+            try {
+                container = ContainerProvider.from(this);
+            } catch (Exception error) {
+                roomMentionStyleLoading.remove(mentionedId);
+                continue;
+            }
+            container.getIoExecutor().execute(() -> {
+                try {
+                    Result<AuthDtos.UserDto> profile =
+                            ApiCall.execute(container.getUserApi().getUser(mentionedId));
+                    if (profile != null && profile.success && profile.data != null) {
+                        AuthDtos.UserDto user = profile.data;
+                        RoomChatDecoration decoration = roomChatDecorationCache.get(mentionedId);
+                        if (decoration == null) decoration = new RoomChatDecoration();
+                        decoration.userId = mentionedId;
+                        decoration.displayName = user.displayName != null && !user.displayName.trim().isEmpty()
+                                ? user.displayName.trim() : user.username;
+                        decoration.nameStyle = user.nameStyle;
+                        roomChatDecorationCache.put(mentionedId, decoration);
+                        roomMentionStyleLoaded.add(mentionedId);
+                        runOnUiThread(() -> {
+                            if (!isFinishing() && !isDestroyed()) refreshRoomChatMentionRows();
+                        });
+                    }
+                } finally {
+                    roomMentionStyleLoading.remove(mentionedId);
+                }
+            });
+        }
     }
 
     /** Room-local agency identity for the chat name chip. */
@@ -3154,7 +3245,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             if (vipChip != null) vipChip.setVisibility(View.GONE);
         }
         if (meta != null) meta.setVisibility(View.GONE);
-        line.setText(text != null ? text : "");
+        line.setTag(R.id.tag_room_chat_raw_text, text != null ? text : "");
+        RoomMentionText.setText(line, text, roomMentionStyles());
+        preloadRoomMentionStyles(text);
         if (giftIcon != null) {
             if (giftIconUrl != null && !giftIconUrl.isEmpty()) {
                 giftIcon.setVisibility(View.VISIBLE);
@@ -3258,6 +3351,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
 
     private static final class RoomChatDecoration {
         String userId;
+        String displayName;
+        java.util.Map<String, Object> nameStyle;
         String agencyId;
         String agencyName;
         String agencyRole;
@@ -3274,6 +3369,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     private final java.util.Map<String, RoomChatDecoration> roomChatDecorationCache =
             new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Set<String> roomChatDecorationLoading =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.Set<String> roomMentionStyleLoading =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.Set<String> roomMentionStyleLoaded =
             java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private void bindRoomChatDecorations(@NonNull View row, @NonNull String userId, int fallbackVip) {
@@ -3296,6 +3395,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             Result<AuthDtos.UserDto> profile = ApiCall.execute(container.getUserApi().getUser(userId));
             if (profile != null && profile.success && profile.data != null) {
                 AuthDtos.UserDto user = profile.data;
+                decoration.displayName = user.displayName != null && !user.displayName.trim().isEmpty()
+                        ? user.displayName.trim() : user.username;
+                decoration.nameStyle = user.nameStyle;
+                roomMentionStyleLoaded.add(userId);
                 if (user.agency != null) {
                     decoration.agencyId = user.agency.id;
                     decoration.agencyName = user.agency.name;
@@ -3360,6 +3463,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             roomChatDecorationLoading.remove(userId);
             roomChatDecorationCache.put(userId, decoration);
             runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) refreshRoomChatMentionRows();
                 if (!isFinishing() && !isDestroyed() && row.getParent() != null) {
                     // Rebind the sender avatar with the server-confirmed equipped frame.
                     // This also replaces stale/mislabelled frameUrl values from old room events.
@@ -3812,7 +3916,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             } else if ("@ منشن".equals(t)) {
                 String displayName = name != null && !name.trim().isEmpty()
                         ? name.trim() : "مستخدم";
-                String mention = "@" + displayName + " ";
+                String mention = RoomMentionText.token(userId, displayName);
                 focusRoomChatComposer(mention, mention.length());
             } else if ("دعوة للمايك".equals(t)) {
                 viewModel.inviteSeat(roomId, userId);
@@ -10074,7 +10178,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         });
         sheet.findViewById(R.id.actAt).setOnClickListener(v -> {
             dialog.dismiss();
-            String mention = "@" + (name != null ? name : "") + " ";
+            String mention = RoomMentionText.token(userId, name);
             focusRoomChatComposer(mention, mention.length());
         });
         sheet.findViewById(R.id.actReport).setOnClickListener(v -> {
