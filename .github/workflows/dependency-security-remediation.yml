@@ -84,7 +84,7 @@ jobs:
           gradle --no-daemon :app:dependencies --write-locks
           cd ..
           git add backend/package-lock.json
-          find android -type f \\( -name 'gradle.lockfile' -o -name 'buildscript-gradle.lockfile' \\) -print0 | xargs -0 -r git add --
+          find android -type f \( -name 'gradle.lockfile' -o -name 'buildscript-gradle.lockfile' \) -print0 | xargs -0 -r git add --
           if ! git diff --cached --quiet; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -167,7 +167,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p security-audit-results
-          mapfile -t gradle_locks < <(find android -type f \\( -name 'gradle.lockfile' -o -name 'buildscript-gradle.lockfile' \\) -print)
+          mapfile -t gradle_locks < <(find android -type f \( -name 'gradle.lockfile' -o -name 'buildscript-gradle.lockfile' \) -print)
           if [ "${#gradle_locks[@]}" -eq 0 ]; then
             echo "::error::Gradle dependency lockfiles were not generated; refusing to report an empty Android audit."
             exit 1
