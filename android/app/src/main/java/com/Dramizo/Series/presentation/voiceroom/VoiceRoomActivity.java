@@ -999,10 +999,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             android.util.Log.w("VoiceRoom", "Relationship effect overlay unavailable", e);
         }
         audienceAdapter = new RecentJoinersAdapter(member ->
-                showUserCard(member.userId, member.displayName, member.avatarUrl,
-                        member.vipBadgeUrl,
-                        isAgencyRoom ? member.hostBadgeUrl : null,
-                        member.vipLevel, member.userLevel));
+                showChatUserActions(binding.recyclerRecentJoiners, member.userId,
+                        member.displayName, member.avatarUrl,
+                        isAgencyRoom ? member.hostBadgeUrl : member.vipBadgeUrl,
+                        member.vipLevel, member.userLevel, null, null));
         binding.recyclerRecentJoiners.setLayoutManager(
                 new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
         binding.recyclerRecentJoiners.setAdapter(audienceAdapter);
@@ -3911,10 +3911,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         if ((canKickUsers || canBanUsers || isPlatformManager() || isPlatformAdmin() || isPlatformSuper()) && canTarget) {
             menu.getMenu().add(0, i++, 0, "طرد / إخراج");
         }
-        if ((canBanUsers || isPlatformManager() || isPlatformSuper()) && canTarget) {
+        if ((canBanUsers || isPlatformAdmin() || isPlatformSuper()) && canTarget) {
             menu.getMenu().add(0, i++, 0, "حظر من الروم");
         }
-        if (canBanUsers || isPlatformManager() || isPlatformSuper()) {
+        if (canBanUsers || isPlatformAdmin() || isPlatformSuper()) {
             menu.getMenu().add(0, i++, 0, "القائمة السوداء للروم");
         }
         // Platform-level account actions are available directly from the tapped profile/chat row.
@@ -8418,10 +8418,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 holder.itemView.setOnClickListener(v -> {
                     dialog.dismiss();
                     if (uid != null && !uid.isEmpty()) {
-                        showUserCard(uid, name, avatar,
-                                frame,
-                                isAgencyRoom ? frame : null,
-                                vip, Math.max(1, level));
+                        showChatUserActions(holder.itemView, uid, name, avatar,
+                                frame, vip, Math.max(1, level), null, null);
                     }
                 });
             }
@@ -10301,7 +10299,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     }
 
     private void showRoomBanDialog(String userId, @Nullable String displayName) {
-        if (!canBanUsers || roomId == null || userId == null || userId.isEmpty()) return;
+        if (!(canBanUsers || isPlatformAdmin() || isPlatformSuper())
+                || roomId == null || userId == null || userId.isEmpty()) return;
         String name = displayName == null || displayName.trim().isEmpty()
                 ? "هذا المستخدم" : displayName.trim();
         new AlertDialog.Builder(this)
@@ -10317,7 +10316,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     }
 
     private void showTimedBanDialog(String userId) {
-        if (!canBanUsers || roomId == null || userId == null || userId.isEmpty()) return;
+        if (!(canBanUsers || isPlatformAdmin() || isPlatformSuper())
+                || roomId == null || userId == null || userId.isEmpty()) return;
         String[] durations = {"10 دقائق", "30 دقيقة", "150 يوماً"};
         int[] minutes = {10, 30, 150 * 24 * 60};
         AuraDialogHelper.list(this, "مدة الحظر من الروم", durations, which -> {
@@ -10328,7 +10328,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
 
     /** Show active room blacklist entries and allow authorized staff to unban a user. */
     private void showRoomBlacklist() {
-        if (roomId == null || !(canBanUsers || isPlatformManager() || isPlatformSuper())) return;
+        if (roomId == null || !(canBanUsers || isPlatformAdmin() || isPlatformSuper())) return;
         final String requestedRoomId = roomId;
         AppContainer c = ContainerProvider.from(this);
         c.getIoExecutor().execute(() -> {
