@@ -10330,7 +10330,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     private void showRoomBlacklist() {
         if (roomId == null || !(canBanUsers || isPlatformManager() || isPlatformSuper())) return;
         final String requestedRoomId = roomId;
-        com.Dramizo.Series.di.Container c = ContainerProvider.from(this);
+        AppContainer c = ContainerProvider.from(this);
         c.getIoExecutor().execute(() -> {
             Result<RoomDtos.RoomBanListResult> result = c.getRoomRepository().listBans(requestedRoomId);
             runOnUiThread(() -> {
@@ -10370,7 +10370,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                                     })
                                     .show();
                         })
-                        .setNegativeButton(R.string.close, null)
+                        .setNegativeButton("إغلاق", null)
                         .show();
             });
         });
