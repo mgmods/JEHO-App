@@ -63,6 +63,9 @@ jobs:
         run: npm run build
 
   build-and-publish:
+    # Never publish/retag the approved image on a normal source push.
+    # Candidate builds require an explicit workflow_dispatch.
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     needs: checks
     outputs:
       image_digest: ${{ steps.push.outputs.digest }}
@@ -103,7 +106,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
   deploy-jeho-own:
-    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_to_cumin == true) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_cumin == true }}
     needs: build-and-publish
     runs-on: ubuntu-24.04
     timeout-minutes: 15
