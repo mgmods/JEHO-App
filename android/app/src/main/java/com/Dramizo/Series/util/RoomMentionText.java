@@ -32,9 +32,16 @@ public final class RoomMentionText {
     private RoomMentionText() {}
 
     public static String token(String userId, String displayName) {
-        String name = displayName == null ? "" : displayName.trim();
+        String name = cleanMentionName(displayName);
         String id = userId == null ? "" : userId.trim();
         return name.isEmpty() ? "" : START + id + SEPARATOR + name + END + " ";
+    }
+
+    /** A mention is presented as a person's display name, never as an @handle or transport ID. */
+    private static String cleanMentionName(String value) {
+        if (value == null) return "";
+        String name = value.trim().replaceAll("^[\\s@]+", "");
+        return name.replaceAll("[\\u2060\\u2062\\u2063]", "").trim();
     }
 
     public static void setText(
@@ -70,6 +77,12 @@ public final class RoomMentionText {
                 }
             }
         }
+        // A malformed/legacy message may contain a raw account UUID outside a complete
+        // mention token. UUIDs are transport identifiers, not chat text: never display them.
+        source = source.replaceAll(
+                "(?i)\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b",
+                "");
+
         SpannableStringBuilder rendered = new SpannableStringBuilder();
         List<MentionSpan> animated = new ArrayList<>();
         long animationDuration = 3200L;
@@ -92,7 +105,7 @@ public final class RoomMentionText {
                     String suffix = source.substring(separator + SEPARATOR.length());
                     String recoveredName = displayNamesById == null ? null : displayNamesById.get(userId);
                     if (recoveredName != null && !recoveredName.trim().isEmpty()) {
-                        String safeName = recoveredName.trim();
+                        String safeName = cleanMentionName(recoveredName);
                         appendMention(rendered, animated, safeName,
                                 stylesByName == null ? null : stylesByName.get("id:" + userId));
                         if (suffix.startsWith(safeName)) {
@@ -113,11 +126,12 @@ public final class RoomMentionText {
                 continue;
             }
             String userId = source.substring(nameStart, separator).trim();
-            String name = source.substring(separator + SEPARATOR.length(), end).trim();
+            String name = cleanMentionName(
+                    source.substring(separator + SEPARATOR.length(), end));
             if (name.isEmpty() && displayNamesById != null) {
-                name = displayNamesById.get(userId);
+                name = cleanMentionName(displayNamesById.get(userId));
             }
-            if (name != null && !name.trim().isEmpty()) {
+            if (!name.isEmpty()) {
                 Map<String, Object> style = null;
                 if (stylesByName != null && !userId.isEmpty()) style = stylesByName.get("id:" + userId);
                 if (style == null && stylesByName != null) style = stylesByName.get(key(name));
