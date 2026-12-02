@@ -106,6 +106,11 @@ public class RoomJoinGateActivity extends AppCompatActivity {
     }
 
     private void openLiveRoom(String roomId, String password, @Nullable String displayRoomId) {
+        // Start the authenticated join before VoiceRoomActivity inflates its large room UI.
+        // VoiceRoomActivity adopts this in-flight result instead of waiting for a second
+        // network round trip after its first frame. Active-room resumes are ignored by
+        // RoomJoinPrefetch, so this does not create duplicate joins for minimized rooms.
+        com.Dramizo.Series.util.RoomJoinPrefetch.begin(this, roomId, password);
         Intent i = new Intent(this, VoiceRoomActivity.class);
         i.putExtra(VoiceRoomActivity.EXTRA_ROOM_ID, roomId);
         i.putExtra(VoiceRoomActivity.EXTRA_IS_HOST, false);
