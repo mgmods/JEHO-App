@@ -10267,11 +10267,14 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     runOnUiThread(() -> {
                         if (!dialog.isShowing() || actBan == null) return;
                         actBan.setVisibility(View.VISIBLE);
+                        // A failed status lookup must not leave the ban action permanently disabled.
+                        // The server's ban endpoint upserts the room-ban record and still enforces
+                        // moderator authorization, so offering the normal confirmation is safe.
                         actBan.setEnabled(true);
-                        actBan.setText(banned ? "رفع الحظر" : "حظر من الروم");
+                        actBan.setText(statusKnown && banned ? "رفع الحظر" : "حظر من الروم");
                         actBan.setOnClickListener(v -> {
                             dialog.dismiss();
-                            if (banned) {
+                            if (statusKnown && banned) {
                                 viewModel.unbanUser(roomId, targetId);
                             } else {
                                 showRoomBanDialog(targetId, targetName);
@@ -11553,6 +11556,13 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         handler.postDelayed(coalescedRoomRefresh, delay);
     }
 
+    /** Apply authoritative seat-capacity changes without the normal refresh throttle. */
+    private void requestRoomRefreshNow() {
+        if (roomId == null || exiting) return;
+        handler.removeCallbacks(coalescedRoomRefresh);
+        roomRefreshPending = false;
+        coalescedRoomRefresh.run();
+    }
     private void scheduleSupporterRefresh(long delayMs) {
         if (roomId == null || exiting) return;
         handler.removeCallbacks(supporterRefresh);
@@ -18189,9 +18199,11 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                         0, 1);
             }
             requestRoomRefresh(true);
+        } else if ("room:seats_resized".equals(event)) {
+            // Seat count is a live layout change; bypass the generic 1.5s refresh throttle.
+            requestRoomRefreshNow();
         } else if ("room:staff_updated".equals(event)
                 || "room:seat_locked".equals(event)
-                || "room:seats_resized".equals(event)
                 || "room:lock_changed".equals(event)) {
             // Permissions / layout / password — pull full snapshot immediately.
             requestRoomRefresh(true);

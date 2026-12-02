@@ -112,9 +112,12 @@ test('permanent room ban is stored without expiry and removes current room acces
   };
   service.leave = async () => ({ left: true });
   service.memberIdentity = async (userId: string) => ({ userId, displayName: 'Blocked user' });
-  service.emitRoomEventToUser = () => undefined;
+  const emitted: any[] = [];
+  service.emitRoomEventToUser = (_roomId: string, _userId: string, event: string, payload: any) => {
+    emitted.push({ event, payload });
+  };
   service.realtimeGateway = {
-    emitToUser: () => undefined,
+    emitToUser: (_userId: string, event: string, payload: any) => emitted.push({ event, payload }),
     ejectUserFromRoom: async () => undefined,
     broadcastRoomPresence: async () => undefined,
   };
@@ -133,4 +136,40 @@ test('permanent room ban is stored without expiry and removes current room acces
   assert.equal(savedBans[0].expiresAt, null);
   assert.equal(result.expiresAt, null);
   assert.equal(result.userId, 'user-1');
+  assert.equal(emitted.find((event) => event.event === 'room:banned')?.payload.reason,
+    'تم حظرك من هذه الغرفة حتى يرفع المشرف الحظر');
+  assert.equal(emitted.find((event) => event.event === 'moderation:force_exit')?.payload.reason,
+    'تم حظرك من هذه الغرفة حتى يرفع المشرف الحظر');
+});
+
+test('room kick clears room access and sends a readable Arabic notice instead of an internal reason code', async () => {
+  const events: any[] = [];
+  let leaveCalled = false;
+  const service: any = Object.create(RoomsService.prototype);
+  service.assertModeratorPermission = async () => undefined;
+  service.assertCanTargetUser = async () => undefined;
+  service.leave = async () => { leaveCalled = true; return { left: true }; };
+  service.memberIdentity = async (userId: string) => ({ userId, displayName: 'Kicked user' });
+  service.emitRoomEventToUser = (_roomId: string, _userId: string, event: string, payload: any) => {
+    events.push({ event, payload });
+  };
+  service.realtimeGateway = {
+    emitToUser: (_userId: string, event: string, payload: any) => events.push({ event, payload }),
+    ejectUserFromRoom: async () => undefined,
+    broadcastRoomPresence: async () => undefined,
+  };
+  service.ejectRtcUser = async () => true;
+  service.recordAgencyModerationAction = async () => undefined;
+
+  const result = await service.kick('room-1', 'moderator-1', {
+    userId: 'user-1',
+    reason: 'moderator_kick',
+  });
+
+  assert.equal(leaveCalled, true);
+  assert.equal(result.kicked, true);
+  assert.equal(events.find((event) => event.event === 'room:kicked')?.payload.reason,
+    'تم إخراجك من الغرفة بواسطة المشرف');
+  assert.equal(events.find((event) => event.event === 'moderation:force_exit')?.payload.reason,
+    'تم إخراجك من الغرفة بواسطة المشرف');
 });

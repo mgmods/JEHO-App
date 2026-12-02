@@ -434,7 +434,7 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
       .leftJoinAndSelect('withdraw.user', 'user')
       .where('withdraw.method = :method', { method: 'agent' })
       .andWhere(
-        '(withdraw.agentId = :agentId OR CAST(withdraw."payoutDetails" AS jsonb)->>\'agentId\' = :agentId OR CAST(withdraw."payoutDetails" AS jsonb)->>\'agentUserId\' = :agentUserId)',
+        "(withdraw.agentId = CAST(:agentId AS uuid) OR CAST(withdraw.\"payoutDetails\" AS jsonb)->>'agentId' = CAST(:agentId AS text) OR CAST(withdraw.\"payoutDetails\" AS jsonb)->>'agentUserId' = CAST(:agentUserId AS text))",
         { agentId: agent.id, agentUserId },
       )
       .orderBy('withdraw.createdAt', 'DESC')
@@ -610,15 +610,24 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
     });
     if (!req || req.method !== 'agent') throw new NotFoundException('طلب السحب غير موجود');
     const details = (req.payoutDetails || {}) as Record<string, any>;
-    const assignedAgent = req.agentId
+    // Prefer the normalized FK, but fall back to the legacy payout snapshot
+    // when an old/stale agentId no longer resolves. This keeps historical
+    // receipts accessible without broadening who is authorized to read them.
+    let assignedAgent = req.agentId
       ? await this.agentsRepo.findOne({ where: { id: req.agentId }, relations: { user: true } })
-      : await this.agentsRepo.findOne({
-          where: [
-            ...(details.agentId ? [{ id: String(details.agentId) }] : []),
-            { userId: String(details.agentUserId || '') },
-          ],
+      : null;
+    if (!assignedAgent) {
+      const legacyAgentConditions = [
+        ...(details.agentId ? [{ id: String(details.agentId) }] : []),
+        ...(details.agentUserId ? [{ userId: String(details.agentUserId) }] : []),
+      ];
+      if (legacyAgentConditions.length) {
+        assignedAgent = await this.agentsRepo.findOne({
+          where: legacyAgentConditions,
           relations: { user: true },
         });
+      }
+    }
     // The requester, the specifically assigned agent, and the super admin
     // may read the immutable receipt snapshot and operation timeline.
     const actor = req.userId === userId

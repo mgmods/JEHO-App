@@ -216,3 +216,63 @@ describe('JEHO agent withdrawal end-to-end lifecycle', () => {
     assert.equal(rejectedNotice?.data?.adminMessage, undefined, 'rejection must not create Admin Messages');
   });
 });
+
+
+describe('JEHO agent withdrawal detail lookup', () => {
+  it('falls back to the legacy assigned-agent snapshot when the normalized agent FK is stale', async () => {
+    const requester = {
+      id: 'requester-1',
+      publicId: '10001',
+      username: 'requester',
+      displayName: 'Requester',
+    } as User;
+    const agentUser = {
+      id: 'agent-user-1',
+      publicId: '20001',
+      username: 'agent',
+      displayName: 'Agent',
+    } as User;
+    const assignedAgent = {
+      id: 'agent-current',
+      userId: agentUser.id,
+      user: agentUser,
+    } as RechargeAgent;
+    const createdAt = new Date('2026-12-01T10:00:00.000Z');
+    const req = {
+      id: 'withdraw-legacy-1',
+      method: 'agent',
+      status: WithdrawStatus.PENDING,
+      userId: requester.id,
+      user: requester,
+      agentId: 'stale-agent-fk',
+      diamonds: 10000,
+      amountFiat: 10,
+      currency: 'USD',
+      payoutDetails: { agentUserId: agentUser.id },
+      createdAt,
+      updatedAt: createdAt,
+      adminNote: null,
+    } as unknown as WithdrawRequest;
+
+    const service = Object.create(RechargeAgentsService.prototype) as any;
+    service.withdrawRepo = { findOne: async () => req };
+    service.agentsRepo = {
+      findOne: async (options: any) => {
+        if (options?.where?.id === 'stale-agent-fk') return null;
+        if (Array.isArray(options?.where) &&
+            options.where.some((condition: any) => condition.userId === agentUser.id)) {
+          return assignedAgent;
+        }
+        return null;
+      },
+    };
+    service.dataSource = {
+      getRepository: () => ({ findOne: async () => agentUser }),
+    };
+
+    const details = await service.getUserWithdrawDetails(agentUser.id, req.id);
+    assert.equal(details.id, req.id);
+    assert.equal(details.agent?.id, agentUser.id);
+    assert.equal(details.conversationTargetUserId, agentUser.id);
+  });
+});
