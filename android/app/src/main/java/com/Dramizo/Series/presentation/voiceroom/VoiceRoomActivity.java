@@ -8418,7 +8418,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 holder.itemView.setOnClickListener(v -> {
                     dialog.dismiss();
                     if (uid != null && !uid.isEmpty()) {
-                        showChatUserActions(holder.itemView, uid, name, avatar,
+                        showChatUserActions(binding.getRoot(), uid, name, avatar,
                                 frame, vip, Math.max(1, level), null, null);
                     }
                 });
@@ -14855,8 +14855,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                                     ? payload.get("event").getAsString() : null;
                             JsonObject innerPayload = payload.has("payload") && payload.get("payload").isJsonObject()
                                     ? payload.getAsJsonObject("payload") : null;
-                            // The room listener handles events while joined; this direct
-                            // delivery is a fallback for a stale/missing room subscription only.
+                            // The room listener handles ordinary events while joined. Forced
+                            // seat removal is also processed from this direct target delivery.
                             boolean forcedSeatRemoval = "room:seat_left".equals(innerEvent)
                                     && innerPayload != null
                                     && innerPayload.has("forced")
