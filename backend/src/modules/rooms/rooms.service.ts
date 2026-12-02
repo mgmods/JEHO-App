@@ -4201,7 +4201,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     // join() and issueZegoToken() until an authorized moderator explicitly unbans it.
     const expiresAt = permanent
       ? null
-      : new Date(Date.now() + dto.durationMinutes * 60 * 1000);
+      : new Date(Date.now() + (dto.durationMinutes ?? 0) * 60 * 1000);
     const existing = await this.bansRepo.findOne({
       where: { roomId, userId: dto.userId },
     });
