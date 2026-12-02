@@ -988,6 +988,30 @@ public class RechargeAgentActivity extends ThemedActivity {
     }
 
     @SuppressWarnings("unchecked")
+    private static String firstOf(Map<?, ?> map, String... keys) {
+        if (map == null || keys == null) return "";
+        for (String key : keys) {
+            Object value = map.get(key);
+            if (value != null) {
+                String s = String.valueOf(value).trim();
+                if (!s.isEmpty() && !"—".equals(s)) return s;
+            }
+        }
+        return "";
+    }
+
+    private static String statusLabel(String status) {
+        if (status == null) return "غير معروف";
+        switch (status.toLowerCase(Locale.US)) {
+            case "pending": return "قيد الانتظار";
+            case "approved": return "مقبول";
+            case "paid": return "تم الدفع";
+            case "rejected": return "مرفوض";
+            case "cancelled": return "ملغى";
+            default: return status;
+        }
+    }
+
     private static Map<?, ?> mapOf(Object o) {
         if (o instanceof Map) return (Map<?, ?>) o;
         return new HashMap<>();
