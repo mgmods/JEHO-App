@@ -10267,11 +10267,14 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     runOnUiThread(() -> {
                         if (!dialog.isShowing() || actBan == null) return;
                         actBan.setVisibility(View.VISIBLE);
+                        // A failed status lookup must not leave the ban action permanently disabled.
+                        // The server's ban endpoint upserts the room-ban record and still enforces
+                        // moderator authorization, so offering the normal confirmation is safe.
                         actBan.setEnabled(true);
-                        actBan.setText(banned ? "رفع الحظر" : "حظر من الروم");
+                        actBan.setText(statusKnown && banned ? "رفع الحظر" : "حظر من الروم");
                         actBan.setOnClickListener(v -> {
                             dialog.dismiss();
-                            if (banned) {
+                            if (statusKnown && banned) {
                                 viewModel.unbanUser(roomId, targetId);
                             } else {
                                 showRoomBanDialog(targetId, targetName);
