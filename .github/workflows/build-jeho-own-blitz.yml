@@ -39,6 +39,7 @@ jobs:
             ghcr.io/mgmods/jeho-own-backend:mg-jeho-${{ github.sha }}
             ghcr.io/mgmods/jeho-own-backend:blitz
             ghcr.io/mgmods/jeho-own-backend:blitz-${{ github.sha }}
+            ghcr.io/mgmods/jeho-own-backend:mg-jeho-9e559c2d3d8f38c37c4489a7c41cd0632930ccb3
           labels: |
             org.opencontainers.image.source=https://github.com/mgmods/JEHO-App
             org.opencontainers.image.revision=${{ github.sha }}
