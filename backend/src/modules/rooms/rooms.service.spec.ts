@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { SeatStatus } from '../../database/entities/room-seat.entity';
+import { Room } from '../../database/entities/room.entity';
+import { RoomSeat, SeatStatus } from '../../database/entities/room-seat.entity';
 import { RoomsService } from './rooms.service';
 
 function serviceWithSeats(seats: any[]) {
@@ -44,4 +45,55 @@ test('self mic mute and unmute keep seat status synchronized with mute flags', a
   await (service as any).setMic('room-1', 'user-1', false);
   assert.equal(seat.isMuted, false);
   assert.equal(seat.status, SeatStatus.OCCUPIED);
+});
+
+
+test('reopening a room preserves the persisted smaller seat count and removes stale empty seats', async () => {
+  const room: any = { id: 'room-1', seatCount: 11 };
+  const seats: any[] = Array.from({ length: 31 }, (_, seatIndex) => ({
+    roomId: 'room-1',
+    seatIndex,
+    isHostSeat: seatIndex === 0,
+    userId: seatIndex === 0 ? 'host-1' : null,
+    status: seatIndex === 0 ? SeatStatus.OCCUPIED : SeatStatus.EMPTY,
+    isMuted: false,
+    isModeratorMuted: false,
+  }));
+  const seatsRepo = {
+    find: async () => seats,
+    create: (value: any) => ({ ...value }),
+    save: async (value: any) => value,
+    remove: async (rows: any[]) => {
+      for (const row of rows) {
+        const index = seats.indexOf(row);
+        if (index >= 0) seats.splice(index, 1);
+      }
+    },
+  };
+  const roomsRepo = {
+    findOne: async () => room,
+    save: async (value: any) => Object.assign(room, value),
+  };
+  const manager = {
+    query: async () => undefined,
+    getRepository: (entity: any) => entity === RoomSeat ? seatsRepo : roomsRepo,
+    update: async (_entity: any, criteria: any, patch: any) => {
+      for (const seat of seats) {
+        if (seat.roomId === criteria.roomId && seat.userId === criteria.userId) {
+          Object.assign(seat, patch);
+        }
+      }
+    },
+  };
+  const service: any = Object.create(RoomsService.prototype);
+  service.dataSource = {
+    transaction: async (callback: (value: any) => Promise<any>) => callback(manager),
+  };
+
+  await service.occupyHostSeat('room-1', 'host-1');
+
+  assert.equal(room.seatCount, 11);
+  assert.equal(seats.length, 11);
+  assert.deepEqual(seats.map((seat) => seat.seatIndex), Array.from({ length: 11 }, (_, i) => i));
+  assert.equal(seats[0].userId, 'host-1');
 });
