@@ -448,6 +448,16 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   private async buildJoinPayload(userId: string, roomId: string, hostId: string) {
     const user = await this.usersRepo.findOne({ where: { id: userId } });
     const profile = await this.profilesRepo.findOne({ where: { userId } });
+    // Room presence payloads must carry the active recharge-agent capability too;
+    // otherwise seat/chat clients cannot render the configured identity until a
+    // separate profile request happens.
+    const activeRechargeAgentRows = await this.profilesRepo.manager.query(
+      `SELECT 1 FROM recharge_agents
+        WHERE "userId" = $1 AND status = 'active'
+        LIMIT 1`,
+      [userId],
+    );
+    const isRechargeAgent = activeRechargeAgentRows.length > 0;
     // Resolve approved agency identity independently from room staff permissions.
     // Legacy supporter-club relation is not part of the current schema.
     const agencyClub = null;
@@ -604,6 +614,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     return {
       userId,
       agencyClub,
+      isRechargeAgent,
       username: mysteriousMode ? 'mysterious_man' : (user?.username || displayName),
       displayName,
       avatarUrl,
