@@ -14862,12 +14862,14 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                                     && innerPayload.has("forced")
                                     && !innerPayload.get("forced").isJsonNull()
                                     && innerPayload.get("forced").getAsBoolean();
+                            boolean targetEnforcementEvent = forcedSeatRemoval
+                                    || "room:kicked".equals(innerEvent)
+                                    || "room:banned".equals(innerEvent);
                             if (innerEvent != null && innerPayload != null
                                     && (!RealtimeClient.getInstance().isJoinedRoom(roomId)
-                                    || forcedSeatRemoval)) {
-                                // Forced seat removal is also delivered directly to the target.
-                                // Process that fallback even if the room socket reports joined;
-                                // a stale room subscription must not leave the target publishing.
+                                    || targetEnforcementEvent)) {
+                                // Direct target delivery must enforce seat removal, kick, and ban
+                                // even when a stale socket still reports the room as joined.
                                 handleRoomEvent(innerEvent, innerPayload, null, null);
                             }
                             return;
