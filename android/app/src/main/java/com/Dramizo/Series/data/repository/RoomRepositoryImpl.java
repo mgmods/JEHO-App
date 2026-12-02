@@ -350,7 +350,11 @@ public class RoomRepositoryImpl implements RoomRepository {
         Map<String, Object> body = new HashMap<>();
         body.put("userId", userId);
         if (reason != null) body.put("reason", reason);
-        if (durationMinutes != null) body.put("durationMinutes", durationMinutes);
+        if (durationMinutes == null || durationMinutes <= 0) {
+            body.put("permanent", true);
+        } else {
+            body.put("durationMinutes", durationMinutes);
+        }
         return ApiCall.execute(api.ban(id, body));
     }
 
