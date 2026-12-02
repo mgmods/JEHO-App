@@ -201,3 +201,5 @@ jobs:
 # 2026-12-01: second fresh Ghaymah image tag requested because the dashboard remains unavailable.
 
 # 2026-12-01: rebuild Ghaymah candidate after the recharge-agent badge Android compile fix.
+
+# 2026-12-02: user-requested fresh immutable Ghaymah rebuild; publish candidate only, do not deploy.
