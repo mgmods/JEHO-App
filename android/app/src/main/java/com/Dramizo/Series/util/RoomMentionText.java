@@ -41,6 +41,18 @@ public final class RoomMentionText {
             TextView view,
             String raw,
             Map<String, Map<String, Object>> stylesByName) {
+        setText(view, raw, stylesByName, null);
+    }
+
+    /**
+     * Renders complete and legacy/truncated mention tokens. A damaged token must
+     * never leak the internal account UUID into the public room chat.
+     */
+    public static void setText(
+            TextView view,
+            String raw,
+            Map<String, Map<String, Object>> stylesByName,
+            Map<String, String> displayNamesById) {
         if (view == null) return;
         Object previous = view.getTag(R.id.tag_vip_name_animator);
         if (previous instanceof ValueAnimator) {
@@ -62,16 +74,47 @@ public final class RoomMentionText {
             rendered.append(source, cursor, start);
             int nameStart = start + START.length();
             int end = source.indexOf(END, nameStart);
-            if (end < 0) {
-                // Incomplete token: hide the control character and preserve readable text.
-                rendered.append(source.substring(nameStart));
-                break;
-            }
             int separator = source.indexOf(SEPARATOR, nameStart);
-            String userId = separator >= 0 && separator < end
-                    ? source.substring(nameStart, separator) : "";
-            String name = source.substring(separator >= 0 && separator < end
-                    ? separator + SEPARATOR.length() : nameStart, end);
+            String userId = separator >= 0 && (end < 0 || separator < end)
+                    ? source.substring(nameStart, separator).trim() : "";
+
+            String name;
+            if (end >= 0) {
+                name = source.substring(
+                        separator >= 0 && separator < end
+                                ? separator + SEPARATOR.length() : nameStart,
+                        end).trim();
+                cursor = end + END.length();
+            } else {
+                // Old RTC payloads may lose the closing marker. Resolve the ID
+                // against room/profile cache, and consume only the matched name.
+                String resolved = userId.isEmpty() || displayNamesById == null
+                        ? null : displayNamesById.get(userId);
+                int nameStartAfterSeparator = separator >= 0
+                        ? separator + SEPARATOR.length() : nameStart;
+                if (resolved != null && !resolved.trim().isEmpty()) {
+                    name = resolved.trim();
+                    String remainder = source.substring(nameStartAfterSeparator);
+                    cursor = remainder.startsWith(name)
+                            ? nameStartAfterSeparator + name.length()
+                            : source.length();
+                } else if (separator >= 0) {
+                    String remainder = source.substring(nameStartAfterSeparator);
+                    int split = firstWhitespace(remainder);
+                    if (split > 0) {
+                        name = remainder.substring(0, split);
+                        cursor = nameStartAfterSeparator + split;
+                    } else {
+                        name = "مستخدم";
+                        cursor = source.length();
+                    }
+                } else {
+                    name = resolved == null || resolved.trim().isEmpty()
+                            ? "مستخدم" : resolved.trim();
+                    cursor = source.length();
+                }
+            }
+            if (name.isEmpty()) name = "مستخدم";
             int spanStart = rendered.length();
             rendered.append(name);
             int spanEnd = rendered.length();
@@ -84,7 +127,6 @@ public final class RoomMentionText {
                 animated.add(span);
                 animationDuration = Math.max(animationDuration, span.duration());
             }
-            cursor = end + END.length();
         }
 
         view.setText(rendered);
@@ -115,6 +157,14 @@ public final class RoomMentionText {
         }
     }
 
+    private static int firstWhitespace(String value) {
+        if (value == null) return -1;
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isWhitespace(value.charAt(i))) return i;
+        }
+        return -1;
+    }
+
     public static List<String> mentionedUserIds(String raw) {
         List<String> ids = new ArrayList<>();
         if (raw == null || raw.isEmpty()) return ids;
@@ -124,12 +174,17 @@ public final class RoomMentionText {
             if (start < 0) break;
             int nameStart = start + START.length();
             int end = raw.indexOf(END, nameStart);
-            if (end < 0) break;
             int separator = raw.indexOf(SEPARATOR, nameStart);
-            if (separator >= 0 && separator < end) {
+            if (separator >= 0 && (end < 0 || separator < end)) {
                 String id = raw.substring(nameStart, separator).trim();
                 if (!id.isEmpty() && !ids.contains(id)) ids.add(id);
+            } else if (end < 0) {
+                String tail = raw.substring(nameStart);
+                int split = firstWhitespace(tail);
+                String id = (split >= 0 ? tail.substring(0, split) : tail).trim();
+                if (!id.isEmpty() && !ids.contains(id)) ids.add(id);
             }
+            if (end < 0) break;
             cursor = end + END.length();
         }
         return ids;
