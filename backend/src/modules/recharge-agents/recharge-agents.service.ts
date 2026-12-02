@@ -967,6 +967,62 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  async adminListWithdraws(limit = 100) {
+    const safeLimit = Math.min(200, Math.max(1, Number(limit) || 100));
+    const rows = await this.withdrawRepo
+      .createQueryBuilder('withdraw')
+      .leftJoinAndSelect('withdraw.user', 'user')
+      .leftJoin('recharge_agents', 'agent', 'agent.id = withdraw."agentId"')
+      .leftJoinAndSelect('agent.user', 'agentUser')
+      .where('withdraw.method = :method', { method: 'agent' })
+      .orderBy('withdraw.createdAt', 'DESC')
+      .take(safeLimit)
+      .getMany();
+
+    return {
+      items: rows.map((w) => {
+        const details = (w.payoutDetails || {}) as Record<string, any>;
+        const snapshot = details.receiptSnapshot || null;
+        return {
+          id: w.id,
+          status: w.status,
+          diamonds: Number(w.diamonds),
+          amountFiat: Number(w.amountFiat),
+          currency: w.currency || 'USD',
+          commissionFiat: Number(details.commissionFiat || 0),
+          netPayoutFiat: Number(details.netPayoutFiat || w.amountFiat),
+          receiptNumber: details.receiptNumber || snapshot?.receiptNumber || null,
+          createdAt: w.createdAt,
+          updatedAt: w.updatedAt,
+          agentAcceptedAt: details.agentAcceptedAt || null,
+          paymentConfirmedAt: details.paymentConfirmedAt || null,
+          adminNote: w.adminNote || null,
+          user: w.user ? {
+            id: w.user.id,
+            publicId: w.user.publicId,
+            username: w.user.username,
+            displayName: w.user.displayName,
+            avatarUrl: w.user.avatarUrl,
+          } : null,
+          agent: (agentUser || snapshot) ? {
+            id: agentUser?.id || snapshot?.agentUserId || null,
+            publicId: agentUser?.publicId || snapshot?.agentPublicId || null,
+            username: agentUser?.username || null,
+            displayName: agentUser?.displayName || snapshot?.agentName || 'وكيل شحن',
+            avatarUrl: agentUser?.avatarUrl || null,
+          } : null,
+          receiptSnapshot: snapshot,
+          timeline: [
+            { key: 'created', at: w.createdAt },
+            { key: 'agent_accepted', at: details.agentAcceptedAt || null },
+            { key: 'payment_confirmed', at: details.paymentConfirmedAt || null },
+          ],
+        };
+      }),
+      total: rows.length,
+    };
+  }
+
   async adminListAgents() {
     const items = await this.agentsRepo.find({
       relations: { user: true },
