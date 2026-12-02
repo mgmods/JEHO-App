@@ -4233,7 +4233,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     void this.ejectRtcUser(roomId, dto.userId, 'Banned from voice room');
     void this.realtimeGateway.broadcastRoomPresence(roomId).catch(() => undefined);
     await this.recordAgencyModerationAction(roomId, actorId, dto.userId, 'ban', saved.reason || null, {
-      durationMinutes: permanent ? null : dto.durationMinutes,
+      durationMinutes: permanent ? null : (dto.durationMinutes ?? null),
       permanent,
       expiresAt: saved.expiresAt,
     });
