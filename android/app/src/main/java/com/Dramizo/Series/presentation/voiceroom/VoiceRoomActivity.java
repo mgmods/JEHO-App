@@ -14850,6 +14850,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         if (rt.isJoinedRoom(roomId)) {
             realtimeJoined = true;
             realtimeJoinAttempts = 0;
+            // A prefetched room payload can predate people taking/moving microphones.
+            // Re-read the authoritative seat map whenever this Activity confirms that
+            // its realtime membership is already active (including restore/reconnect).
+            requestRoomRefresh(true);
             return;
         }
         realtimeJoined = false;
@@ -14874,6 +14878,11 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     realtimeJoined = success;
                     if (success) {
                         realtimeJoinAttempts = 0;
+                        // The room:join acknowledgement only confirms socket presence; it
+                        // does not include other users' current mic positions. A fresh API
+                        // snapshot is required so prefetch/stale restore data cannot hide
+                        // speakers who were already seated before this user entered.
+                        requestRoomRefresh(true);
                         return;
                     }
                     // Socket/join blip must NEVER eject — looks like "تم إغلاق التطبيق".
