@@ -136,7 +136,7 @@ test('realtime room leave retains global advertisement membership while another 
 
   const result = await gateway.onRoomLeave(client, { roomId: 'room-1' });
 
-  assert.deepEqual(result, { left: 'room-1', viewerCount: 1 });
+  assert.deepEqual(result, { left: 'room-1', viewerCount: 1, seatFreed: false });
   assert.deepEqual(client.leaveCalls, ['room:room-1']);
   assert.equal(client.data.roomProfiles['room-1'], undefined);
   assert.ok(client.data.roomProfiles['room-2']);
@@ -167,7 +167,7 @@ test('realtime room leave removes the socket and broadcasts the updated count', 
   };
 
   const result = await gateway.onRoomLeave(client, { roomId: 'room-1' });
-  assert.deepEqual(result, { left: 'room-1', viewerCount: 2 });
+  assert.deepEqual(result, { left: 'room-1', viewerCount: 2, seatFreed: false });
   assert.deepEqual(client.leaveCalls, []);
   assert.equal(client.data.roomProfiles['room-1'].userId, 'user-1');
   assert.equal(events.length, 3);
