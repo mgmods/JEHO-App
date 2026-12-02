@@ -73,13 +73,23 @@ public final class RoomMentionText {
             int separator = source.indexOf(SEPARATOR, nameStart);
             if (end < 0) {
                 // Never leak an incomplete internal token / UUID into the public chat.
-                // Recover the real display name from the room/profile cache when possible.
+                // Recover the display name but preserve any readable message suffix after it.
                 if (separator >= nameStart) {
                     String userId = source.substring(nameStart, separator).trim();
+                    String suffix = source.substring(separator + SEPARATOR.length());
                     String recoveredName = displayNamesById == null ? null : displayNamesById.get(userId);
                     if (recoveredName != null && !recoveredName.trim().isEmpty()) {
-                        appendMention(rendered, animated, recoveredName.trim(),
+                        String safeName = recoveredName.trim();
+                        appendMention(rendered, animated, safeName,
                                 stylesByName == null ? null : stylesByName.get("id:" + userId));
+                        if (suffix.startsWith(safeName)) {
+                            rendered.append(suffix.substring(safeName.length()));
+                        } else {
+                            rendered.append(suffix);
+                        }
+                    } else {
+                        // The opaque ID is discarded, while the message text remains visible.
+                        rendered.append(suffix);
                     }
                 }
                 break;
