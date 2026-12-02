@@ -434,7 +434,7 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
       .leftJoinAndSelect('withdraw.user', 'user')
       .where('withdraw.method = :method', { method: 'agent' })
       .andWhere(
-        '(withdraw.agentId = :agentId OR withdraw.payoutDetails->>\'agentId\' = :agentId OR withdraw.payoutDetails->>\'agentUserId\' = :agentUserId)',
+        '(withdraw.agentId = :agentId OR CAST(withdraw."payoutDetails" AS jsonb)->>\'agentId\' = :agentId OR CAST(withdraw."payoutDetails" AS jsonb)->>\'agentUserId\' = :agentUserId)',
         { agentId: agent.id, agentUserId },
       )
       .orderBy('withdraw.createdAt', 'DESC')
