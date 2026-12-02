@@ -3914,6 +3914,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         if ((canBanUsers || isPlatformManager() || isPlatformSuper()) && canTarget) {
             menu.getMenu().add(0, i++, 0, "حظر من الروم");
         }
+        if (canBanUsers || isPlatformManager() || isPlatformSuper()) {
+            menu.getMenu().add(0, i++, 0, "القائمة السوداء للروم");
+        }
         // Platform-level account actions are available directly from the tapped profile/chat row.
         // The backend still validates role permissions and the target UUID.
         if (canTarget && (isPlatformAdmin() || isPlatformSuper())) {
@@ -3969,6 +3972,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 showKickAndBanDialog(userId);
             } else if ("حظر من الروم".equals(t)) {
                 showRoomBanDialog(userId, name);
+            } else if ("القائمة السوداء للروم".equals(t)) {
+                showRoomBlacklist();
             } else if ("حظر مؤقت للحساب".equals(t)) {
                 promptTemporaryPlatformBan(userId, name);
             } else if ("حظر الحساب نهائياً".equals(t)) {
@@ -10318,6 +10323,56 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         AuraDialogHelper.list(this, "مدة الحظر من الروم", durations, which -> {
             if (which < 0 || which >= minutes.length) return;
             viewModel.banUser(roomId, userId, "moderator_timed_room_ban", minutes[which]);
+        });
+    }
+
+    /** Show active room blacklist entries and allow authorized staff to unban a user. */
+    private void showRoomBlacklist() {
+        if (roomId == null || !(canBanUsers || isPlatformManager() || isPlatformSuper())) return;
+        final String requestedRoomId = roomId;
+        com.Dramizo.Series.di.Container c = ContainerProvider.from(this);
+        c.getIoExecutor().execute(() -> {
+            Result<RoomDtos.RoomBanListResult> result = c.getRoomRepository().listBans(requestedRoomId);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || !requestedRoomId.equals(roomId)) return;
+                if (result == null || !result.success || result.data == null) {
+                    Toast.makeText(this, result != null && result.error != null
+                            ? result.error : "تعذر تحميل القائمة السوداء", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                java.util.List<RoomDtos.RoomBanDto> items = result.data.items != null
+                        ? result.data.items : java.util.Collections.emptyList();
+                if (items.isEmpty()) {
+                    AuraDialogHelper.message(this, "القائمة السوداء", "لا يوجد مستخدمون محظورون من هذا الروم حالياً.");
+                    return;
+                }
+                String[] labels = new String[items.size()];
+                for (int i = 0; i < items.size(); i++) {
+                    RoomDtos.RoomBanDto item = items.get(i);
+                    String display = item.user != null
+                            ? firstNonEmpty(item.user.displayName, item.user.username, item.user.publicId)
+                            : null;
+                    labels[i] = (display != null ? display : "مستخدم")
+                            + (item.expiresAt == null ? " · حظر دائم" : " · حظر مؤقت");
+                }
+                new AlertDialog.Builder(this)
+                        .setTitle("القائمة السوداء للروم")
+                        .setItems(labels, (dialog, which) -> {
+                            if (which < 0 || which >= items.size()) return;
+                            RoomDtos.RoomBanDto selected = items.get(which);
+                            String display = labels[which];
+                            new AlertDialog.Builder(this)
+                                    .setTitle("رفع الحظر")
+                                    .setMessage("هل تريد السماح لـ " + display + " بالدخول إلى هذا الروم مجدداً؟")
+                                    .setNegativeButton(R.string.cancel, null)
+                                    .setPositiveButton("رفع الحظر", (d, w) -> {
+                                        if (selected.userId != null) viewModel.unbanUser(requestedRoomId, selected.userId);
+                                    })
+                                    .show();
+                        })
+                        .setNegativeButton(R.string.close, null)
+                        .show();
+            });
         });
     }
 
