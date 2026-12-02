@@ -801,8 +801,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     if (existing) {
       const hostCard =
         (host.profile as { roomCardUrl?: string | null } | undefined)?.roomCardUrl || null;
-      Object.assign(existing, {
-        // Force agency branding every open so lobby never shows a personal name.
+      await this.roomsRepo.update({ id: existing.id }, {
+        // Patch only room presentation/lifecycle fields. Saving the stale entity
+        // here could overwrite a seat-count change committed by another request.
         title: agencyName,
         coverUrl: existing.coverUrl || coverUrl,
         backgroundUrl:
@@ -825,12 +826,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         hasPassword: false,
         passwordHash: null,
       });
-      await this.roomsRepo.save(existing);
-      await this.occupyHostSeat(
-        existing.id,
-        hostId,
-        normalizeRoomSeatCount(existing.seatCount),
-      );
+      await this.occupyHostSeat(existing.id, hostId);
       return this.buildHostJoinPayload(hostId, existing.id);
     }
 
@@ -922,8 +918,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     if (existing) {
       const hostCard =
         (host.profile as { roomCardUrl?: string | null } | undefined)?.roomCardUrl || null;
-      Object.assign(existing, {
+      await this.roomsRepo.update({ id: existing.id }, {
         // Keep permanent room name/cover once set — don't overwrite with host profile each open.
+        // Use a partial update so a stale Room entity cannot restore an older seatCount.
         title: (existing.title && String(existing.title).trim()) || title,
         coverUrl: existing.coverUrl || coverUrl,
         backgroundUrl:
@@ -946,12 +943,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         hasPassword: false,
         passwordHash: null,
       });
-      await this.roomsRepo.save(existing);
-      await this.occupyHostSeat(
-        existing.id,
-        hostId,
-        Math.max(existing.seatCount || 0, DEFAULT_ROOM_SEAT_COUNT),
-      );
+      await this.occupyHostSeat(existing.id, hostId);
       return this.buildHostJoinPayload(hostId, existing.id);
     }
 
@@ -1142,26 +1134,22 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     if (!room.agencyId && room.roomKind !== RoomKind.AGENCY) {
       throw new BadRequestException('Not an agency room');
     }
-    room.status = RoomStatus.OPEN;
-    room.activeHostId = actorId;
-    room.emptySince = null;
-    if (!room.liveSessionStartedAt) room.liveSessionStartedAt = new Date();
-    room.isPublic = true;
-    await this.roomsRepo.save(room);
-    await this.occupyHostSeat(
-      room.id,
-      actorId,
-      Math.max(room.seatCount || 0, DEFAULT_ROOM_SEAT_COUNT),
-    );
+    await this.roomsRepo.update({ id: roomId }, {
+      status: RoomStatus.OPEN,
+      activeHostId: actorId,
+      emptySince: null,
+      liveSessionStartedAt: room.liveSessionStartedAt || new Date(),
+      isPublic: true,
+    });
+    await this.occupyHostSeat(room.id, actorId);
     this.notifyRoomUpdated(roomId);
     return this.buildHostJoinPayload(actorId, roomId);
   }
 
-  private async occupyHostSeat(roomId: string, hostId: string, seatCount: number) {
-    // Reopening a persistent room must repair the complete seat map, not only
-    // seat zero. The old implementation returned as soon as seat zero existed,
-    // leaving any missing indexes missing forever.
-    const target = Math.min(31, Math.max(2, Math.floor(Number(seatCount) || DEFAULT_ROOM_SEAT_COUNT)));
+  private async occupyHostSeat(roomId: string, hostId: string) {
+    // Reopening a persistent room repairs the seat map from the latest persisted
+    // room.seatCount. Never use a count captured before the transaction: a stale
+    // host/join snapshot used to expand a room immediately after it was shrunk.
     await this.dataSource.transaction(async (manager) => {
       await manager.query(
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
@@ -1174,12 +1162,25 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         lock: { mode: 'pessimistic_write' },
       });
       if (!room) throw new NotFoundException('Room not found');
+      const target = normalizeRoomSeatCount(room.seatCount);
 
       const existing = await seatsRepo.find({
         where: { roomId },
         order: { seatIndex: 'ASC' },
         lock: { mode: 'pessimistic_write' },
       });
+      const occupiedOutsideTarget = existing.filter(
+        (seat) => seat.seatIndex >= target && !!seat.userId,
+      );
+      if (occupiedOutsideTarget.length) {
+        throw new ConflictException(
+          'توجد مقاعد مشغولة خارج العدد المحفوظ؛ لم يتم تغيير عدد المقاعد',
+        );
+      }
+      const staleEmptySeats = existing.filter(
+        (seat) => seat.seatIndex >= target && !seat.userId,
+      );
+      if (staleEmptySeats.length) await seatsRepo.remove(staleEmptySeats);
       const byIndex = new Map(existing.map((seat) => [Number(seat.seatIndex), seat]));
       const missing: RoomSeat[] = [];
       for (let index = 0; index < target; index++) {
@@ -1221,10 +1222,8 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       hostSeat.isModeratorMuted = false;
       await seatsRepo.save(hostSeat);
 
-      room.seatCount = Math.max(
-        target,
-        Math.min(31, Math.max(2, Number(room.seatCount) || target)),
-      );
+      // The persisted room setting is authoritative, including when shrinking.
+      room.seatCount = target;
       await roomsRepo.save(room);
     });
   }
@@ -2219,10 +2218,21 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     for (const seat of loadedSeats as any[]) if (seat.user) seat.user.agencyClub = clubBadgeMap.get(seat.userId) || null;
     await this.assertAgencyRoomActive(room);
     // Respect host-configured size (guest mics + host seat). Never force back to default 11.
-    const desiredSeatCount = normalizeRoomSeatCount(room.seatCount);
+    // Normalize legacy counts with a compare-and-set update: a stale getRoom()
+    // snapshot must not overwrite a newer resize committed while this request ran.
+    let desiredSeatCount = normalizeRoomSeatCount(room.seatCount);
     if (room.seatCount !== desiredSeatCount) {
+      const observedSeatCount = room.seatCount;
+      await this.roomsRepo.update(
+        { id, seatCount: observedSeatCount },
+        { seatCount: desiredSeatCount },
+      );
+      const latest = await this.roomsRepo.findOne({
+        where: { id },
+        select: ['id', 'seatCount'],
+      });
+      desiredSeatCount = normalizeRoomSeatCount(latest?.seatCount ?? desiredSeatCount);
       room.seatCount = desiredSeatCount;
-      await this.roomsRepo.save(room);
     }
     const existingIndices = new Set((room.seats || []).map((seat) => seat.seatIndex));
     const missingSeats: Partial<RoomSeat>[] = [];
@@ -2483,18 +2493,15 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       // Use the same room-wide seat-map transaction as seat hops and resize.
       // The former direct writes could race with a guest moving seats and clear
       // another user's row or publish a stale seat map during host re-entry.
-      await this.occupyHostSeat(
-        roomId,
-        userId,
-        Math.max(room.seatCount || 0, DEFAULT_ROOM_SEAT_COUNT),
-      );
-      room.activeHostId = userId;
-      room.status = RoomStatus.OPEN;
-      room.emptySince = null;
-      if (!room.liveSessionStartedAt) {
-        room.liveSessionStartedAt = new Date();
-      }
-      await this.roomsRepo.save(room);
+      await this.occupyHostSeat(roomId, userId);
+      // Do not save the stale room snapshot loaded before the seat-map lock;
+      // that could write the previous seatCount back after a successful resize.
+      await this.roomsRepo.update({ id: roomId }, {
+        activeHostId: userId,
+        status: RoomStatus.OPEN,
+        emptySince: null,
+        liveSessionStartedAt: room.liveSessionStartedAt || new Date(),
+      });
       this.notifyRoomUpdated(roomId);
     }
 

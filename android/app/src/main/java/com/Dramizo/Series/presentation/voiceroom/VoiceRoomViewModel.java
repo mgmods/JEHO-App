@@ -428,10 +428,43 @@ public class VoiceRoomViewModel extends ViewModel {
     }
 
     public void resizeSeats(String roomId, int seatCount) {
-        c.getIoExecutor().execute(() -> {
-            Result<RoomDtos.RoomDto> r = c.getRoomRepository().resizeSeats(roomId, seatCount);
-            if (r.success) room.postValue(r.data);
-            else error.postValue(r.error);
+        final int mutation = roomMutationGeneration.incrementAndGet();
+        pendingRoomMutations.incrementAndGet();
+        refreshGeneration.incrementAndGet();
+        seatMutationExecutor.execute(() -> {
+            try {
+                Result<RoomDtos.RoomDto> saved =
+                        c.getRoomRepository().resizeSeats(roomId, seatCount);
+                if (saved == null || !saved.success) {
+                    if (mutation == roomMutationGeneration.get()) {
+                        error.postValue(saved != null && saved.error != null
+                                ? saved.error : "تعذر حفظ عدد المقاعد");
+                    }
+                    return;
+                }
+
+                // Read back the database-authoritative room snapshot. Do not show
+                // success from the picker tap or from an unverified response.
+                Result<RoomDtos.RoomDto> snapshot = c.getRoomUseCase.execute(roomId);
+                if (mutation != roomMutationGeneration.get()) return;
+                if (snapshot != null && snapshot.success && snapshot.data != null
+                        && snapshot.data.seatCount == seatCount) {
+                    room.postValue(snapshot.data);
+                    info.postValue("تم حفظ عدد المقاعد ومزامنته للجميع: "
+                            + Math.max(1, seatCount - 1) + " مقعدًا");
+                } else {
+                    error.postValue(snapshot != null && snapshot.error != null
+                            ? snapshot.error
+                            : "لم يؤكد الخادم العدد الجديد للمقاعد؛ لم يتم اعتباره محفوظًا");
+                }
+            } catch (Exception e) {
+                if (mutation == roomMutationGeneration.get()) {
+                    error.postValue(e.getMessage() != null ? e.getMessage()
+                            : "تعذر حفظ عدد المقاعد");
+                }
+            } finally {
+                pendingRoomMutations.decrementAndGet();
+            }
         });
     }
 
