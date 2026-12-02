@@ -161,7 +161,7 @@ test('realtime room leave removes the socket and broadcasts the updated count', 
   const client: any = {
     userId: 'user-1',
     username: 'member',
-    data: { roomProfiles: { 'room-1': { userId: 'user-1' } } },
+    data: { userId: 'user-1', roomProfiles: { 'room-1': { userId: 'user-1' } } },
     leaveCalls: [],
     leave(room: string) { this.leaveCalls.push(room); },
     to: (room: string) => ({
