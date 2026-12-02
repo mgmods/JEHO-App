@@ -10250,7 +10250,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             // the moderator can ban but cannot kick. It must be available from
             // the tapped user's profile whether the user is seated or a viewer.
             boolean showBan = (canBanUsers || isPlatformAdmin() || isPlatformSuper())
-                    && canTarget && userId != null && !userId.trim().isEmpty()
+                    && (canTarget || isPlatformSuper()) && userId != null && !userId.trim().isEmpty()
                     && !userId.equals(myUserId);
             actBan.setVisibility(showBan ? View.VISIBLE : View.GONE);
             actBan.setText("حظر من الروم");
