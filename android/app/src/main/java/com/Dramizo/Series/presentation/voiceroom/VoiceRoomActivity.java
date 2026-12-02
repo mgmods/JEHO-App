@@ -18180,7 +18180,17 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     bumpRoomViewers(-1);
                 }
             }
-            requestRoomRefresh(false);
+            String leftId = memberStr(payload, "userId");
+            String leftName = memberStr(payload, "displayName");
+            if (leftName == null || leftName.trim().isEmpty()) {
+                leftName = memberStr(payload, "username");
+            }
+            if (leftId != null && !sameUser(leftId, myUserId)
+                    && leftName != null && !leftName.trim().isEmpty()) {
+                Toast.makeText(this, leftName + " غادر الغرفة", Toast.LENGTH_SHORT).show();
+            }
+            // A leave is an authoritative roster mutation; do not keep a stale local seat/member snapshot.
+            requestRoomRefresh(true);
         } else if ("room:supporters_cleared".equals(event)) {
             clearTopSupportersUi();
         }

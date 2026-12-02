@@ -682,33 +682,81 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     @ConnectedSocket() client: AuthSocket,
     @MessageBody() data: { roomId: string },
   ) {
-    if (!data?.roomId) return;
-    if (client.data.roomProfiles) delete client.data.roomProfiles[data.roomId];
-    client.leave(`room:${data.roomId}`);
-    // Keep global ad fan-out membership only while this socket is in at least
-    // one active room; a later room:join will subscribe it again automatically.
-    if (Object.keys(client.data.roomProfiles || {}).length === 0) {
-      client.leave('rooms:all');
+    if (!data?.roomId || !client.userId) return;
+    const roomId = data.roomId;
+    const userId = client.userId;
+    const profile = client.data.roomProfiles?.[roomId] || {};
+    const [room, seated, sessionAccess] = await Promise.all([
+      this.roomsRepo.findOne({ where: { id: roomId } }),
+      this.roomSeats.findOne({ where: { roomId, userId } }),
+      this.roomAccess.findOne({ where: { roomId, userId, grantType: RoomAccessGrant.SESSION } }),
+    ]);
+
+    // Explicit leave is final (unlike a transient socket disconnect): free the
+    // persisted mic and session grant immediately, then eject every socket for
+    // this account so all room members converge on the same presence state.
+    if (seated) {
+      await this.roomSeats.update(
+        { roomId, userId },
+        {
+          userId: null,
+          status: SeatStatus.EMPTY,
+          isMuted: false,
+          isModeratorMuted: false,
+        },
+      );
     }
+    if (sessionAccess) await this.roomAccess.remove(sessionAccess);
+    await this.ejectUserFromRoom(roomId, userId);
 
-    const membersPayload = await this.emitRoomMembers(data.roomId);
-    const viewerCount = membersPayload?.viewerCount ?? 0;
-
-    client.to(`room:${data.roomId}`).emit('room:user_left', {
-      roomId: data.roomId,
-      userId: client.userId,
-      viewerCount,
-    });
-
-    this.server.to(`room:${data.roomId}`).emit('room:event', {
-      roomId: data.roomId,
-      event: 'room:viewer_count',
-      payload: { viewerCount },
-      from: { userId: client.userId, username: client.username },
+    if (room?.activeHostId === userId) {
+      this.server.to(`room:${roomId}`).emit('room:event', {
+        roomId,
+        event: 'room:host_away',
+        payload: { roomId, userId, activeHostId: room.activeHostId, reason: 'host_left_room' },
+        at: new Date().toISOString(),
+      });
+    }
+    if (seated) {
+      this.server.to(`room:${roomId}`).emit('room:event', {
+        roomId,
+        event: 'room:seat_left',
+        payload: {
+          roomId,
+          userId,
+          seatIndex: seated.seatIndex,
+          displayName: profile.displayName || profile.username || client.username || null,
+          username: profile.username || client.username || null,
+          forced: false,
+          reason: 'left_room',
+        },
+        at: new Date().toISOString(),
+      });
+    }
+    const leavePayload = {
+      roomId,
+      userId,
+      displayName: profile.displayName || profile.username || client.username || null,
+      username: profile.username || client.username || null,
+    };
+    this.server.to(`room:${roomId}`).emit('room:user_left', leavePayload);
+    this.server.to(`room:${roomId}`).emit('room:event', {
+      roomId,
+      event: 'room:user_left',
+      payload: leavePayload,
       at: new Date().toISOString(),
     });
 
-    return { left: data.roomId, viewerCount };
+    const membersPayload = await this.emitRoomMembers(roomId);
+    const viewerCount = membersPayload?.viewerCount ?? 0;
+    this.server.to(`room:${roomId}`).emit('room:event', {
+      roomId,
+      event: 'room:viewer_count',
+      payload: { viewerCount },
+      from: { userId, username: client.username },
+      at: new Date().toISOString(),
+    });
+    return { left: roomId, viewerCount, seatFreed: !!seated };
   }
 
   private async emitRoomMembers(roomId: string) {
