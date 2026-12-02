@@ -2218,10 +2218,21 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     for (const seat of loadedSeats as any[]) if (seat.user) seat.user.agencyClub = clubBadgeMap.get(seat.userId) || null;
     await this.assertAgencyRoomActive(room);
     // Respect host-configured size (guest mics + host seat). Never force back to default 11.
-    const desiredSeatCount = normalizeRoomSeatCount(room.seatCount);
+    // Normalize legacy counts with a compare-and-set update: a stale getRoom()
+    // snapshot must not overwrite a newer resize committed while this request ran.
+    let desiredSeatCount = normalizeRoomSeatCount(room.seatCount);
     if (room.seatCount !== desiredSeatCount) {
+      const observedSeatCount = room.seatCount;
+      await this.roomsRepo.update(
+        { id, seatCount: observedSeatCount },
+        { seatCount: desiredSeatCount },
+      );
+      const latest = await this.roomsRepo.findOne({
+        where: { id },
+        select: ['id', 'seatCount'],
+      });
+      desiredSeatCount = normalizeRoomSeatCount(latest?.seatCount ?? desiredSeatCount);
       room.seatCount = desiredSeatCount;
-      await this.roomsRepo.save(room);
     }
     const existingIndices = new Set((room.seats || []).map((seat) => seat.seatIndex));
     const missingSeats: Partial<RoomSeat>[] = [];
