@@ -3561,7 +3561,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         if (decoration.staffRoleKey != null && !decoration.staffRoleKey.isEmpty()) {
             String roleLabel = decoration.staffRoleLabel == null || decoration.staffRoleLabel.trim().isEmpty()
                     ? decoration.staffRoleKey : decoration.staffRoleLabel;
-            if (decoration.staffBadgeUrl != null && !decoration.staffBadgeUrl.trim().isEmpty()) {
+            if (!"rechargeAgent".equals(decoration.staffRoleKey)
+                    && decoration.staffBadgeUrl != null && !decoration.staffBadgeUrl.trim().isEmpty()) {
                 ImageView roleBadge = new ImageView(this);
                 roleBadge.setContentDescription(roleLabel);
                 roleBadge.setScaleType(ImageView.ScaleType.FIT_CENTER);
