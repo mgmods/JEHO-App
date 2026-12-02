@@ -2921,16 +2921,46 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         return out;
     }
 
+    /** Display names used to recover malformed legacy mention tokens without exposing IDs. */
+    private java.util.Map<String, String> roomMentionDisplayNames() {
+        java.util.Map<String, String> out = new java.util.HashMap<>();
+        RoomDtos.RoomDto room = viewModel != null ? viewModel.getRoom().getValue() : null;
+        if (room != null) {
+            if (room.host != null && room.host.id != null) {
+                String name = room.host.displayName != null && !room.host.displayName.trim().isEmpty()
+                        ? room.host.displayName.trim() : room.host.username;
+                if (name != null && !name.trim().isEmpty()) out.put(room.host.id, name.trim());
+            }
+            if (room.seats != null) {
+                for (RoomDtos.SeatDto seat : room.seats) {
+                    if (seat == null || seat.user == null) continue;
+                    String id = seat.userId != null ? seat.userId : seat.user.id;
+                    String name = seat.user.displayName != null && !seat.user.displayName.trim().isEmpty()
+                            ? seat.user.displayName.trim() : seat.user.username;
+                    if (id != null && name != null && !name.trim().isEmpty()) out.put(id, name.trim());
+                }
+            }
+        }
+        for (RoomChatDecoration decoration : roomChatDecorationCache.values()) {
+            if (decoration != null && decoration.userId != null
+                    && decoration.displayName != null && !decoration.displayName.trim().isEmpty()) {
+                out.put(decoration.userId, decoration.displayName.trim());
+            }
+        }
+        return out;
+    }
+
     private void refreshRoomChatMentionRows() {
         if (binding == null || binding.chatLog == null) return;
         java.util.Map<String, java.util.Map<String, Object>> styles = roomMentionStyles();
+        java.util.Map<String, String> names = roomMentionDisplayNames();
         for (int i = 0; i < binding.chatLog.getChildCount(); i++) {
             View row = binding.chatLog.getChildAt(i);
             if (row == null) continue;
             TextView line = row.findViewById(R.id.tvChatLine);
             if (line == null) continue;
             Object raw = line.getTag(R.id.tag_room_chat_raw_text);
-            if (raw instanceof String) RoomMentionText.setText(line, (String) raw, styles);
+            if (raw instanceof String) RoomMentionText.setText(line, (String) raw, styles, names);
         }
     }
 
@@ -3246,7 +3276,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         }
         if (meta != null) meta.setVisibility(View.GONE);
         line.setTag(R.id.tag_room_chat_raw_text, text != null ? text : "");
-        RoomMentionText.setText(line, text, roomMentionStyles());
+        RoomMentionText.setText(line, text, roomMentionStyles(), roomMentionDisplayNames());
         preloadRoomMentionStyles(text);
         if (giftIcon != null) {
             if (giftIconUrl != null && !giftIconUrl.isEmpty()) {
