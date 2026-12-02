@@ -359,6 +359,11 @@ public class RoomRepositoryImpl implements RoomRepository {
     }
 
     @Override
+    public Result<RoomDtos.RoomBanListResult> listBans(String id) {
+        return ApiCall.execute(api.listBans(id));
+    }
+
+    @Override
     public Result<Object> unban(String id, String userId) {
         return ApiCall.execute(api.unban(id, userId));
     }
