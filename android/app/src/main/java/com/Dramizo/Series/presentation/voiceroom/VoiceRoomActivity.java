@@ -11713,8 +11713,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
 
     private void showRoomSeatCountPicker() {
         RoomSeatCountPicker.show(this, currentGuestSeatCount(), guestMics -> {
+            // Success is reported only after the server saves and a fresh room
+            // snapshot confirms the new total; failures are shown by ViewModel.
             viewModel.resizeSeats(roomId, totalSeatCountForGuestMics(guestMics));
-            Toast.makeText(this, "تم ضبط المقاعد: " + guestMics, Toast.LENGTH_SHORT).show();
         });
     }
 
