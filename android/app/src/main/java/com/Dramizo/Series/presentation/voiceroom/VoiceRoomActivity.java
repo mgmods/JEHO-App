@@ -10246,21 +10246,35 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             });
         }
         if (actBan != null) {
-            boolean showBan = canModerate && userId != null && !userId.equals(myUserId);
-            actBan.setVisibility(View.GONE);
+            // Room blacklist is a distinct moderation action: show it even when
+            // the moderator can ban but cannot kick. It must be available from
+            // the tapped user's profile whether the user is seated or a viewer.
+            boolean showBan = (canBanUsers || isPlatformAdmin() || isPlatformSuper())
+                    && canTarget && userId != null && !userId.trim().isEmpty()
+                    && !userId.equals(myUserId);
+            actBan.setVisibility(showBan ? View.VISIBLE : View.GONE);
+            actBan.setText("حظر من الروم");
+            actBan.setEnabled(false);
             if (showBan) {
                 final String targetId = userId;
+                final String targetName = name;
                 AppContainer container = ContainerProvider.from(this);
                 container.getIoExecutor().execute(() -> {
                     Result<Boolean> status = container.getRoomRepository().isBanned(roomId, targetId);
-                    boolean banned = status.success && Boolean.TRUE.equals(status.data);
+                    boolean statusKnown = status != null && status.success && status.data != null;
+                    boolean banned = statusKnown && Boolean.TRUE.equals(status.data);
                     runOnUiThread(() -> {
                         if (!dialog.isShowing() || actBan == null) return;
-                        actBan.setVisibility(banned ? View.VISIBLE : View.GONE);
-                        actBan.setText("إلغاء الطرد");
+                        actBan.setVisibility(View.VISIBLE);
+                        actBan.setEnabled(true);
+                        actBan.setText(banned ? "رفع الحظر" : "حظر من الروم");
                         actBan.setOnClickListener(v -> {
                             dialog.dismiss();
-                            viewModel.unbanUser(roomId, targetId);
+                            if (banned) {
+                                viewModel.unbanUser(roomId, targetId);
+                            } else {
+                                showRoomBanDialog(targetId, targetName);
+                            }
                         });
                     });
                 });
