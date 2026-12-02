@@ -193,3 +193,4 @@ jobs:
 # 2026-12-02: rebuild after the latest merged room moderation and cumulative JEHO fixes.
 
 # 2026-12-02: requested fresh immutable Ghaymah image build; publish candidate only, do not deploy.
+# 2026-12-02: user requested another fresh uniquely tagged Ghaymah candidate build; publish only, do not deploy.
