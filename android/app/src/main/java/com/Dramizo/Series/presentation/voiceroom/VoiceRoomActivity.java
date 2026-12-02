@@ -5918,6 +5918,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         roomMusicPlayerListener = new Player.Listener() {
             @Override
             public void onPlaybackStateChanged(int playbackState) {
+                if (playbackState == Player.STATE_READY) musicNetworkRetryAttempts = 0;
                 if (playbackState == Player.STATE_ENDED
                         && canManageMusic
                         && !musicEndReported
@@ -5964,7 +5965,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     private void scheduleTransientRoomMusicRetry(
             @Nullable androidx.media3.common.PlaybackException error) {
         if (error == null || roomMusicPlayer == null || isFinishing() || exiting || minimizing
-                || roomId == null || currentMusicUrl == null
+                || roomId == null || currentMusicUrl == null || preparedMusicUrl == null
                 || !"playing".equalsIgnoreCase(currentMusicStatus)
                 || externalCaptureMusicPaused || externalCaptureMusicSuspended) return;
         int code = error.errorCode;
