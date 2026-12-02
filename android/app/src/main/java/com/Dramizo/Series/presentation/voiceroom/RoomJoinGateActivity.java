@@ -106,6 +106,8 @@ public class RoomJoinGateActivity extends AppCompatActivity {
     }
 
     private void openLiveRoom(String roomId, String password, @Nullable String displayRoomId) {
+        // Start authenticated room join before VoiceRoomActivity inflates its large UI.
+        com.Dramizo.Series.util.RoomJoinPrefetch.begin(this, roomId, password);
         Intent i = new Intent(this, VoiceRoomActivity.class);
         i.putExtra(VoiceRoomActivity.EXTRA_ROOM_ID, roomId);
         i.putExtra(VoiceRoomActivity.EXTRA_IS_HOST, false);
