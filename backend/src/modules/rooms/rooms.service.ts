@@ -4083,6 +4083,11 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       ...member,
       reason: dto.reason || null,
     });
+    this.realtimeGateway.emitToUser(dto.userId, 'moderation:force_exit', {
+      roomId,
+      action: 'kick',
+      reason: dto.reason || 'تم طردك من الغرفة',
+    });
     await this.realtimeGateway.ejectUserFromRoom(roomId, dto.userId);
     void this.ejectRtcUser(roomId, dto.userId, 'Kicked from voice room');
     void this.realtimeGateway.broadcastRoomPresence(roomId).catch(() => undefined);
@@ -4227,6 +4232,12 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     this.emitRoomEventToUser(roomId, dto.userId, 'room:banned', {
       ...member,
       reason: saved.reason || null,
+      expiresAt: saved.expiresAt,
+    });
+    this.realtimeGateway.emitToUser(dto.userId, 'moderation:force_exit', {
+      roomId,
+      action: 'ban',
+      reason: saved.reason || 'تم حظرك من الغرفة',
       expiresAt: saved.expiresAt,
     });
     await this.realtimeGateway.ejectUserFromRoom(roomId, dto.userId);
