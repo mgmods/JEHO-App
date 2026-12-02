@@ -85,13 +85,20 @@ public final class NotificationRouter {
                 || normalizedAction.startsWith("agent_withdraw_")
                 || "agent_withdraw".equalsIgnoreCase(notificationKind);
         if (agentWithdraw) {
-            // A withdrawal notification for the recharge agent must land in the
-            // agent workspace's "السحب" section. The section contains the full
-            // history (new/approved/rejected/paid), while the request id is
-            // retained so the workspace can highlight the notified request.
-            Intent i = new Intent(context, RechargeAgentActivity.class);
-            i.putExtra(RechargeAgentActivity.EXTRA_OPEN_WITHDRAWS, true);
-            put(i, RechargeAgentActivity.EXTRA_WITHDRAW_ID, withdrawId);
+            // The same withdrawal lifecycle is sent to two different people:
+            // the requester and the selected recharge agent. Route them to their
+            // own workspace instead of assuming every recipient is an agent.
+            boolean agentView = "true".equalsIgnoreCase(first(data, "agentView", "agent_view"));
+            if (agentView) {
+                Intent i = new Intent(context, RechargeAgentActivity.class);
+                i.putExtra(RechargeAgentActivity.EXTRA_OPEN_WITHDRAWS, true);
+                put(i, RechargeAgentActivity.EXTRA_WITHDRAW_ID, withdrawId);
+                i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                return i;
+            }
+            Intent i = new Intent(context, AgentWithdrawDetailsActivity.class);
+            put(i, AgentWithdrawDetailsActivity.EXTRA_WITHDRAW_ID, withdrawId);
+            i.putExtra(AgentWithdrawDetailsActivity.EXTRA_AGENT_VIEW, false);
             i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             return i;
         }
