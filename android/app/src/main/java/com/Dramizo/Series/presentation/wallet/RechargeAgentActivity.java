@@ -317,9 +317,7 @@ public class RechargeAgentActivity extends ThemedActivity {
                         : (result != null && result.error != null ? result.error : "تعذر تنفيذ العملية"),
                         Toast.LENGTH_LONG).show();
                 if (result != null && result.success) {
-                    View root = list.getRootView();
-                    View dashboard = root.findViewById(R.id.panelWithdraws);
-                    loadAgentWithdrawsPanel(dashboard != null ? dashboard.getParent() : list.getParent());
+                    loadAgentWithdrawsPanel(list);
                 }
             });
         });
