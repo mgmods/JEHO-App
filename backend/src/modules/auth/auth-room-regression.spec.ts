@@ -111,9 +111,10 @@ test('realtime room leave retains global advertisement membership while another 
   gateway.roomsRepo = { findOne: async () => ({ id: 'room-1', activeHostId: 'other-user' }) };
   gateway.roomSeats = { findOne: async () => null, update: async () => undefined };
   gateway.roomAccess = { findOne: async () => null, remove: async () => undefined };
-  gateway.ejectUserFromRoom = async () => undefined;
+  gateway.ejectUserFromRoom = RealtimeGateway.prototype.ejectUserFromRoom.bind(gateway);
   gateway.emitRoomMembers = async () => ({ viewerCount: 1 });
   gateway.server = {
+    in: () => ({ fetchSockets: async () => [client] }),
     to: (room: string) => ({
       emit: (event: string, payload: any) => events.push({ room, event, payload }),
     }),
@@ -122,6 +123,7 @@ test('realtime room leave retains global advertisement membership while another 
     userId: 'user-1',
     username: 'member',
     data: {
+      userId: 'user-1',
       roomProfiles: {
         'room-1': { userId: 'user-1' },
         'room-2': { userId: 'user-1' },
@@ -148,9 +150,10 @@ test('realtime room leave removes the socket and broadcasts the updated count', 
   gateway.roomsRepo = { findOne: async () => ({ id: 'room-1', activeHostId: 'other-user' }) };
   gateway.roomSeats = { findOne: async () => null, update: async () => undefined };
   gateway.roomAccess = { findOne: async () => null, remove: async () => undefined };
-  gateway.ejectUserFromRoom = async () => undefined;
+  gateway.ejectUserFromRoom = RealtimeGateway.prototype.ejectUserFromRoom.bind(gateway);
   gateway.emitRoomMembers = async () => ({ viewerCount: 2 });
   gateway.server = {
+    in: () => ({ fetchSockets: async () => [client] }),
     to: (room: string) => ({
       emit: (event: string, payload: any) => events.push({ room, event, payload }),
     }),
@@ -168,8 +171,8 @@ test('realtime room leave removes the socket and broadcasts the updated count', 
 
   const result = await gateway.onRoomLeave(client, { roomId: 'room-1' });
   assert.deepEqual(result, { left: 'room-1', viewerCount: 2, seatFreed: false });
-  assert.deepEqual(client.leaveCalls, []);
-  assert.equal(client.data.roomProfiles['room-1'].userId, 'user-1');
+  assert.deepEqual(client.leaveCalls, ['room:room-1', 'rooms:all']);
+  assert.equal(client.data.roomProfiles['room-1'], undefined);
   assert.equal(events.length, 3);
   assert.equal(events[0].event, 'room:user_left');
   assert.equal(events[1].event, 'room:event');
