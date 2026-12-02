@@ -493,7 +493,9 @@ public class VoiceRoomViewModel extends ViewModel {
         c.getIoExecutor().execute(() -> {
             Result<Object> r = c.getRoomRepository().ban(roomId, userId, reason, durationMinutes);
             if (r.success) {
-                info.postValue("تم تطبيق الطرد المؤقت");
+                info.postValue(durationMinutes == null || durationMinutes <= 0
+                        ? "تم حظر المستخدم من هذا الروم نهائياً"
+                        : "تم تطبيق الحظر المؤقت ومنع الدخول");
                 refresh(roomId);
             } else error.postValue(r.error != null ? r.error : "تعذر الحظر");
         });
