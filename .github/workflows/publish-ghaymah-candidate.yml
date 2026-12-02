@@ -102,7 +102,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
   deploy-jeho-own:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_cumin == true }}
+    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_to_cumin == true) }}
     needs: build-and-publish
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -194,3 +194,4 @@ jobs:
 
 # 2026-12-02: requested fresh immutable Ghaymah image build; publish candidate only, do not deploy.
 # 2026-12-02: user requested another fresh uniquely tagged Ghaymah candidate build; publish only, do not deploy.
+# 2026-12-02: fix Ghaymah update path so successful push builds automatically update existing jeho-own by immutable digest; this bypasses the dashboard Save Changes failure.
