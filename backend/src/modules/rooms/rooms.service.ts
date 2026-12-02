@@ -80,6 +80,17 @@ import {
 
 const DEFAULT_ROOM_SEAT_COUNT = 11; // host stage + numbered seats 1..10
 
+function moderationNoticeReason(reason: string | null | undefined, fallback: string): string {
+  const value = String(reason || '').trim();
+  if (value === 'moderator_kick') return 'تم إخراجك من الغرفة بواسطة المشرف';
+  if (value === 'moderator_timed_room_ban') return 'تم حظرك مؤقتاً من هذه الغرفة';
+  if (value === 'moderator_permanent_room_ban' || value === 'permanent_room_ban') {
+    return 'تم حظرك من هذه الغرفة حتى يرفع المشرف الحظر';
+  }
+  return value || fallback;
+}
+
+
 /**
  * Room seat presets are expressed in the UI as guest mics: 10/15/20/30.
  * The persisted room count includes the fixed host seat at index 0, so the
@@ -4081,12 +4092,12 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     const member = await this.memberIdentity(dto.userId);
     this.emitRoomEventToUser(roomId, dto.userId, 'room:kicked', {
       ...member,
-      reason: dto.reason || null,
+      reason: moderationNoticeReason(dto.reason, 'تم إخراجك من الغرفة بواسطة المشرف'),
     });
     this.realtimeGateway.emitToUser(dto.userId, 'moderation:force_exit', {
       roomId,
       action: 'kick',
-      reason: dto.reason || 'تم طردك من الغرفة',
+      reason: moderationNoticeReason(dto.reason, 'تم إخراجك من الغرفة بواسطة المشرف'),
     });
     await this.realtimeGateway.ejectUserFromRoom(roomId, dto.userId);
     void this.ejectRtcUser(roomId, dto.userId, 'Kicked from voice room');
@@ -4231,13 +4242,13 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     const member = await this.memberIdentity(dto.userId);
     this.emitRoomEventToUser(roomId, dto.userId, 'room:banned', {
       ...member,
-      reason: saved.reason || null,
+      reason: moderationNoticeReason(saved.reason, 'تم حظرك من هذه الغرفة'),
       expiresAt: saved.expiresAt,
     });
     this.realtimeGateway.emitToUser(dto.userId, 'moderation:force_exit', {
       roomId,
       action: 'ban',
-      reason: saved.reason || 'تم حظرك من الغرفة',
+      reason: moderationNoticeReason(saved.reason, 'تم حظرك من هذه الغرفة'),
       expiresAt: saved.expiresAt,
     });
     await this.realtimeGateway.ejectUserFromRoom(roomId, dto.userId);
