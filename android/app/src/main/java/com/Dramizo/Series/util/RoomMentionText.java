@@ -57,6 +57,19 @@ public final class RoomMentionText {
         }
 
         String source = raw == null ? "" : raw;
+        // Legacy producers may have already flattened a mention into UUID text.
+        // If the current room snapshot knows that UUID, replace it with the display
+        // name before rendering. No @, UUID, delimiter, or protocol marker is shown.
+        if (displayNamesById != null && !displayNamesById.isEmpty()) {
+            for (Map.Entry<String, String> entry : displayNamesById.entrySet()) {
+                String id = entry.getKey() == null ? "" : entry.getKey().trim();
+                String name = entry.getValue() == null ? "" : entry.getValue().trim();
+                if (id.matches("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+                        && !name.isEmpty()) {
+                    source = source.replace(id, name);
+                }
+            }
+        }
         SpannableStringBuilder rendered = new SpannableStringBuilder();
         List<MentionSpan> animated = new ArrayList<>();
         long animationDuration = 3200L;
