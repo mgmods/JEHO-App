@@ -244,14 +244,14 @@ public class RechargeAgentActivity extends ThemedActivity {
 
         MaterialButton details = new MaterialButton(this);
         details.setText("تفاصيل");
-        details.setTextAllCaps(false);
+        details.setAllCaps(false);
         details.setOnClickListener(v -> openAgentWithdrawDetails(string(w.get("id"))));
         actions.addView(details, new LinearLayout.LayoutParams(0, dp(44), 1));
 
         if ("pending".equalsIgnoreCase(status)) {
             MaterialButton reject = new MaterialButton(this);
             reject.setText("رفض");
-            reject.setTextAllCaps(false);
+            reject.setAllCaps(false);
             reject.setOnClickListener(v -> processAgentWithdraw(string(w.get("id")), false, false, list));
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0, dp(44), 1);
             rp.setMargins(dp(6), 0, 0, 0);
@@ -259,7 +259,7 @@ public class RechargeAgentActivity extends ThemedActivity {
 
             MaterialButton accept = new MaterialButton(this);
             accept.setText("موافقة");
-            accept.setTextAllCaps(false);
+            accept.setAllCaps(false);
             accept.setOnClickListener(v -> processAgentWithdraw(string(w.get("id")), true, false, list));
             LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(0, dp(44), 1);
             ap.setMargins(dp(6), 0, 0, 0);
@@ -267,7 +267,7 @@ public class RechargeAgentActivity extends ThemedActivity {
         } else if ("approved".equalsIgnoreCase(status)) {
             MaterialButton reject = new MaterialButton(this);
             reject.setText("إلغاء");
-            reject.setTextAllCaps(false);
+            reject.setAllCaps(false);
             reject.setOnClickListener(v -> processAgentWithdraw(string(w.get("id")), false, false, list));
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0, dp(44), 1);
             rp.setMargins(dp(6), 0, 0, 0);
@@ -275,7 +275,7 @@ public class RechargeAgentActivity extends ThemedActivity {
 
             MaterialButton paid = new MaterialButton(this);
             paid.setText("تأكيد الدفع");
-            paid.setTextAllCaps(false);
+            paid.setAllCaps(false);
             paid.setOnClickListener(v -> processAgentWithdraw(string(w.get("id")), false, true, list));
             LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(0, dp(44), 1);
             pp.setMargins(dp(6), 0, 0, 0);
@@ -283,7 +283,7 @@ public class RechargeAgentActivity extends ThemedActivity {
         } else if ("paid".equalsIgnoreCase(status) || "rejected".equalsIgnoreCase(status)) {
             MaterialButton pdf = new MaterialButton(this);
             pdf.setText("PDF");
-            pdf.setTextAllCaps(false);
+            pdf.setAllCaps(false);
             pdf.setOnClickListener(v -> openAgentWithdrawDetails(string(w.get("id"))));
             LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(0, dp(44), 1);
             pp.setMargins(dp(6), 0, 0, 0);
@@ -1012,9 +1012,14 @@ public class RechargeAgentActivity extends ThemedActivity {
         }
     }
 
-    private static Map<?, ?> mapOf(Object o) {
-        if (o instanceof Map) return (Map<?, ?>) o;
-        return new HashMap<>();
+    private static Map<String, Object> mapOf(Object o) {
+        Map<String, Object> out = new HashMap<>();
+        if (o instanceof Map) {
+            for (Map.Entry<?, ?> entry : ((Map<?, ?>) o).entrySet()) {
+                out.put(String.valueOf(entry.getKey()), entry.getValue());
+            }
+        }
+        return out;
     }
 
     private Button outlinedButton(String text) {
