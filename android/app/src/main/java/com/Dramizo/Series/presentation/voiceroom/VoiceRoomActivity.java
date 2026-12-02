@@ -3561,7 +3561,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         if (decoration.staffRoleKey != null && !decoration.staffRoleKey.isEmpty()) {
             String roleLabel = decoration.staffRoleLabel == null || decoration.staffRoleLabel.trim().isEmpty()
                     ? decoration.staffRoleKey : decoration.staffRoleLabel;
-            if (decoration.staffBadgeUrl != null && !decoration.staffBadgeUrl.trim().isEmpty()) {
+            if (!"rechargeAgent".equals(decoration.staffRoleKey)
+                    && decoration.staffBadgeUrl != null && !decoration.staffBadgeUrl.trim().isEmpty()) {
                 ImageView roleBadge = new ImageView(this);
                 roleBadge.setContentDescription(roleLabel);
                 roleBadge.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -14889,6 +14890,16 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                                 // even when a stale socket still reports the room as joined.
                                 handleRoomEvent(innerEvent, innerPayload, null, null);
                             }
+                            return;
+                        }
+                        if ("moderation:force_exit".equals(event)) {
+                            String action = payload.has("action") && !payload.get("action").isJsonNull()
+                                    ? payload.get("action").getAsString() : "";
+                            String reason = payload.has("reason") && !payload.get("reason").isJsonNull()
+                                    ? payload.get("reason").getAsString() : null;
+                            forceExitRoom(reason != null && !reason.trim().isEmpty()
+                                    ? reason
+                                    : ("ban".equalsIgnoreCase(action) ? "تم حظرك من الغرفة" : "تم طردك من الغرفة"));
                             return;
                         }
                         if ("moderation:blocked".equals(event) || "moderation:action".equals(event)) {

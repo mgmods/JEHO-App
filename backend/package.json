@@ -59,7 +59,7 @@
     "stripe": "^17.5.0",
     "typeorm": "^0.3.20",
     "uuid": "^11.1.1",
-    "ws": "^8.21.1"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@nestjs/cli": "11.0.24",
@@ -86,8 +86,10 @@
     "@angular-devkit/core": {
       "ajv": "8.18.0"
     },
-    "minimatch": "11.0.1",
+    "minimatch": "11.0.8",
     "uuid": "$uuid",
-    "glob": "14.0.6"
+    "glob": "14.0.6",
+    "websocket-driver": "0.8.1",
+    "ws": "$ws"
   }
 }

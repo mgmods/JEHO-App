@@ -1070,8 +1070,15 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
           channel: viaAgent ? 'agent' : isAgencySource ? 'agency_pool' : 'personal_room',
           source: viaAgent ? 'agent_withdraw' : sourceTag,
           stream, currency: 'USD',
-          ...(viaAgent ? { commissionPercent: agentCommissionPercent, commissionFiat, netPayoutFiat,
-            receiptNumber: null, paymentConfirmedAt: null } : {}),
+          ...(viaAgent ? {
+            commissionPercent: agentCommissionPercent,
+            commissionFiat,
+            netPayoutFiat,
+            receiptNumber: null,
+            paymentConfirmedAt: null,
+            agentId,
+            agentUserId: assignedAgent?.userId || null,
+          } : {}),
         },
         status: WithdrawStatus.PENDING,
       }));
@@ -1124,14 +1131,14 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
         NotificationType.CHAT,
         'تم تسجيل طلب السحب',
         `تم تسجيل طلبك لدى وكيل الشحن. رقم العملية: ${request.request.id}`,
-        { ...payload, notificationKind: 'agent_withdraw_confirmation', deepLink: 'agent_withdraw', withdrawId: request.request.id },
+        { ...payload, notificationKind: 'agent_withdraw_confirmation', deepLink: 'agent_withdraw', agentView: false, withdrawId: request.request.id },
       );
       const agentNotice = await this.notifications.notifyUser(
         agent.userId,
         NotificationType.CHAT,
         'طلب سحب جديد عبر وكيل الشحن',
         requestBody,
-        { ...payload, deepLink: 'agent_withdraw', withdrawId: request.request.id },
+        { ...payload, deepLink: 'agent_withdraw', agentView: true, withdrawId: request.request.id },
       );
       if (!agentNotice) {
         this.logger.error(`Agent withdrawal notification could not be persisted for agent=${agent.userId} request=${request.request.id}`);

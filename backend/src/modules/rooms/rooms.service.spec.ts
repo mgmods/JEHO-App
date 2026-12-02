@@ -114,6 +114,7 @@ test('permanent room ban is stored without expiry and removes current room acces
   service.memberIdentity = async (userId: string) => ({ userId, displayName: 'Blocked user' });
   service.emitRoomEventToUser = () => undefined;
   service.realtimeGateway = {
+    emitToUser: () => undefined,
     ejectUserFromRoom: async () => undefined,
     broadcastRoomPresence: async () => undefined,
   };

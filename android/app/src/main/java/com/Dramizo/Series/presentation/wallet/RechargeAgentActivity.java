@@ -139,6 +139,190 @@ public class RechargeAgentActivity extends ThemedActivity {
         });
     }
 
+    private void loadAgentWithdrawsPanel(View dash) {
+        LinearLayout list = dash.findViewById(R.id.listWithdraws);
+        if (list == null) return;
+        list.removeAllViews();
+        TextView loading = new TextView(this);
+        loading.setText("جارٍ تحميل عمليات السحب…");
+        loading.setTextColor(0xFF58677D);
+        loading.setTextSize(13);
+        loading.setPadding(dp(4), dp(10), dp(4), dp(10));
+        list.addView(loading);
+        container.getIoExecutor().execute(() -> {
+            Result<Map<String, Object>> result =
+                    ApiCall.execute(container.getWalletApi().agentWithdraws());
+            runOnUiThread(() -> {
+                if (isFinishing() || list.getTag() != null) return;
+                list.removeAllViews();
+                if (result == null || !result.success || result.data == null) {
+                    TextView error = new TextView(this);
+                    error.setText(result != null && result.error != null
+                            ? result.error : "تعذر تحميل عمليات السحب");
+                    error.setTextColor(0xFFB42318);
+                    error.setTextSize(13);
+                    error.setPadding(dp(4), dp(12), dp(4), dp(12));
+                    list.addView(error);
+                    return;
+                }
+                Object raw = result.data.get("items");
+                if (!(raw instanceof java.util.List) || ((java.util.List<?>) raw).isEmpty()) {
+                    TextView empty = new TextView(this);
+                    empty.setText("لا توجد عمليات سحب عبر وكيل حتى الآن");
+                    empty.setTextColor(0xFF58677D);
+                    empty.setTextSize(13);
+                    empty.setPadding(dp(4), dp(12), dp(4), dp(12));
+                    list.addView(empty);
+                    return;
+                }
+                for (Object item : (java.util.List<?>) raw) {
+                    if (!(item instanceof Map)) continue;
+                    @SuppressWarnings("unchecked") Map<String, Object> w = (Map<String, Object>) item;
+                    addAgentWithdrawCard(list, w);
+                }
+            });
+        });
+    }
+
+    private void addAgentWithdrawCard(LinearLayout list, Map<String, Object> w) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(13), dp(11), dp(13), dp(11));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xFFF8FAFC);
+        bg.setCornerRadius(dp(14));
+        bg.setStroke(dp(1), 0xFFE2E8F0);
+        card.setBackground(bg);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
+        cp.setMargins(0, 0, 0, dp(8));
+        list.addView(card, cp);
+
+        Map<String, Object> user = mapOf(w.get("user"));
+        String name = firstOf(user, "displayName", "username", "id");
+        String publicId = firstOf(user, "publicId", "id");
+        String status = string(w.get("status"));
+        long diamonds = parseLong(String.valueOf(w.get("diamonds")));
+        double amount = parseDouble(String.valueOf(w.get("amountFiat")));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        TextView title = new TextView(this);
+        title.setText(name + " · " + publicId);
+        title.setTextColor(0xFF172033);
+        title.setTextSize(14);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView chip = new TextView(this);
+        chip.setText(statusLabel(status));
+        chip.setTextColor(0xFF172033);
+        chip.setTextSize(11);
+        chip.setTypeface(null, android.graphics.Typeface.BOLD);
+        chip.setPadding(dp(9), dp(5), dp(9), dp(5));
+        top.addView(chip, new LinearLayout.LayoutParams(-2, -2));
+        card.addView(top);
+
+        TextView meta = new TextView(this);
+        meta.setText("الألماسات: " + String.format(Locale.US, "%,d", diamonds)
+                + " · المبلغ: " + MONEY.format(amount) + " USD");
+        meta.setTextColor(0xFF58677D);
+        meta.setTextSize(12);
+        meta.setPadding(0, dp(7), 0, 0);
+        card.addView(meta);
+
+        TextView idLine = new TextView(this);
+        idLine.setText("رقم العملية: " + firstOf(w, "receiptNumber", "id"));
+        idLine.setTextColor(0xFF7A8798);
+        idLine.setTextSize(11);
+        idLine.setPadding(0, dp(3), 0, 0);
+        card.addView(idLine);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(android.view.Gravity.CENTER);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(0, dp(8), 0, 0);
+
+        MaterialButton details = new MaterialButton(this);
+        details.setText("تفاصيل");
+        details.setAllCaps(false);
+        details.setOnClickListener(v -> openAgentWithdrawDetails(string(w.get("id"))));
+        actions.addView(details, new LinearLayout.LayoutParams(0, dp(44), 1));
+
+        if ("pending".equalsIgnoreCase(status)) {
+            MaterialButton reject = new MaterialButton(this);
+            reject.setText("رفض");
+            reject.setAllCaps(false);
+            reject.setOnClickListener(v -> processAgentWithdraw(string(w.get("id")), false, false, list));
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0, dp(44), 1);
+            rp.setMargins(dp(6), 0, 0, 0);
+            actions.addView(reject, rp);
+
+            MaterialButton accept = new MaterialButton(this);
+            accept.setText("موافقة");
+            accept.setAllCaps(false);
+            accept.setOnClickListener(v -> processAgentWithdraw(string(w.get("id")), true, false, list));
+            LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(0, dp(44), 1);
+            ap.setMargins(dp(6), 0, 0, 0);
+            actions.addView(accept, ap);
+        } else if ("approved".equalsIgnoreCase(status)) {
+            MaterialButton reject = new MaterialButton(this);
+            reject.setText("إلغاء");
+            reject.setAllCaps(false);
+            reject.setOnClickListener(v -> processAgentWithdraw(string(w.get("id")), false, false, list));
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0, dp(44), 1);
+            rp.setMargins(dp(6), 0, 0, 0);
+            actions.addView(reject, rp);
+
+            MaterialButton paid = new MaterialButton(this);
+            paid.setText("تأكيد الدفع");
+            paid.setAllCaps(false);
+            paid.setOnClickListener(v -> processAgentWithdraw(string(w.get("id")), false, true, list));
+            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(0, dp(44), 1);
+            pp.setMargins(dp(6), 0, 0, 0);
+            actions.addView(paid, pp);
+        } else if ("paid".equalsIgnoreCase(status) || "rejected".equalsIgnoreCase(status)) {
+            MaterialButton pdf = new MaterialButton(this);
+            pdf.setText("PDF");
+            pdf.setAllCaps(false);
+            pdf.setOnClickListener(v -> openAgentWithdrawDetails(string(w.get("id"))));
+            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(0, dp(44), 1);
+            pp.setMargins(dp(6), 0, 0, 0);
+            actions.addView(pdf, pp);
+        }
+        card.addView(actions);
+    }
+
+    private void openAgentWithdrawDetails(String id) {
+        if (id == null || id.trim().isEmpty()) return;
+        Intent intent = new Intent(this, AgentWithdrawDetailsActivity.class);
+        intent.putExtra(AgentWithdrawDetailsActivity.EXTRA_WITHDRAW_ID, id);
+        intent.putExtra(AgentWithdrawDetailsActivity.EXTRA_AGENT_VIEW, true);
+        startActivity(intent);
+    }
+
+    private void processAgentWithdraw(String id, boolean accept, boolean complete, LinearLayout list) {
+        if (id == null || id.trim().isEmpty()) return;
+        container.getIoExecutor().execute(() -> {
+            Result<Map<String, Object>> result;
+            if (accept) {
+                result = ApiCall.execute(container.getWalletApi().agentAcceptWithdraw(id));
+            } else if (complete) {
+                result = ApiCall.execute(container.getWalletApi().agentCompleteWithdraw(id, new HashMap<>()));
+            } else {
+                result = ApiCall.execute(container.getWalletApi().agentRejectWithdraw(id, new HashMap<>()));
+            }
+            runOnUiThread(() -> {
+                Toast.makeText(this, result != null && result.success
+                        ? (accept ? "تمت الموافقة" : complete ? "تم تأكيد الدفع" : "تم رفض طلب السحب")
+                        : (result != null && result.error != null ? result.error : "تعذر تنفيذ العملية"),
+                        Toast.LENGTH_LONG).show();
+                if (result != null && result.success) {
+                    loadAgentWithdrawsPanel(list);
+                }
+            });
+        });
+    }
+
     private void hideAllPanels() {
         cardStatus.setVisibility(View.GONE);
         cardSell.setVisibility(View.GONE);
@@ -303,6 +487,10 @@ public class RechargeAgentActivity extends ThemedActivity {
         if (tabHistory != null) tabHistory.setOnClickListener(onTab);
         if (tabLookup != null) tabLookup.setOnClickListener(onTab);
         paintAgentTab(tabSell, true);
+
+        View refreshWithdraws = dash.findViewById(R.id.btnRefreshWithdraws);
+        if (refreshWithdraws != null) refreshWithdraws.setOnClickListener(v -> loadAgentWithdrawsPanel(dash));
+        loadAgentWithdrawsPanel(dash);
 
         // A push notification for a new withdrawal opens this workspace
         // directly on the withdrawal history instead of the generic sales tab.
@@ -800,9 +988,38 @@ public class RechargeAgentActivity extends ThemedActivity {
     }
 
     @SuppressWarnings("unchecked")
-    private static Map<?, ?> mapOf(Object o) {
-        if (o instanceof Map) return (Map<?, ?>) o;
-        return new HashMap<>();
+    private static String firstOf(Map<?, ?> map, String... keys) {
+        if (map == null || keys == null) return "";
+        for (String key : keys) {
+            Object value = map.get(key);
+            if (value != null) {
+                String s = String.valueOf(value).trim();
+                if (!s.isEmpty() && !"—".equals(s)) return s;
+            }
+        }
+        return "";
+    }
+
+    private static String statusLabel(String status) {
+        if (status == null) return "غير معروف";
+        switch (status.toLowerCase(Locale.US)) {
+            case "pending": return "قيد الانتظار";
+            case "approved": return "مقبول";
+            case "paid": return "تم الدفع";
+            case "rejected": return "مرفوض";
+            case "cancelled": return "ملغى";
+            default: return status;
+        }
+    }
+
+    private static Map<String, Object> mapOf(Object o) {
+        Map<String, Object> out = new HashMap<>();
+        if (o instanceof Map) {
+            for (Map.Entry<?, ?> entry : ((Map<?, ?>) o).entrySet()) {
+                out.put(String.valueOf(entry.getKey()), entry.getValue());
+            }
+        }
+        return out;
     }
 
     private Button outlinedButton(String text) {

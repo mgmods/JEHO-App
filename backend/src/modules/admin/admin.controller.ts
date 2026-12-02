@@ -1116,6 +1116,14 @@ export class AdminController {
 
   @UseGuards(JwtAuthGuard, AdminGuard)
   @ApiBearerAuth()
+  @Get('recharge-agents/withdraws')
+  @ApiOperation({ summary: 'Admin: list agent-channel withdrawals with receipt snapshot and assigned agent' })
+  rechargeAgentWithdraws(@Query('limit') limit?: string) {
+    return this.rechargeAgentsService.adminListWithdraws(Number(limit || 100));
+  }
+
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @ApiBearerAuth()
   @Get('recharge-agents')
   rechargeAgents() {
     return this.rechargeAgentsService.adminListAgents();

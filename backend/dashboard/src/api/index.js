@@ -191,6 +191,7 @@ export const rechargeAgentsApi = {
   remove: (id) => safeRequest(() => api.delete(`/admin/recharge-agents/${id}`)),
   pricing: () => safeRequest(() => api.get('/admin/recharge-agent-pricing')),
   updatePricing: (data) => safeRequest(() => api.patch('/admin/recharge-agent-pricing', data)),
+  withdraws: (params = {}) => safeRequest(() => api.get('/admin/recharge-agents/withdraws', { params })),
 }
 
 export const momentsAdminApi = {

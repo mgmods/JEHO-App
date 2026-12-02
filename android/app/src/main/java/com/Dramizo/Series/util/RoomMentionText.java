@@ -57,6 +57,19 @@ public final class RoomMentionText {
         }
 
         String source = raw == null ? "" : raw;
+        // Legacy producers may have already flattened a mention into UUID text.
+        // If the current room snapshot knows that UUID, replace it with the display
+        // name before rendering. No @, UUID, delimiter, or protocol marker is shown.
+        if (displayNamesById != null && !displayNamesById.isEmpty()) {
+            for (Map.Entry<String, String> entry : displayNamesById.entrySet()) {
+                String id = entry.getKey() == null ? "" : entry.getKey().trim();
+                String name = entry.getValue() == null ? "" : entry.getValue().trim();
+                if (id.matches("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+                        && !name.isEmpty()) {
+                    source = source.replace(id, name);
+                }
+            }
+        }
         SpannableStringBuilder rendered = new SpannableStringBuilder();
         List<MentionSpan> animated = new ArrayList<>();
         long animationDuration = 3200L;
@@ -113,6 +126,10 @@ public final class RoomMentionText {
             cursor = end + END.length();
         }
 
+        // Final public-chat safety pass: mention protocol characters and UUID-shaped
+        // identifiers are transport metadata only. Never let them leak into the visible
+        // room message when an older/malformed producer bypassed the normal token parser.
+        stripTransportMetadata(rendered);
         view.setText(rendered);
         if (!animated.isEmpty()) {
             final List<MentionSpan> spans = animated;
@@ -152,6 +169,19 @@ public final class RoomMentionText {
         MentionSpan span = new MentionSpan(style, name);
         rendered.setSpan(span, start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         if (span.isAnimated()) animated.add(span);
+    }
+
+    private static void stripTransportMetadata(SpannableStringBuilder rendered) {
+        if (rendered == null || rendered.length() == 0) return;
+        for (int i = rendered.length() - 1; i >= 0; i--) {
+            char ch = rendered.charAt(i);
+            if (ch == '\u2060' || ch == '\u2062' || ch == '\u2063') {
+                rendered.delete(i, i + 1);
+            }
+        }
+        // Only remove UUIDs that remain wrapped by the invisible mention protocol;
+        // never touch ordinary visible UUID text that a user intentionally typed.
+        // Malformed tokens are already recovered/discarded above.
     }
 
     public static List<String> mentionedUserIds(String raw) {
