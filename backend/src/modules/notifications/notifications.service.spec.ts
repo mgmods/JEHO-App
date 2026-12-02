@@ -66,6 +66,24 @@ describe('NotificationsService lucky-win suppression', () => {
     assert.equal(state.firebaseSends, 0);
   });
 
+  it('suppresses legacy lucky alerts with no payout metadata for any recipient', async () => {
+    for (const userId of ['friend-123', 'follower-456', 'ordinary-user-789']) {
+      const { service, state } = makeService();
+      const result = await service.create({
+        userId,
+        type: NotificationType.SYSTEM,
+        title: 'حظ سعيد',
+        body: 'تم تفعيل حظ سعيد',
+        data: { event: 'lucky_hit_normal' },
+      } as any);
+      assert.equal(result, null);
+      assert.equal(state.saved, 0);
+      assert.equal(state.realtimeEmits, 0);
+      assert.equal(state.deviceLookups, 0);
+      assert.equal(state.firebaseSends, 0);
+    }
+  });
+
   it('blocks lucky-win pushes even when called directly', async () => {
     const { service, state } = makeService();
 
