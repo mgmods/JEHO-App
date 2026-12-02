@@ -1070,8 +1070,15 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
           channel: viaAgent ? 'agent' : isAgencySource ? 'agency_pool' : 'personal_room',
           source: viaAgent ? 'agent_withdraw' : sourceTag,
           stream, currency: 'USD',
-          ...(viaAgent ? { commissionPercent: agentCommissionPercent, commissionFiat, netPayoutFiat,
-            receiptNumber: null, paymentConfirmedAt: null } : {}),
+          ...(viaAgent ? {
+            commissionPercent: agentCommissionPercent,
+            commissionFiat,
+            netPayoutFiat,
+            receiptNumber: null,
+            paymentConfirmedAt: null,
+            agentId,
+            agentUserId: assignedAgent?.userId || null,
+          } : {}),
         },
         status: WithdrawStatus.PENDING,
       }));
