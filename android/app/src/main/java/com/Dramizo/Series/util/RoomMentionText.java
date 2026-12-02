@@ -41,6 +41,14 @@ public final class RoomMentionText {
             TextView view,
             String raw,
             Map<String, Map<String, Object>> stylesByName) {
+        setText(view, raw, stylesByName, java.util.Collections.emptyMap());
+    }
+
+    public static void setText(
+            TextView view,
+            String raw,
+            Map<String, Map<String, Object>> stylesByName,
+            Map<String, String> displayNamesById) {
         if (view == null) return;
         Object previous = view.getTag(R.id.tag_vip_name_animator);
         if (previous instanceof ValueAnimator) {
@@ -62,27 +70,45 @@ public final class RoomMentionText {
             rendered.append(source, cursor, start);
             int nameStart = start + START.length();
             int end = source.indexOf(END, nameStart);
+            int separator = source.indexOf(SEPARATOR, nameStart);
             if (end < 0) {
-                // Incomplete token: hide the control character and preserve readable text.
-                rendered.append(source.substring(nameStart));
+                // Never leak an incomplete internal token / UUID into the public chat.
+                // Recover the display name but preserve any readable message suffix after it.
+                if (separator >= nameStart) {
+                    String userId = source.substring(nameStart, separator).trim();
+                    String suffix = source.substring(separator + SEPARATOR.length());
+                    String recoveredName = displayNamesById == null ? null : displayNamesById.get(userId);
+                    if (recoveredName != null && !recoveredName.trim().isEmpty()) {
+                        String safeName = recoveredName.trim();
+                        appendMention(rendered, animated, safeName,
+                                stylesByName == null ? null : stylesByName.get("id:" + userId));
+                        if (suffix.startsWith(safeName)) {
+                            rendered.append(suffix.substring(safeName.length()));
+                        } else {
+                            rendered.append(suffix);
+                        }
+                    } else {
+                        // The opaque ID is discarded, while the message text remains visible.
+                        rendered.append(suffix);
+                    }
+                }
                 break;
             }
-            int separator = source.indexOf(SEPARATOR, nameStart);
-            String userId = separator >= 0 && separator < end
-                    ? source.substring(nameStart, separator) : "";
-            String name = source.substring(separator >= 0 && separator < end
-                    ? separator + SEPARATOR.length() : nameStart, end);
-            int spanStart = rendered.length();
-            rendered.append(name);
-            int spanEnd = rendered.length();
-            Map<String, Object> style = null;
-            if (stylesByName != null && !userId.isEmpty()) style = stylesByName.get("id:" + userId);
-            if (style == null && stylesByName != null) style = stylesByName.get(key(name));
-            MentionSpan span = new MentionSpan(style, name);
-            rendered.setSpan(span, spanStart, spanEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            if (span.isAnimated()) {
-                animated.add(span);
-                animationDuration = Math.max(animationDuration, span.duration());
+            if (separator < nameStart || separator >= end) {
+                // Malformed token: discard it rather than rendering its opaque ID.
+                cursor = end + END.length();
+                continue;
+            }
+            String userId = source.substring(nameStart, separator).trim();
+            String name = source.substring(separator + SEPARATOR.length(), end).trim();
+            if (name.isEmpty() && displayNamesById != null) {
+                name = displayNamesById.get(userId);
+            }
+            if (name != null && !name.trim().isEmpty()) {
+                Map<String, Object> style = null;
+                if (stylesByName != null && !userId.isEmpty()) style = stylesByName.get("id:" + userId);
+                if (style == null && stylesByName != null) style = stylesByName.get(key(name));
+                appendMention(rendered, animated, name.trim(), style);
             }
             cursor = end + END.length();
         }
@@ -115,6 +141,19 @@ public final class RoomMentionText {
         }
     }
 
+    private static void appendMention(
+            SpannableStringBuilder rendered,
+            List<MentionSpan> animated,
+            String name,
+            Map<String, Object> style) {
+        int start = rendered.length();
+        rendered.append(name);
+        int end = rendered.length();
+        MentionSpan span = new MentionSpan(style, name);
+        rendered.setSpan(span, start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (span.isAnimated()) animated.add(span);
+    }
+
     public static List<String> mentionedUserIds(String raw) {
         List<String> ids = new ArrayList<>();
         if (raw == null || raw.isEmpty()) return ids;
@@ -124,12 +163,12 @@ public final class RoomMentionText {
             if (start < 0) break;
             int nameStart = start + START.length();
             int end = raw.indexOf(END, nameStart);
-            if (end < 0) break;
             int separator = raw.indexOf(SEPARATOR, nameStart);
-            if (separator >= 0 && separator < end) {
+            if (separator >= nameStart && (end < 0 || separator < end)) {
                 String id = raw.substring(nameStart, separator).trim();
                 if (!id.isEmpty() && !ids.contains(id)) ids.add(id);
             }
+            if (end < 0) break;
             cursor = end + END.length();
         }
         return ids;
