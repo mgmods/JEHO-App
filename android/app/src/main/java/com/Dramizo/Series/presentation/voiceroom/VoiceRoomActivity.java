@@ -14892,6 +14892,16 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                             }
                             return;
                         }
+                        if ("moderation:force_exit".equals(event)) {
+                            String action = payload.has("action") && !payload.get("action").isJsonNull()
+                                    ? payload.get("action").getAsString() : "";
+                            String reason = payload.has("reason") && !payload.get("reason").isJsonNull()
+                                    ? payload.get("reason").getAsString() : null;
+                            forceExitRoom(reason != null && !reason.trim().isEmpty()
+                                    ? reason
+                                    : ("ban".equalsIgnoreCase(action) ? "تم حظرك من الغرفة" : "تم طردك من الغرفة"));
+                            return;
+                        }
                         if ("moderation:blocked".equals(event) || "moderation:action".equals(event)) {
                             String action = payload.has("action") && !payload.get("action").isJsonNull()
                                     ? payload.get("action").getAsString() : "";
