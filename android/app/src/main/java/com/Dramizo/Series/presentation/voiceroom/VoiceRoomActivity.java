@@ -519,6 +519,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     private boolean luckyOverlayActive;
     private Runnable luckyOverlayRelease;
     private ExoPlayer roomMusicPlayer;
+    private int musicNetworkRetryAttempts;
     private volatile boolean externalCaptureMusicPaused;
     // Process-wide latch: playback callbacks must not restart any music decoder
     // while another app owns microphone capture, even if the room Activity is recreated.
@@ -5917,6 +5918,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         roomMusicPlayerListener = new Player.Listener() {
             @Override
             public void onPlaybackStateChanged(int playbackState) {
+                if (playbackState == Player.STATE_READY) musicNetworkRetryAttempts = 0;
                 if (playbackState == Player.STATE_ENDED
                         && canManageMusic
                         && !musicEndReported
@@ -5946,6 +5948,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     Toast.makeText(VoiceRoomActivity.this,
                             "تعذر تشغيل الفيديو. جرّب أغنية أخرى",
                             Toast.LENGTH_SHORT).show();
+                } else {
+                    scheduleTransientRoomMusicRetry(error);
                 }
             }
 
@@ -5954,6 +5958,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 showMusicVideoSurface(true);
             }
         };
+
         roomMusicPlayer.addListener(roomMusicPlayerListener);
         if (binding.musicVideoSurface != null) {
             musicVideoSetPlayer(roomMusicPlayer);
@@ -6076,6 +6081,48 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         }
         handler.post(musicProgressRunnable);
     }
+
+    /**
+     * Retry only short network interruptions. Keep the same track and playback position;
+     * never override pause, room exit, minimize handoff, or an external voice-note capture.
+     */
+    private void scheduleTransientRoomMusicRetry(
+            @Nullable androidx.media3.common.PlaybackException error) {
+        if (error == null || roomMusicPlayer == null || isFinishing() || exiting || minimizing
+                || roomId == null || currentMusicUrl == null || preparedMusicUrl == null
+                || !"playing".equalsIgnoreCase(currentMusicStatus)
+                || externalCaptureMusicPaused || externalCaptureMusicSuspended) return;
+        int code = error.errorCode;
+        boolean transientNetworkError =
+                code == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
+                || code == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT;
+        if (!transientNetworkError || musicNetworkRetryAttempts >= 2) return;
+
+        final String expectedRoom = roomId;
+        final String expectedSource = currentMusicUrl;
+        final String expectedPrepared = preparedMusicUrl;
+        final long resumeAt = Math.max(0L, roomMusicPlayer.getCurrentPosition());
+        final int attempt = ++musicNetworkRetryAttempts;
+        final long delayMs = attempt == 1 ? 1200L : 3200L;
+        handler.postDelayed(() -> {
+            if (isFinishing() || exiting || minimizing || roomMusicPlayer == null
+                    || !expectedRoom.equals(roomId)
+                    || !java.util.Objects.equals(expectedSource, currentMusicUrl)
+                    || !java.util.Objects.equals(expectedPrepared, preparedMusicUrl)
+                    || !"playing".equalsIgnoreCase(currentMusicStatus)
+                    || externalCaptureMusicPaused || externalCaptureMusicSuspended) return;
+            try {
+                roomMusicPlayer.setMediaItem(MediaItem.fromUri(expectedPrepared));
+                roomMusicPlayer.prepare();
+                roomMusicPlayer.seekTo(resumeAt);
+                roomMusicPlayer.setPlayWhenReady(true);
+            } catch (RuntimeException retryError) {
+                android.util.Log.w("VoiceRoomMusic", "Transient network retry failed", retryError);
+            }
+        }, delayMs);
+    }
+
+
 
     private void clipOval(@Nullable View view) {
         if (view == null) return;
@@ -6466,6 +6513,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         if (roomMusicPlayer != null && absoluteUrl != null) {
             boolean changed = !absoluteUrl.equals(preparedMusicUrl);
             if (changed) {
+                musicNetworkRetryAttempts = 0;
                 preparedMusicUrl = absoluteUrl;
                 roomMusicPlayer.setMediaItem(MediaItem.fromUri(absoluteUrl));
                 roomMusicPlayer.prepare();
@@ -6603,6 +6651,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 currentMusicThumbUrl = thumb;
                 applyMusicPoster(thumb);
 
+                musicNetworkRetryAttempts = 0;
                 roomMusicPlayer.setMediaItem(MediaItem.fromUri(streamUrl));
                 roomMusicPlayer.prepare();
                 roomMusicPlayer.seekTo(seekTarget);

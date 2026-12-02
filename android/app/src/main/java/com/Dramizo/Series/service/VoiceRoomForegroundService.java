@@ -81,11 +81,16 @@ public class VoiceRoomForegroundService extends Service {
     private static volatile String returnedMusicSourceUrl;
     private static volatile String returnedMusicPlayableUrl;
     private static volatile String returnedMusicStatus;
+    private int musicNetworkRetryAttempts;
     private final Player.Listener musicStateListener = new Player.Listener() {
         @Override public void onPlaybackStateChanged(int playbackState) {
-            if (playbackState == Player.STATE_READY
-                    && "playing".equalsIgnoreCase(activeMusicStatus)
-                    && musicPlayer != null && musicPlayer.getPlayWhenReady()) handoffMusicReady = true;
+            if (playbackState == Player.STATE_READY) {
+                musicNetworkRetryAttempts = 0;
+                if ("playing".equalsIgnoreCase(activeMusicStatus)
+                        && musicPlayer != null && musicPlayer.getPlayWhenReady()) {
+                    handoffMusicReady = true;
+                }
+            }
         }
         @Override public void onIsPlayingChanged(boolean isPlaying) {
             handoffMusicPlaying = isPlaying;
@@ -94,6 +99,7 @@ public class VoiceRoomForegroundService extends Service {
         @Override public void onPlayerError(androidx.media3.common.PlaybackException error) {
             handoffMusicReady = false;
             handoffMusicPlaying = false;
+            scheduleTransientMusicRetry(error);
         }
     };
     private String activeMusicUrl;
@@ -1091,6 +1097,9 @@ public class VoiceRoomForegroundService extends Service {
             return;
         }
 
+        if (!java.util.Objects.equals(url, activeMusicUrl)) {
+            musicNetworkRetryAttempts = 0;
+        }
         activeMusicUrl = url;
         activeMusicStatus = playStatus;
         musicResolveInProgress = false;
@@ -1132,6 +1141,47 @@ public class VoiceRoomForegroundService extends Service {
         String absolute = AssetCatalog.absoluteUrl(url);
         if (absolute == null || absolute.isEmpty()) absolute = url;
         playMusicUrl(absolute, playStatus, targetBase, started);
+    }
+
+    /**
+     * Recover briefly from transient network drops without changing the selected track,
+     * restarting from zero, or overriding an intentional pause / WhatsApp recording handoff.
+     */
+    private void scheduleTransientMusicRetry(
+            @Nullable androidx.media3.common.PlaybackException error) {
+        if (error == null || musicPlayer == null || stopping || roomId == null
+                || !"playing".equalsIgnoreCase(activeMusicStatus)
+                || activeMusicPlayableUrl == null
+                || externalCaptureMusicPaused || externalCaptureMusicSuspended) return;
+        int code = error.errorCode;
+        boolean transientNetworkError =
+                code == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
+                || code == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT;
+        if (!transientNetworkError || musicNetworkRetryAttempts >= 2) return;
+
+        final String expectedRoom = roomId;
+        final String expectedSource = activeMusicUrl;
+        final String expectedPlayable = activeMusicPlayableUrl;
+        final long resumeAt = Math.max(0L, musicPlayer.getCurrentPosition());
+        final int attempt = ++musicNetworkRetryAttempts;
+        final long delayMs = attempt == 1 ? 1200L : 3200L;
+        main.postDelayed(() -> {
+            if (stopping || musicPlayer == null
+                    || !expectedRoom.equals(roomId)
+                    || !java.util.Objects.equals(expectedSource, activeMusicUrl)
+                    || !java.util.Objects.equals(expectedPlayable, activeMusicPlayableUrl)
+                    || !"playing".equalsIgnoreCase(activeMusicStatus)
+                    || externalCaptureMusicPaused || externalCaptureMusicSuspended) return;
+            try {
+                musicPlayer.setMediaItem(MediaItem.fromUri(expectedPlayable));
+                musicPlayer.prepare();
+                musicPlayer.seekTo(resumeAt);
+                musicPlayer.setPlayWhenReady(true);
+            } catch (RuntimeException retryError) {
+                handoffMusicReady = false;
+                handoffMusicPlaying = false;
+            }
+        }, delayMs);
     }
 
     private void playMusicUrl(String absolute, String status, long positionMs, String startedAt) {
