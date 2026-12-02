@@ -246,3 +246,5 @@ dependencies {
     implementation 'de.hdodenhof:circleimageview:3.1.0'
 }
 
+
+// Release integration marker: MG-JEHO cumulative fixes validated for release build.
