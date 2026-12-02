@@ -4192,11 +4192,16 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       'لا تملك صلاحية الطرد من الغرفة',
     );
     await this.assertCanTargetUser(roomId, actorId, dto.userId);
+    const permanent = dto.permanent === true;
     const allowedDurations = [10, 30, 150 * 24 * 60];
-    if (!dto.durationMinutes || !allowedDurations.includes(dto.durationMinutes)) {
-      throw new BadRequestException('Allowed ban durations are 10, 30, or 216000 minutes');
+    if (!permanent && (!dto.durationMinutes || !allowedDurations.includes(dto.durationMinutes))) {
+      throw new BadRequestException('Allowed ban durations are 10, 30, or 216000 minutes, or permanent=true');
     }
-    const expiresAt = new Date(Date.now() + dto.durationMinutes * 60 * 1000);
+    // A permanent room blacklist entry has no expiry. It remains enforced by
+    // join() and issueZegoToken() until an authorized moderator explicitly unbans it.
+    const expiresAt = permanent
+      ? null
+      : new Date(Date.now() + (dto.durationMinutes ?? 0) * 60 * 1000);
     const existing = await this.bansRepo.findOne({
       where: { roomId, userId: dto.userId },
     });
@@ -4228,7 +4233,8 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     void this.ejectRtcUser(roomId, dto.userId, 'Banned from voice room');
     void this.realtimeGateway.broadcastRoomPresence(roomId).catch(() => undefined);
     await this.recordAgencyModerationAction(roomId, actorId, dto.userId, 'ban', saved.reason || null, {
-      durationMinutes: dto.durationMinutes,
+      durationMinutes: permanent ? null : (dto.durationMinutes ?? null),
+      permanent,
       expiresAt: saved.expiresAt,
     });
     return saved;

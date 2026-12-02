@@ -96,3 +96,40 @@ test('reopening a room preserves the persisted smaller seat count and removes st
   assert.deepEqual(seats.map((seat) => seat.seatIndex), Array.from({ length: 11 }, (_, i) => i));
   assert.equal(seats[0].userId, 'host-1');
 });
+
+test('permanent room ban is stored without expiry and removes current room access', async () => {
+  const savedBans: any[] = [];
+  const service: any = Object.create(RoomsService.prototype);
+  service.assertModeratorPermission = async () => undefined;
+  service.assertCanTargetUser = async () => undefined;
+  service.bansRepo = {
+    findOne: async () => null,
+    create: (value: any) => ({ ...value }),
+    save: async (value: any) => {
+      savedBans.push(value);
+      return value;
+    },
+  };
+  service.leave = async () => ({ left: true });
+  service.memberIdentity = async (userId: string) => ({ userId, displayName: 'Blocked user' });
+  service.emitRoomEventToUser = () => undefined;
+  service.realtimeGateway = {
+    ejectUserFromRoom: async () => undefined,
+    broadcastRoomPresence: async () => undefined,
+  };
+  service.ejectRtcUser = async () => true;
+  service.recordAgencyModerationAction = async () => undefined;
+
+  const result = await service.ban('room-1', 'moderator-1', {
+    userId: 'user-1',
+    permanent: true,
+    reason: 'permanent_room_ban',
+  });
+
+  assert.equal(savedBans.length, 1);
+  assert.equal(savedBans[0].roomId, 'room-1');
+  assert.equal(savedBans[0].userId, 'user-1');
+  assert.equal(savedBans[0].expiresAt, null);
+  assert.equal(result.expiresAt, null);
+  assert.equal(result.userId, 'user-1');
+});

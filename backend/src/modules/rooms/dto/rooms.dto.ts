@@ -91,6 +91,14 @@ export class KickBanDto {
   @IsInt()
   @Min(1)
   durationMinutes?: number;
+
+  @ApiPropertyOptional({
+    description: 'When true, create a permanent room ban with no expiry',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  permanent?: boolean;
 }
 
 export class SetMicDto {

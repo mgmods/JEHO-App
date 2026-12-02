@@ -42,6 +42,7 @@ public interface RoomRepository {
     Result<RoomDtos.RoomDto> resizeSeats(String id, int seatCount);
     Result<Object> kick(String id, String userId, String reason);
     Result<Object> ban(String id, String userId, String reason, Integer durationMinutes);
+    Result<RoomDtos.RoomBanListResult> listBans(String id);
     Result<Object> unban(String id, String userId);
     Result<Boolean> isBanned(String id, String userId);
     Result<Object> setCohost(String id, String targetUserId);

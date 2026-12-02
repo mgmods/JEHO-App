@@ -293,6 +293,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     @Nullable private String lastRelationshipEffectsSeatSignature;
     private RecentJoinersAdapter audienceAdapter;
     private String roomId;
+    // Deduplicate the same forced seat-left notification arriving via room + user channels.
+    private final java.util.Map<String, Long> forcedSeatLeftEventTimes =
+            new java.util.concurrent.ConcurrentHashMap<>();
     private boolean micOn = false;
     /** True only after the user taps mute — survives refresh / WhatsApp return. */
     private boolean userChoseMute = false;
@@ -996,10 +999,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             android.util.Log.w("VoiceRoom", "Relationship effect overlay unavailable", e);
         }
         audienceAdapter = new RecentJoinersAdapter(member ->
-                showUserCard(member.userId, member.displayName, member.avatarUrl,
-                        member.vipBadgeUrl,
-                        isAgencyRoom ? member.hostBadgeUrl : null,
-                        member.vipLevel, member.userLevel));
+                showChatUserActions(binding.recyclerRecentJoiners, member.userId,
+                        member.displayName, member.avatarUrl,
+                        isAgencyRoom ? member.hostBadgeUrl : member.vipBadgeUrl,
+                        member.vipLevel, member.userLevel, null, null));
         binding.recyclerRecentJoiners.setLayoutManager(
                 new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
         binding.recyclerRecentJoiners.setAdapter(audienceAdapter);
@@ -3868,7 +3871,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         // Room owner may manage co-hosts/moderators; platform super retains platform-level override.
         boolean canTarget = anotherUser
                 && (!protectedHost || isOwner || isPlatformSuper())
-                && (isOwner || isHost || isPlatformManager() || isPlatformSuper() || !targetModerator);
+                && (isOwner || isHost || isPlatformManager() || isPlatformAdmin()
+                || isPlatformSuper() || !targetModerator);
         RoomDtos.SeatDto targetSeat = null;
         if (currentSeats != null) {
             for (RoomDtos.SeatDto seat : currentSeats) {
@@ -3901,12 +3905,20 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             // Moderators may mute another user, but only that user controls reopening their mic.
             menu.getMenu().add(0, i++, 0, "كتم المايك");
         }
-        boolean canRemoveFromMic = canManageSeats || canKickUsers || (myUserId != null && roomModeratorIds.contains(myUserId)) || isPlatformManager() || isPlatformSuper();
+        boolean canRemoveFromMic = canManageSeats || canKickUsers
+                || (myUserId != null && roomModeratorIds.contains(myUserId))
+                || isPlatformManager() || isPlatformAdmin() || isPlatformSuper();
         if (canRemoveFromMic && canTarget && seatRef != null) {
             menu.getMenu().add(0, i++, 0, "إزالة من المايك");
         }
         if ((canKickUsers || canBanUsers || isPlatformManager() || isPlatformAdmin() || isPlatformSuper()) && canTarget) {
             menu.getMenu().add(0, i++, 0, "طرد / إخراج");
+        }
+        if ((canBanUsers || isPlatformAdmin() || isPlatformSuper()) && canTarget) {
+            menu.getMenu().add(0, i++, 0, "حظر من الروم");
+        }
+        if (canBanUsers || isPlatformAdmin() || isPlatformSuper()) {
+            menu.getMenu().add(0, i++, 0, "القائمة السوداء للروم");
         }
         // Platform-level account actions are available directly from the tapped profile/chat row.
         // The backend still validates role permissions and the target UUID.
@@ -3961,6 +3973,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 if (userId != null) viewModel.removeMemberFromMic(roomId, userId);
             } else if ("طرد / إخراج".equals(t)) {
                 showKickAndBanDialog(userId);
+            } else if ("حظر من الروم".equals(t)) {
+                showRoomBanDialog(userId, name);
+            } else if ("القائمة السوداء للروم".equals(t)) {
+                showRoomBlacklist();
             } else if ("حظر مؤقت للحساب".equals(t)) {
                 promptTemporaryPlatformBan(userId, name);
             } else if ("حظر الحساب نهائياً".equals(t)) {
@@ -8405,10 +8421,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 holder.itemView.setOnClickListener(v -> {
                     dialog.dismiss();
                     if (uid != null && !uid.isEmpty()) {
-                        showUserCard(uid, name, avatar,
-                                frame,
-                                isAgencyRoom ? frame : null,
-                                vip, Math.max(1, level));
+                        showChatUserActions(binding.getRoot(), uid, name, avatar,
+                                frame, vip, Math.max(1, level), null, null);
                     }
                 });
             }
@@ -10287,13 +10301,81 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         });
     }
 
+    private void showRoomBanDialog(String userId, @Nullable String displayName) {
+        if (!(canBanUsers || isPlatformAdmin() || isPlatformSuper())
+                || roomId == null || userId == null || userId.isEmpty()) return;
+        String name = displayName == null || displayName.trim().isEmpty()
+                ? "هذا المستخدم" : displayName.trim();
+        new AlertDialog.Builder(this)
+                .setTitle("حظر من الروم")
+                .setMessage("هل تريد إضافة " + name
+                        + " إلى القائمة السوداء لهذا الروم ومنعه من الدخول حتى ترفع الحظر؟")
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton("حظر دائم", (dialog, which) -> {
+                    viewModel.banUser(roomId, userId, "moderator_permanent_room_ban", null);
+                })
+                .setNeutralButton("حظر مؤقت", (dialog, which) -> showTimedBanDialog(userId))
+                .show();
+    }
+
     private void showTimedBanDialog(String userId) {
-        if (!canBanUsers || roomId == null || userId == null || userId.isEmpty()) return;
+        if (!(canBanUsers || isPlatformAdmin() || isPlatformSuper())
+                || roomId == null || userId == null || userId.isEmpty()) return;
         String[] durations = {"10 دقائق", "30 دقيقة", "150 يوماً"};
         int[] minutes = {10, 30, 150 * 24 * 60};
-        AuraDialogHelper.list(this, "مدة الطرد", durations, which -> {
+        AuraDialogHelper.list(this, "مدة الحظر من الروم", durations, which -> {
             if (which < 0 || which >= minutes.length) return;
-            viewModel.banUser(roomId, userId, "moderator_timed_ban", minutes[which]);
+            viewModel.banUser(roomId, userId, "moderator_timed_room_ban", minutes[which]);
+        });
+    }
+
+    /** Show active room blacklist entries and allow authorized staff to unban a user. */
+    private void showRoomBlacklist() {
+        if (roomId == null || !(canBanUsers || isPlatformAdmin() || isPlatformSuper())) return;
+        final String requestedRoomId = roomId;
+        AppContainer c = ContainerProvider.from(this);
+        c.getIoExecutor().execute(() -> {
+            Result<RoomDtos.RoomBanListResult> result = c.getRoomRepository().listBans(requestedRoomId);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || !requestedRoomId.equals(roomId)) return;
+                if (result == null || !result.success || result.data == null) {
+                    Toast.makeText(this, result != null && result.error != null
+                            ? result.error : "تعذر تحميل القائمة السوداء", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                java.util.List<RoomDtos.RoomBanDto> items = result.data.items != null
+                        ? result.data.items : java.util.Collections.emptyList();
+                if (items.isEmpty()) {
+                    AuraDialogHelper.message(this, "القائمة السوداء", "لا يوجد مستخدمون محظورون من هذا الروم حالياً.");
+                    return;
+                }
+                String[] labels = new String[items.size()];
+                for (int i = 0; i < items.size(); i++) {
+                    RoomDtos.RoomBanDto item = items.get(i);
+                    String display = item.user != null
+                            ? firstNonEmpty(item.user.displayName, item.user.username, item.user.publicId)
+                            : null;
+                    labels[i] = (display != null ? display : "مستخدم")
+                            + (item.expiresAt == null ? " · حظر دائم" : " · حظر مؤقت");
+                }
+                new AlertDialog.Builder(this)
+                        .setTitle("القائمة السوداء للروم")
+                        .setItems(labels, (dialog, which) -> {
+                            if (which < 0 || which >= items.size()) return;
+                            RoomDtos.RoomBanDto selected = items.get(which);
+                            String display = labels[which];
+                            new AlertDialog.Builder(this)
+                                    .setTitle("رفع الحظر")
+                                    .setMessage("هل تريد السماح لـ " + display + " بالدخول إلى هذا الروم مجدداً؟")
+                                    .setNegativeButton(R.string.cancel, null)
+                                    .setPositiveButton("رفع الحظر", (d, w) -> {
+                                        if (selected.userId != null) viewModel.unbanUser(requestedRoomId, selected.userId);
+                                    })
+                                    .show();
+                        })
+                        .setNegativeButton("إغلاق", null)
+                        .show();
+            });
         });
     }
 
@@ -14776,10 +14858,21 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                                     ? payload.get("event").getAsString() : null;
                             JsonObject innerPayload = payload.has("payload") && payload.get("payload").isJsonObject()
                                     ? payload.getAsJsonObject("payload") : null;
-                            // The room listener handles events while joined; this direct
-                            // delivery is a fallback for a stale/missing room subscription only.
+                            // The room listener handles ordinary events while joined. Forced
+                            // seat removal is also processed from this direct target delivery.
+                            boolean forcedSeatRemoval = "room:seat_left".equals(innerEvent)
+                                    && innerPayload != null
+                                    && innerPayload.has("forced")
+                                    && !innerPayload.get("forced").isJsonNull()
+                                    && innerPayload.get("forced").getAsBoolean();
+                            boolean targetEnforcementEvent = forcedSeatRemoval
+                                    || "room:kicked".equals(innerEvent)
+                                    || "room:banned".equals(innerEvent);
                             if (innerEvent != null && innerPayload != null
-                                    && !RealtimeClient.getInstance().isJoinedRoom(roomId)) {
+                                    && (!RealtimeClient.getInstance().isJoinedRoom(roomId)
+                                    || targetEnforcementEvent)) {
+                                // Direct target delivery must enforce seat removal, kick, and ban
+                                // even when a stale socket still reports the room as joined.
                                 handleRoomEvent(innerEvent, innerPayload, null, null);
                             }
                             return;
@@ -17996,6 +18089,14 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     && !payload.get("forced").isJsonNull()
                     && payload.get("forced").getAsBoolean();
             int leftSeatIndex = memberInt(payload, "seatIndex", -1);
+            if (forced && leftId != null) {
+                String eventKey = roomId + ":" + leftId + ":" + leftSeatIndex;
+                long now = System.currentTimeMillis();
+                Long previous = forcedSeatLeftEventTimes.put(eventKey, now);
+                if (previous != null && now - previous < 2000L) {
+                    return;
+                }
+            }
             RoomDtos.SeatDto currentSelfSeatBeforeLeft = findMySeat(currentSeats);
             // A delayed seat-left event for the previous seat must not evict the
             // user's newer seat or reset their explicit microphone preference.
