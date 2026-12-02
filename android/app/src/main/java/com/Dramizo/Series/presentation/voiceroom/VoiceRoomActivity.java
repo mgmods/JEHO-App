@@ -3871,7 +3871,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         // Room owner may manage co-hosts/moderators; platform super retains platform-level override.
         boolean canTarget = anotherUser
                 && (!protectedHost || isOwner || isPlatformSuper())
-                && (isOwner || isHost || isPlatformManager() || isPlatformSuper() || !targetModerator);
+                && (isOwner || isHost || isPlatformManager() || isPlatformAdmin()
+                || isPlatformSuper() || !targetModerator);
         RoomDtos.SeatDto targetSeat = null;
         if (currentSeats != null) {
             for (RoomDtos.SeatDto seat : currentSeats) {
@@ -3904,7 +3905,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             // Moderators may mute another user, but only that user controls reopening their mic.
             menu.getMenu().add(0, i++, 0, "كتم المايك");
         }
-        boolean canRemoveFromMic = canManageSeats || canKickUsers || (myUserId != null && roomModeratorIds.contains(myUserId)) || isPlatformManager() || isPlatformSuper();
+        boolean canRemoveFromMic = canManageSeats || canKickUsers
+                || (myUserId != null && roomModeratorIds.contains(myUserId))
+                || isPlatformManager() || isPlatformAdmin() || isPlatformSuper();
         if (canRemoveFromMic && canTarget && seatRef != null) {
             menu.getMenu().add(0, i++, 0, "إزالة من المايك");
         }
