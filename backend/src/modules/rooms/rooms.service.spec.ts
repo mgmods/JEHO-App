@@ -1,6 +1,5 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { Room } from '../../database/entities/room.entity';
 import { RoomSeat, SeatStatus } from '../../database/entities/room-seat.entity';
 import { RoomsService } from './rooms.service';
 
