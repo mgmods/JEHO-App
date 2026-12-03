@@ -14206,6 +14206,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         lastActivateSeatAudioAt = 0L;
         rtcCanPublish = false;
         rtcPublishTokenExpiresAtMs = 0L;
+        rtcPublishRefreshPending = false;
         micOn = false;
         // Reload the account-level mute preference when the next room session attaches.
         userChoseMute = myUserId != null && getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
@@ -19158,13 +19159,19 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             if (isOnSeat(currentSeats)) rtcPublishRefreshPending = true;
             return;
         }
+        final String requestedRoomId = roomId;
         rtcTokenRequestInFlight = true;
         AppContainer container = ContainerProvider.from(this);
         container.getIoExecutor().execute(() -> {
             Result<RoomDtos.JoinRoomResult> result =
-                    ApiCall.execute(container.getRoomApi().zegoToken(roomId));
+                    ApiCall.execute(container.getRoomApi().zegoToken(requestedRoomId));
             runOnUiThread(() -> {
                 rtcTokenRequestInFlight = false;
+                if (exiting || !requestedRoomId.equals(roomId)) {
+                    rtcPublishRefreshPending = false;
+                    if (!exiting) handler.postDelayed(() -> syncVoiceAudio(currentSeats), 350L);
+                    return;
+                }
                 boolean retrySeatPublishUpgrade = rtcPublishRefreshPending;
                 rtcPublishRefreshPending = false;
                 if (!result.success || result.data == null || result.data.token == null) {
