@@ -3903,9 +3903,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             menu.getMenu().add(0, i++, 0, "دعوة مهمة (+40 ماسة)");
         }
         if (canMuteUsers && canTarget && seatRef != null
-                && !seatRef.isMuted && !seatRef.isModeratorMuted) {
-            // Moderators may mute another user, but only that user controls reopening their mic.
-            menu.getMenu().add(0, i++, 0, "كتم المايك");
+                && (seatRef.isModeratorMuted || !seatRef.isMuted)) {
+            // Show the inverse action only after the server confirms moderator mute.
+            menu.getMenu().add(0, i++, 0,
+                    seatRef.isModeratorMuted ? "فتح المايك" : "كتم المايك");
         }
         boolean canRemoveFromMic = canManageSeats || canKickUsers
                 || (myUserId != null && roomModeratorIds.contains(myUserId))
@@ -3966,10 +3967,12 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 viewModel.inviteSeat(roomId, userId);
             } else if ("دعوة مهمة (+40 ماسة)".equals(t)) {
                 viewModel.inviteTaskGuest(roomId, userId);
-            } else if ("كتم المايك".equals(t) || "فك كتم المايك".equals(t)) {
+            } else if ("كتم المايك".equals(t) || "فتح المايك".equals(t)
+                    || "فك كتم المايك".equals(t)) {
                 if (seatRef != null && userId != null) {
-                    boolean currentlyMuted = seatRef.isMuted || seatRef.isModeratorMuted;
-                    viewModel.setMic(roomId, !currentlyMuted, userId);
+                    boolean moderatorMuted = seatRef.isModeratorMuted;
+                    boolean shouldMute = "كتم المايك".equals(t) && !moderatorMuted;
+                    viewModel.setMic(roomId, shouldMute, userId);
                 }
             } else if ("إزالة من المايك".equals(t)) {
                 if (userId != null) viewModel.removeMemberFromMic(roomId, userId);
@@ -10073,13 +10076,14 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         TextView actMute = sheet.findViewById(R.id.actMute);
         if (actMute != null) {
             boolean showMute = canMuteUsers && canTarget && targetSeat != null
-                    && !targetSeat.isMuted && !targetSeat.isModeratorMuted;
+                    && (targetSeat.isModeratorMuted || !targetSeat.isMuted);
             actMute.setVisibility(showMute ? View.VISIBLE : View.GONE);
             if (showMute) {
-                actMute.setText("كتم المايك");
+                boolean moderatorMuted = targetSeat.isModeratorMuted;
+                actMute.setText(moderatorMuted ? "فتح المايك" : "كتم المايك");
                 actMute.setOnClickListener(v -> {
                     dialog.dismiss();
-                    viewModel.setMic(roomId, true, userId);
+                    viewModel.setMic(roomId, !moderatorMuted, userId);
                 });
             }
         }
@@ -18001,25 +18005,35 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     syncMicUi();
                     Toast.makeText(this, "قام مشرف الغرفة بكتم المايك", Toast.LENGTH_SHORT).show();
                 } else if (isOnSeat(currentSeats)) {
-                    boolean recentLocalIntent = System.currentTimeMillis() - lastLocalMicChangeAtMs < 2500L;
-                    if (!recentLocalIntent && muted && !userChoseMute) {
-                        // A server-confirmed self mute (not a moderator mute) becomes the
-                        // user's preference so later seat refreshes cannot reopen it.
-                        userChoseMute = true;
+                    if (!muted) {
+                        // A confirmed moderator unmute must reopen the real RTC
+                        // microphone, not merely clear the seat badge. The moderator's
+                        // explicit action overrides the target's previous mute preference.
+                        userChoseMute = false;
                         getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
-                                .edit().putBoolean(micPreferenceKey(), true).apply();
-                        micOn = false;
-                    } else if (!recentLocalIntent && !muted && !userChoseMute) {
+                                .edit().putBoolean(micPreferenceKey(), false).apply();
                         micOn = true;
+                        micStateInitializedForRoom = true;
+                        lastLocalMicChangeAtMs = System.currentTimeMillis();
+                    } else {
+                        boolean recentLocalIntent = System.currentTimeMillis() - lastLocalMicChangeAtMs < 2500L;
+                        if (!recentLocalIntent && !userChoseMute) {
+                            // A server-confirmed self mute becomes the user's preference.
+                            userChoseMute = true;
+                            getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
+                                    .edit().putBoolean(micPreferenceKey(), true).apply();
+                            micOn = false;
+                        }
                     }
-                    // Recent local taps and an existing explicit mute always win over
-                    // delayed socket echoes. Never auto-open from an off-seat echo.
                     RoomRtcEngine.getInstance().setMicEnabled(micOn);
                     syncMicUi();
                     if (micOn) activateSeatAudio(currentSeats);
+                    if (!muted) {
+                        Toast.makeText(this, "فتح مشرف الغرفة المايك", Toast.LENGTH_SHORT).show();
+                    }
                 }
             }
-            requestRoomRefresh(true);
+            requestRoomRefreshNow();
         } else if ("lucky-wheel:spin".equals(event)) {
             String player = firstNonEmpty(memberStr(payload, "displayName"),
                     memberStr(payload, "username"), shortUserId(memberStr(payload, "userId")));
