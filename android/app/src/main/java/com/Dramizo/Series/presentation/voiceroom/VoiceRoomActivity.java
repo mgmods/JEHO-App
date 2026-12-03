@@ -17195,10 +17195,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         boolean found = false;
         for (RoomDtos.SeatDto old : currentSeats) {
             if (old == null) continue;
-            boolean sameUser = userId != null && sameUser(userId, seatUserId(old));
+            boolean sameMember = userId != null && sameUser(userId, seatUserId(old));
             boolean targetIndex = seatIndex >= 0 && old.seatIndex == seatIndex;
 
-            if (leavingSeat && sameUser && (seatIndex < 0 || targetIndex)) {
+            if (leavingSeat && sameMember && (seatIndex < 0 || targetIndex)) {
                 RoomDtos.SeatDto cleared = shallowCopySeat(old);
                 cleared.userId = null;
                 cleared.user = null;
@@ -17225,7 +17225,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 seat.user = user;
                 next.add(seat);
                 found = true;
-            } else if (takingSeat && sameUser) {
+            } else if (takingSeat && sameMember) {
                 // A user can occupy exactly one seat; clear the previous position on a hop.
                 RoomDtos.SeatDto cleared = shallowCopySeat(old);
                 cleared.userId = null;
