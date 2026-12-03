@@ -393,13 +393,13 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     if (presence > 0) {
       if (room.emptySince) {
         room.emptySince = null;
-        await this.roomsRepo.save(room);
+        await this.saveRoomPreservingSeatCount(room);
       }
       return;
     }
     if (!room.emptySince) {
       room.emptySince = new Date();
-      await this.roomsRepo.save(room);
+      await this.saveRoomPreservingSeatCount(room);
     }
   }
 
@@ -413,6 +413,22 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
   /** When true, guests may take a mic seat without raise-hand / host approval. */
   private async micWithoutHostApproval(): Promise<boolean> {
     return this.boolSetting('rooms.mic_without_host_approval', true);
+  }
+
+  /**
+   * Persist ordinary room settings without ever writing a stale seatCount snapshot.
+   * Seat capacity is a separately serialized room-seat-map mutation; TypeORM save()
+   * on an older Room entity can otherwise restore the previous capacity after a
+   * concurrent resize. Undefined columns are intentionally omitted by TypeORM.
+   */
+  private async saveRoomPreservingSeatCount(room: Room): Promise<Room> {
+    const seatCount = room.seatCount;
+    (room as any).seatCount = undefined;
+    try {
+      return await this.roomsRepo.save(room);
+    } finally {
+      room.seatCount = seatCount;
+    }
   }
 
   private notifyRoomUpdated(roomId: string) {
@@ -1088,7 +1104,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     room.emptySince = null;
     room.status = RoomStatus.CLOSED;
     room.viewerCount = 0;
-    await this.roomsRepo.save(room);
+    await this.saveRoomPreservingSeatCount(room);
     await this.seatsRepo.update(
       { roomId: room.id },
       {
@@ -2194,6 +2210,13 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       }),
       this.modsRepo.find({ where: { roomId: id } }),
     ]);
+    // Read capacity after the seat rows so an older Room snapshot cannot make
+    // this response resurrect a previous grid size after a concurrent resize.
+    const persistedCapacity = await this.roomsRepo.findOne({
+      where: { id },
+      select: ['id', 'seatCount'],
+    });
+    if (persistedCapacity) room.seatCount = persistedCapacity.seatCount;
     const seatsByIndex = new Map<number, RoomSeat>();
     for (const seat of loadedSeats) seatsByIndex.set(Number(seat.seatIndex), seat);
     const maxSeatIndex = loadedSeats.reduce((max, seat) => Math.max(max, Number(seat.seatIndex) || 0), -1);
@@ -2615,7 +2638,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     const room = await this.roomsRepo.findOne({ where: { id: roomId } });
     if (!room) throw new NotFoundException('Room not found');
     room.giftSoundsEnabled = enabled !== false;
-    await this.roomsRepo.save(room);
+    await this.saveRoomPreservingSeatCount(room);
     const payload = { roomId, giftSoundsEnabled: room.giftSoundsEnabled };
     this.realtimeGateway.emitToRoom(roomId, 'room:gift_sounds', payload);
     this.notifyRoomUpdated(roomId);
@@ -2668,7 +2691,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     if (typeof patch.lowGiftEffectsEnabled === 'boolean') {
       room.lowGiftEffectsEnabled = patch.lowGiftEffectsEnabled;
     }
-    await this.roomsRepo.save(room);
+    await this.saveRoomPreservingSeatCount(room);
     if (patch.micRequestEnabled === false) {
       await this.seatSignalsRepo.delete({ roomId, kind: RoomSeatSignalKind.REQUEST });
       this.realtimeGateway.emitToRoom(roomId, 'room:event', {
@@ -2720,7 +2743,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     if (!room) throw new NotFoundException('Room not found');
     const now = new Date();
     room.chatClearedAt = now;
-    await this.roomsRepo.save(room);
+    await this.saveRoomPreservingSeatCount(room);
 
     let displayName = opts?.displayName || null;
     if (!displayName && actorId) {
@@ -2770,7 +2793,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     if (room.chatAutoClearMinutes > 0) {
       room.chatClearedAt = new Date();
     }
-    await this.roomsRepo.save(room);
+    await this.saveRoomPreservingSeatCount(room);
     const payload = {
       roomId,
       chatAutoClearMinutes: room.chatAutoClearMinutes,
@@ -2880,7 +2903,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       room.hasPassword = false;
       room.passwordHash = null;
     }
-    await this.roomsRepo.save(room);
+    await this.saveRoomPreservingSeatCount(room);
     this.emitRoomEvent(roomId, 'room:lock_changed', {
       locked: !!locked,
       hasPassword: !!room.hasPassword,
@@ -3726,7 +3749,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       // Keep activeHostId on the room owner so privileges are never stripped mid-hop.
       if (room.activeHostId !== room.hostId) {
         room.activeHostId = room.hostId;
-        await this.roomsRepo.save(room);
+        await this.saveRoomPreservingSeatCount(room);
       }
     }
     await this.seatSignalsRepo.delete({ roomId, userId });
@@ -4111,7 +4134,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       }
     }
     room.cohostId = dto.userId || null;
-    await this.roomsRepo.save(room);
+    await this.saveRoomPreservingSeatCount(room);
     await this.notifyStaffUpdated(roomId);
     return this.getRoom(roomId);
   }
@@ -4460,7 +4483,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     if (existing) await this.modsRepo.remove(existing);
     if (room.cohostId === userId) {
       room.cohostId = null;
-      await this.roomsRepo.save(room);
+      await this.saveRoomPreservingSeatCount(room);
     }
     await this.notifyStaffUpdated(roomId);
     return { removed: true, userId };
@@ -4515,7 +4538,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     room.emptySince = null;
     room.viewerCount = 0;
     room.status = RoomStatus.CLOSED;
-    await this.roomsRepo.save(room);
+    await this.saveRoomPreservingSeatCount(room);
     this.realtimeGateway.emitToRoom(roomId, 'room:event', {
       roomId,
       event: 'room:seat_requests_cleared',
@@ -4613,7 +4636,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       room.accessMode = RoomAccessMode.FREE;
       room.entryFeeCoins = 0;
     }
-    await this.roomsRepo.save(room);
+    await this.saveRoomPreservingSeatCount(room);
     return this.getRoom(roomId);
   }
 
@@ -4634,7 +4657,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     // media or an uploaded room wallpaper; replacing it must not delete old media.
     room.backgroundUrl = next;
     room.backgroundEquippedById = next ? actorId : null;
-    await this.roomsRepo.save(room);
+    await this.saveRoomPreservingSeatCount(room);
     const payload = { roomId, backgroundUrl: room.backgroundUrl };
     this.realtimeGateway.emitToRoom(roomId, 'room:background', payload);
     return payload;
@@ -4650,7 +4673,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     }
     room.roomCardUrl = next;
     room.roomCardEquippedById = next ? actorId : null;
-    await this.roomsRepo.save(room);
+    await this.saveRoomPreservingSeatCount(room);
     const payload = { roomId, roomCardUrl: room.roomCardUrl };
     this.realtimeGateway.emitToRoom(roomId, 'room:event', {
       roomId,
@@ -4765,7 +4788,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       room.musicStatus = 'stopped';
       room.musicStartedAt = null;
     }
-    await this.roomsRepo.save(room);
+    await this.saveRoomPreservingSeatCount(room);
     if (
       dto.action === 'load' &&
       room.musicUrl &&
