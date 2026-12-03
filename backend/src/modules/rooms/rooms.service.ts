@@ -3378,9 +3378,6 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     const effectiveUserId =
       targetUserId && String(targetUserId).trim() ? String(targetUserId).trim() : actorId;
     const moderatingOther = effectiveUserId !== actorId;
-    if (moderatingOther && !muted) {
-      throw new ForbiddenException('لا يمكن للمشرف فتح المايك نيابةً عن المستخدم؛ المستخدم يتحكم بفتح مايكه');
-    }
     if (moderatingOther) {
       await this.assertModeratorPermission(
         roomId,
