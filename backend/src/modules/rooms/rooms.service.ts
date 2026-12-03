@@ -3017,6 +3017,12 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       const moving = occupied
         .filter((seat) => Number(seat.seatIndex) >= target)
         .sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
+      const movingState = moving.map((seat) => ({
+        userId: seat.userId!,
+        isMuted: !!seat.isMuted,
+        isModeratorMuted: !!seat.isModeratorMuted,
+        status: seat.status,
+      }));
       const destinations = existing
         .filter((seat) =>
           Number(seat.seatIndex) > 0
@@ -3044,16 +3050,18 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       if (moving.length) await seatsRepo.save(moving);
 
       for (let index = 0; index < moving.length; index++) {
-        const sourceSeat = moving[index];
         const destination = destinations[index];
-        destination.userId = sourceSeat.userId;
-        // The source IDs were cleared above; retain the captured state separately
-        // before clearing to avoid losing mute intent during the move.
+        const occupant = movingState[index];
+        destination.userId = occupant.userId;
+        destination.isMuted = occupant.isMuted;
+        destination.isModeratorMuted = occupant.isModeratorMuted;
+        destination.isHostSeat = false;
+        destination.status = occupant.isMuted || occupant.isModeratorMuted
+          || occupant.status === SeatStatus.MUTED
+          ? SeatStatus.MUTED
+          : SeatStatus.OCCUPIED;
       }
-
-      // Restore occupant state from the original locked rows captured before clear.
-      // (The snapshot is built from the moving list before any field mutation.)
-      await seatsRepo.save(destinations.slice(0, moving.length));
+      if (moving.length) await seatsRepo.save(destinations.slice(0, moving.length));
       existing.sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
       const remove = existing.filter((seat) => Number(seat.seatIndex) >= target);
       if (remove.length) await seatsRepo.remove(remove);
