@@ -19921,8 +19921,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         }
         // A first climb or seat hop must retain the saved user mute preference.
         // Do not clear it just because the user is currently off-seat.
-        boolean shouldRemainMuted = (previousSelfSeat != null && userChoseMute)
-                || targetModeratorMuted;
+        boolean shouldRemainMuted = userChoseMute || targetModeratorMuted;
         List<RoomDtos.SeatDto> next = new ArrayList<>(src.size());
         boolean placed = false;
         for (RoomDtos.SeatDto s : src) {
