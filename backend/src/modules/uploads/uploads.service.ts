@@ -230,7 +230,7 @@ export class UploadsService implements OnModuleInit {
       let optimized: Buffer | null = null;
       if (ext === '.jpg' || ext === '.jpeg') {
         // jpeg-js does not preserve EXIF orientation; keep those files byte-for-byte.
-        if (original.includes(Buffer.from('Exif\\u0000\\u0000', 'binary'))) return null;
+        if (original.includes(Buffer.from([0x45, 0x78, 0x69, 0x66, 0x00, 0x00]))) return null;
         const decoded = jpeg.decode(original, { useTArray: true });
         optimized = jpeg.encode(
           { data: Buffer.from(decoded.data), width: decoded.width, height: decoded.height },
@@ -238,7 +238,13 @@ export class UploadsService implements OnModuleInit {
         ).data;
       } else if (ext === '.png') {
         // Do not flatten animated PNG files.
-        if (original.includes(Buffer.from('acTL'))) return null;
+        let offset = 8;
+        while (offset + 12 <= original.length) {
+          const chunkLength = original.readUInt32BE(offset);
+          if (chunkLength > original.length - offset - 12) break;
+          if (original.toString('ascii', offset + 4, offset + 8) === 'acTL') return null;
+          offset += chunkLength + 12;
+        }
         const decoded = PNG.sync.read(original);
         optimized = PNG.sync.write(decoded, { deflateLevel: 9, deflateStrategy: 3 });
       }
