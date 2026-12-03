@@ -18,6 +18,24 @@ function serviceWithSeats(seats: any[]) {
   return service as RoomsService;
 }
 
+test('ordinary room settings saves cannot overwrite a newer persisted seat capacity', async () => {
+  const room: any = { id: 'room-1', seatCount: 21, title: 'Updated title' };
+  let persisted: any = null;
+  const service: any = Object.create(RoomsService.prototype);
+  service.roomsRepo = {
+    save: async (value: any) => {
+      persisted = { ...value };
+      return value;
+    },
+  };
+
+  await service.saveRoomPreservingSeatCount(room);
+
+  assert.equal(persisted.title, 'Updated title');
+  assert.equal(persisted.seatCount, undefined);
+  assert.equal(room.seatCount, 21);
+});
+
 test('self mic toggle rejects success when the user has no occupied seat', async () => {
   const service = serviceWithSeats([]);
   await assert.rejects(
