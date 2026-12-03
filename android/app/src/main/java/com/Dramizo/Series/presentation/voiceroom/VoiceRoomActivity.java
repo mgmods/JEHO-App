@@ -588,6 +588,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     private long rtcPublishTokenExpiresAtMs;
     private boolean rtcCanPublish;
     private boolean rtcTokenRequestInFlight;
+    /** A seat may be granted while an audience-token request is still in flight. */
+    private boolean rtcPublishRefreshPending;
     private boolean rtcReconnectInFlight;
     private RealtimeClient.RoomListener realtimeRoomListener;
     private RealtimeClient.UserListener moderationUserListener;
@@ -19148,7 +19150,14 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     }
 
     private void refreshRtcPublishToken(String streamId) {
-        if (rtcTokenRequestInFlight || roomId == null) return;
+        if (roomId == null) return;
+        if (rtcTokenRequestInFlight) {
+            // A request started as an audience may finish with canPublish=false just
+            // after this user is seated. Remember the upgrade request instead of
+            // silently dropping it; the completion path will fetch a fresh seat token.
+            if (isOnSeat(currentSeats)) rtcPublishRefreshPending = true;
+            return;
+        }
         rtcTokenRequestInFlight = true;
         AppContainer container = ContainerProvider.from(this);
         container.getIoExecutor().execute(() -> {
@@ -19156,8 +19165,13 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     ApiCall.execute(container.getRoomApi().zegoToken(roomId));
             runOnUiThread(() -> {
                 rtcTokenRequestInFlight = false;
+                boolean retrySeatPublishUpgrade = rtcPublishRefreshPending;
+                rtcPublishRefreshPending = false;
                 if (!result.success || result.data == null || result.data.token == null) {
                     Toast.makeText(this, "تعذر تفعيل صلاحية المايك", Toast.LENGTH_SHORT).show();
+                    if (retrySeatPublishUpgrade && isOnSeat(currentSeats) && !exiting) {
+                        handler.postDelayed(() -> syncVoiceAudio(currentSeats), 600L);
+                    }
                     return;
                 }
                 String zegoRoom = result.data.zegoRoomId != null
@@ -19212,6 +19226,12 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 } else {
                     handler.removeCallbacks(rtcTokenRefreshRunnable);
                     RoomRtcEngine.getInstance().stopPublishing();
+                }
+                // If a seat event arrived during the audience-token request, repeat
+                // once after the server has committed the new publish permission.
+                if (retrySeatPublishUpgrade && isOnSeat(currentSeats)
+                        && !rtcCanPublish && !exiting) {
+                    handler.postDelayed(() -> syncVoiceAudio(currentSeats), 600L);
                 }
             });
         });
