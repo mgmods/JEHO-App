@@ -1124,6 +1124,14 @@ export class AdminController {
 
   @UseGuards(JwtAuthGuard, AdminGuard)
   @ApiBearerAuth()
+  @Get('recharge-agents/withdraws/:id')
+  @ApiOperation({ summary: 'Admin: read-only details for an agent withdrawal receipt' })
+  adminRechargeAgentWithdrawDetails(@Param('id', ParseUUIDPipe) id: string) {
+    return this.rechargeAgentsService.adminGetWithdrawDetails(id);
+  }
+
+  @UseGuards(JwtAuthGuard, AdminGuard)
+  @ApiBearerAuth()
   @Get('recharge-agents')
   rechargeAgents() {
     return this.rechargeAgentsService.adminListAgents();

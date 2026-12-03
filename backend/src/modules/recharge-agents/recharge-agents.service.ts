@@ -620,6 +620,17 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
     return { ok: true, status: rejected.status, id: rejected.id };
   }
 
+  async adminGetWithdrawDetails(withdrawId: string) {
+    const req = await this.withdrawRepo.findOne({
+      where: { id: withdrawId, method: 'agent' },
+      select: { id: true, userId: true },
+    });
+    if (!req) throw new NotFoundException('طلب السحب غير موجود');
+    // AdminController protects this read-only endpoint with JwtAuthGuard + AdminGuard.
+    // Reuse the requester-scoped receipt serializer without granting payment actions.
+    return this.getUserWithdrawDetails(req.userId, req.id);
+  }
+
   async getUserWithdrawDetails(userId: string, withdrawId: string) {
     const req = await this.withdrawRepo.findOne({
       where: { id: withdrawId },
