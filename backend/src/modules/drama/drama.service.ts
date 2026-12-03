@@ -4,6 +4,7 @@ import {
   Logger,
   NotFoundException,
   OnModuleInit,
+  OnModuleDestroy,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHmac } from 'crypto';
@@ -69,7 +70,9 @@ const DEFAULT_SOURCE: DramaSourceConfig = {
 };
 
 @Injectable()
-export class DramaService implements OnModuleInit {
+export class DramaService implements OnModuleInit, OnModuleDestroy {
+  private defaultsRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private defaultsInitRunning = false;
   private readonly log = new Logger(DramaService.name);
 
   constructor(
@@ -78,8 +81,38 @@ export class DramaService implements OnModuleInit {
     private readonly wallet: WalletService,
   ) {}
 
-  async onModuleInit() {
-    await this.ensureDefaults();
+  onModuleInit(): void {
+    // Drama settings have safe in-code defaults. Persist missing rows in the
+    // background so an optional feature cannot hold up the whole API startup.
+    void this.initializeDefaults();
+  }
+
+  private async initializeDefaults(): Promise<void> {
+    if (this.defaultsInitRunning) return;
+    this.defaultsInitRunning = true;
+    try {
+      await this.ensureDefaults();
+      if (this.defaultsRetryTimer) clearTimeout(this.defaultsRetryTimer);
+      this.defaultsRetryTimer = null;
+    } catch (error) {
+      this.log.warn(
+        `Drama defaults initialization deferred; API remains available and will retry: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      if (!this.defaultsRetryTimer) {
+        this.defaultsRetryTimer = setTimeout(() => {
+          this.defaultsRetryTimer = null;
+          void this.initializeDefaults();
+        }, 30_000);
+        this.defaultsRetryTimer.unref?.();
+      }
+    } finally {
+      this.defaultsInitRunning = false;
+    }
+  }
+
+  onModuleDestroy(): void {
+    if (this.defaultsRetryTimer) clearTimeout(this.defaultsRetryTimer);
+    this.defaultsRetryTimer = null;
   }
 
   async ensureDefaults() {
