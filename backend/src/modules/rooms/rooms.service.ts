@@ -3492,7 +3492,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         currentSeat.isModeratorMuted = false;
         await manager.save(RoomSeat, currentSeat);
       }
-      return !!currentSeat;
+      return currentSeat ? { seatIndex: currentSeat.seatIndex } : null;
     });
     await this.seatSignalsRepo.delete({ roomId, userId });
     await this.accessRepo.delete({
@@ -3533,7 +3533,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       this.realtimeGateway.emitToRoom(roomId, 'room:event', {
         roomId,
         event: 'room:seat_left',
-        payload: { roomId, ...leavingIdentity, userId },
+        payload: { roomId, ...leavingIdentity, userId, seatIndex: wasSeated.seatIndex },
         at: new Date().toISOString(),
       });
     }
