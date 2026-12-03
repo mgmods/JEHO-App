@@ -22,6 +22,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import io.livekit.android.ConnectOptions;
@@ -65,6 +66,8 @@ public final class LiveKitEngineManager {
     private final AtomicBoolean connectInFlight = new AtomicBoolean(false);
     /** Invalidates delayed RTC mic commands when the user changes mic state again. */
     private final AtomicLong micCommandVersion = new AtomicLong(0L);
+    /** Bounds automatic recovery when the SDK rejects a mic-track change. */
+    private final AtomicInteger micRetryCount = new AtomicInteger(0);
     @Nullable private ScheduledFuture<?> remotePollTask;
     @Nullable private ScheduledFuture<?> speakPollTask;
 
@@ -601,6 +604,7 @@ public final class LiveKitEngineManager {
 
     public void setMicEnabled(boolean enabled) {
         micEnabled = enabled;
+        micRetryCount.set(0);
         final long commandVersion = micCommandVersion.incrementAndGet();
         // Remember intent even before startPublishing — when already CONNECTED apply immediately
         // so take-seat mic does not sit muted until a later publish race.
@@ -679,6 +683,18 @@ public final class LiveKitEngineManager {
         }
         if (last != null) {
             Log.e(TAG, "setMicEnabled failed after retries: " + last.getMessage(), last);
+            // The public mic state is an intent, not proof that the SDK applied the
+            // track change. Retry a few more times asynchronously so a transient
+            // capture/publish race does not leave the user silently stuck on mic.
+            if (commandVersion == micCommandVersion.get()
+                    && (enabled || publishing)
+                    && micRetryCount.incrementAndGet() <= 5) {
+                mainHandler.postDelayed(() -> {
+                    if (commandVersion != micCommandVersion.get()) return;
+                    if (room == null || !connected.get()) return;
+                    io.execute(() -> applyMicOnEngine(enabled, commandVersion));
+                }, 1_200L);
+            }
         }
     }
 
