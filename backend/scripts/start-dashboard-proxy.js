@@ -93,6 +93,36 @@ function serveAdmin(req, res, publicDir) {
 function startDashboardProxy({ publicPort, apiPort, publicDir }) {
   const root = path.resolve(publicDir);
   const server = http.createServer((req, res) => {
+    const requestPath = String(req.url || '/').split('?')[0];
+
+    // The public Cumin domain is the dashboard entry point. Keep the root URL
+    // useful after deployments instead of forwarding it to Nest's API 404.
+    if ((req.method === 'GET' || req.method === 'HEAD') && requestPath === '/') {
+      res.writeHead(302, {
+        location: '/admin/',
+        'cache-control': 'no-store',
+        'content-length': '0',
+      });
+      return res.end();
+    }
+
+    // Lightweight platform probe: confirms the public listener and bundled
+    // dashboard entry point are available without depending on DB/API startup.
+    if ((req.method === 'GET' || req.method === 'HEAD') && requestPath === '/healthz') {
+      const dashboardIndex = path.join(root, 'admin', 'index.html');
+      fs.access(dashboardIndex, fs.constants.R_OK, (error) => {
+        if (error) return sendText(res, 503, 'Dashboard bundle unavailable');
+        const body = JSON.stringify({ status: 'ok', service: 'jeho-dashboard-proxy' });
+        res.writeHead(200, {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store',
+          'content-length': Buffer.byteLength(body),
+        });
+        res.end(req.method === 'HEAD' ? undefined : body);
+      });
+      return;
+    }
+
     if (serveAdmin(req, res, root)) return;
 
     const headers = { ...req.headers, host: `127.0.0.1:${apiPort}` };
