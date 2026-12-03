@@ -129,18 +129,22 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
 
   private async withRoomSeatMutationLock<T>(roomId: string, operation: () => Promise<T>): Promise<T> {
     const key = String(roomId);
-    const previous = this.roomSeatMutationQueues.get(key) || Promise.resolve();
+    // Keep the queue lazily initialized as well: lightweight unit-test instances
+    // created from the prototype do not execute class field initializers.
+    const queues = this.roomSeatMutationQueues ||
+      ((this as any).roomSeatMutationQueues = new Map<string, Promise<void>>());
+    const previous = queues.get(key) || Promise.resolve();
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const tail = previous.then(() => gate);
-    this.roomSeatMutationQueues.set(key, tail);
+    queues.set(key, tail);
     await previous;
     try {
       return await operation();
     } finally {
       release();
-      if (this.roomSeatMutationQueues.get(key) === tail) {
-        this.roomSeatMutationQueues.delete(key);
+      if (queues.get(key) === tail) {
+        queues.delete(key);
       }
     }
   }
