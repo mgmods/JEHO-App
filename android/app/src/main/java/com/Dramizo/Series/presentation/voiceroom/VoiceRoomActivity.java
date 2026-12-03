@@ -17184,9 +17184,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 seat.isLocked = old.isLocked;
                 if ("room:seat_taken".equals(event) || "room:seat_approved".equals(event)) {
                     seat.userId = userId;
-                    seat.status = "occupied";
-                    seat.isMuted = false;
-                    seat.isModeratorMuted = false;
+                    seat.status = memberStr(payload, "status") != null
+                            ? memberStr(payload, "status") : "occupied";
+                    seat.isMuted = memberBool(payload, "isMuted", false);
+                    seat.isModeratorMuted = memberBool(payload, "isModeratorMuted", false);
                     AuthDtos.UserDto user = new AuthDtos.UserDto();
                     user.id = userId;
                     user.displayName = memberStr(payload, "displayName");
@@ -17219,7 +17220,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             RoomDtos.SeatDto seat = new RoomDtos.SeatDto();
             seat.seatIndex = seatIndex;
             seat.userId = userId;
-            seat.status = "occupied";
+            seat.status = memberStr(payload, "status") != null
+                    ? memberStr(payload, "status") : "occupied";
+            seat.isMuted = memberBool(payload, "isMuted", false);
+            seat.isModeratorMuted = memberBool(payload, "isModeratorMuted", false);
             AuthDtos.UserDto user = new AuthDtos.UserDto();
             user.id = userId;
             user.displayName = memberStr(payload, "displayName");
