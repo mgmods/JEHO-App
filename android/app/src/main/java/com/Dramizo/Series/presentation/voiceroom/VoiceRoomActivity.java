@@ -18293,7 +18293,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             String approvedId = memberStr(payload, "userId");
             String approvedName = memberStr(payload, "displayName");
             if (approvedName == null) approvedName = "مستخدم";
-            applyRealtimeSeatRoster(event, payload);
+            // Keep the historical authoritative-snapshot path: all clients bind the
+            // same complete server seat roster instead of racing a partial local patch.
             // Free-mic sit uses room:seat_taken — still show climb line for others.
             if (!sameUser(myUserId, approvedId) || "room:seat_approved".equals(event)) {
                 boolean anonymousSeat = memberBool(payload, "mysteriousMan", false)
@@ -18334,10 +18335,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 handler.postDelayed(() -> activateSeatAudio(currentSeats), 400);
             }
             if ((canInviteMic || canManageSeats || isHost || isOwner) && roomId != null) viewModel.loadSeatRequests(roomId);
-            // The climb announcement and the occupied-seat map must land together.
-            // Fetch the committed server roster immediately instead of waiting behind
-            // other room refreshes triggered by audio/mic events.
-            requestRoomRefreshNow();
+            // Match the previously stable room flow: reconcile from the complete
+            // committed server roster, coalesced with other room state updates.
+            requestRoomRefresh(true);
         } else if ("room:seat_rejected".equals(event)) {
             String rejectedId = memberStr(payload, "userId");
             if (myUserId != null && sameUser(myUserId, rejectedId)) {
@@ -18419,15 +18419,14 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                         forced ? leftName + " تم إنزاله من المايك" : leftName + " نزل من المايك",
                         0, 1);
             }
-            // Clear the visible seat as soon as the authoritative seat_left event arrives.
-            requestRoomRefreshNow();
-        } else if ("room:seats_resized".equals(event)) {
-            // Seat count is a live layout change; bypass the generic 1.5s refresh throttle.
-            requestRoomRefreshNow();
+            // The server snapshot is authoritative for the seat map on every client.
+            requestRoomRefresh(true);
         } else if ("room:staff_updated".equals(event)
                 || "room:seat_locked".equals(event)
+                || "room:seats_resized".equals(event)
                 || "room:lock_changed".equals(event)) {
-            // Permissions / layout / password — pull full snapshot immediately.
+            // Match the stable historical path: rebind the full room snapshot,
+            // including seat capacity and occupants, for every connected client.
             requestRoomRefresh(true);
         } else if ("room:user_left".equals(event)) {
             int vc = memberInt(payload, "viewerCount", -1);
