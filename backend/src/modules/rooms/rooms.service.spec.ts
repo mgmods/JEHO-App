@@ -184,7 +184,7 @@ test('shrinking room capacity immediately clears and broadcasts occupants outsid
     emitToRoom: (_roomId: string, event: string, payload: any) => emitted.push({ event, payload }),
   };
   service.notifyRoomUpdated = () => undefined;
-  service.getRoom = async () => ({ id: room.id, seatCount: room.seatCount });
+  service.getRoom = async () => ({ id: room.id, seatCount: room.seatCount, seats });
 
   const result = await service.resizeSeats('room-1', 'host-1', 20);
 
