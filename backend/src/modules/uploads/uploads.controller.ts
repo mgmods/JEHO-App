@@ -100,7 +100,9 @@ export class UploadsController {
       const stored = await this.uploadsService.getStoredFile(filename);
       if (!stored) return res.status(404).send('File not found');
       res.setHeader('Content-Type', stored.contentType);
-      res.setHeader('Cache-Control', 'public, max-age=3600');
+      // Uploads use generated UUID filenames; replacing an asset creates a new URL.
+      // Immutable caching avoids repeat downloads for every room visit/user session.
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       return res.status(200).send(stored.buffer);
     } catch {
       return res.status(502).send('Storage unavailable');
