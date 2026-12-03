@@ -1125,7 +1125,25 @@ function agentWithdrawPdfOptions(receipt) {
     margin: [8, 8, 8, 8],
     filename: `JEHO-Withdrawal-${paid ? 'Receipt' : 'Record'}-${number}.pdf`,
     image: { type: 'jpeg', quality: 0.98 },
-    html2canvas: { scale: 2, useCORS: true, backgroundColor: '#f4f2ec', logging: false },
+    // Capture the browser-shaped Arabic text as rendered, rather than asking
+    // jsPDF to encode Arabic glyphs (which breaks joining and RTL ordering).
+    html2canvas: {
+      scale: 3,
+      useCORS: true,
+      backgroundColor: '#f4f2ec',
+      logging: false,
+      letterRendering: true,
+      onclone: async (clonedDocument) => {
+        if (clonedDocument.fonts?.ready) await clonedDocument.fonts.ready
+        const receiptNode = clonedDocument.querySelector('.agent-receipt-paper')
+        if (receiptNode) {
+          receiptNode.setAttribute('dir', 'rtl')
+          receiptNode.style.direction = 'rtl'
+          receiptNode.style.unicodeBidi = 'plaintext'
+          receiptNode.style.fontFamily = 'JEHOAmiri, Tahoma, Arial, sans-serif'
+        }
+      },
+    },
     jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
     pagebreak: { mode: ['avoid-all', 'css', 'legacy'] },
   }
@@ -1147,6 +1165,8 @@ async function previewAgentWithdrawPdf() {
   if (!receipt || !element || agentWithdrawPdfBusy.value) return
   agentWithdrawPdfBusy.value = true
   try {
+    await document.fonts.load('16px JEHOAmiri')
+    await document.fonts.ready
     const blob = await html2pdf().set(agentWithdrawPdfOptions(receipt)).from(element).outputPdf('blob')
     if (!(blob instanceof Blob) || blob.size === 0) throw new Error('ملف PDF فارغ')
     clearAgentWithdrawPdf()
@@ -1164,6 +1184,8 @@ async function downloadAgentWithdrawPdf() {
   if (!receipt || !element || agentWithdrawPdfBusy.value) return
   agentWithdrawPdfBusy.value = true
   try {
+    await document.fonts.load('16px JEHOAmiri')
+    await document.fonts.ready
     await html2pdf().set(agentWithdrawPdfOptions(receipt)).from(element).save()
     toast().success(receipt.status === 'paid' ? 'تم تنزيل إيصال الدفع PDF' : 'تم تنزيل سجل متابعة السحب PDF')
   } catch (error) {
@@ -1405,7 +1427,16 @@ onUnmounted(() => {
 .agent-withdraw-modal { border:1px solid rgba(216,180,90,.32); border-radius:1.2rem; overflow:hidden; background:linear-gradient(155deg,#17263a,#0e1828); color:#f4f7fb; }
 .agent-withdraw-modal .modal-header,.agent-withdraw-modal .modal-footer { border-color:rgba(216,180,90,.18); background:rgba(7,15,28,.38); }
 .agent-withdraw-modal-body { padding:1.15rem; background:#101a29; }
-.agent-receipt-paper { max-width:760px; margin:0 auto; padding:1.25rem; border-radius:1rem; color:#172a2a; background:#f4f2ec; box-shadow:0 18px 45px rgba(0,0,0,.24); font-family:Tahoma,Arial,sans-serif; }
+@font-face {
+  font-family: 'JEHOAmiri';
+  src: url('../assets/fonts/Amiri-Regular.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+.agent-receipt-paper { max-width:760px; margin:0 auto; padding:1.25rem; border-radius:1rem; color:#172a2a; background:#f4f2ec; box-shadow:0 18px 45px rgba(0,0,0,.24); font-family:'JEHOAmiri',Tahoma,Arial,sans-serif; direction:rtl; unicode-bidi:plaintext; }
+.agent-receipt-header,.agent-receipt-number,.agent-receipt-grid,.agent-receipt-field,.agent-receipt-note,.agent-receipt-footer { direction:rtl; }
+.agent-receipt-field strong,.agent-receipt-number strong,.agent-receipt-note p { unicode-bidi:plaintext; line-height:1.75; }
 .agent-receipt-header { padding:1.35rem 1rem 1.15rem; text-align:center; color:#fff; border-radius:.85rem; background:linear-gradient(135deg,#102b34,#15544a); }
 .agent-receipt-appmark { display:grid; place-items:center; width:54px; height:54px; margin:0 auto .55rem; border-radius:16px; color:#183b38; background:linear-gradient(145deg,#f3d994,#c99c42); font-size:1.55rem; }
 .agent-receipt-brand { color:#e7d39b; font-size:.72rem; font-weight:900; letter-spacing:.16em; }
