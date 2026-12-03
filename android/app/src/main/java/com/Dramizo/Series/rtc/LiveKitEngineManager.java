@@ -687,7 +687,6 @@ public final class LiveKitEngineManager {
             // track change. Retry a few more times asynchronously so a transient
             // capture/publish race does not leave the user silently stuck on mic.
             if (commandVersion == micCommandVersion.get()
-                    && (enabled || publishing)
                     && micRetryCount.incrementAndGet() <= 5) {
                 mainHandler.postDelayed(() -> {
                     if (commandVersion != micCommandVersion.get()) return;
