@@ -27,7 +27,7 @@ test('public dashboard proxy redirects root, serves dashboard, and reports healt
   const address = server.address();
   const base = `http://127.0.0.1:${address.port}`;
 
-  const root = await fetch(base + '/');
+  const root = await fetch(base + '/', { redirect: 'manual' });
   assert.equal(root.status, 302);
   assert.equal(root.headers.get('location'), '/admin/');
 
