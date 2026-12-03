@@ -17272,6 +17272,52 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         notifyGiftSheetRecipientsChanged();
     }
 
+    /** Replace the visible roster with the server's complete, authoritative seat map. */
+    private void applyRealtimeSeatMap(JsonObject payload) {
+        if (payload == null || !payload.has("seats") || !payload.get("seats").isJsonArray()) {
+            requestRoomRefreshNow();
+            return;
+        }
+        try {
+            RoomDtos.SeatDto[] decoded = new com.google.gson.Gson().fromJson(
+                    payload.get("seats"), RoomDtos.SeatDto[].class);
+            if (decoded == null) {
+                requestRoomRefreshNow();
+                return;
+            }
+            List<RoomDtos.SeatDto> next = new ArrayList<>();
+            for (RoomDtos.SeatDto seat : decoded) if (seat != null) next.add(seat);
+            next.sort((left, right) -> Integer.compare(left.seatIndex, right.seatIndex));
+            if (next.isEmpty()) {
+                requestRoomRefreshNow();
+                return;
+            }
+            currentSeats = next;
+            RoomDtos.RoomDto currentRoom = viewModel != null ? viewModel.getRoom().getValue() : null;
+            if (currentRoom == null || !Objects.equals(currentRoom.id, roomId)) {
+                currentRoom = ActiveRoomSession.get().latestRoom();
+            }
+            if (currentRoom == null || !Objects.equals(currentRoom.id, roomId)) {
+                requestRoomRefreshNow();
+                return;
+            }
+            currentRoom.seats = new ArrayList<>(next);
+            int seatCount = memberInt(payload, "seatCount", currentRoom.seatCount);
+            if (seatCount > 0) currentRoom.seatCount = seatCount;
+            ActiveRoomSession.get().updateRoom(currentRoom);
+            RoomDtos.SeatDto confirmedSelf = findMySeat(next);
+            if (confirmedSelf != null && pendingSelfSeatIndex == confirmedSelf.seatIndex) {
+                pendingSelfSeatIndex = -1;
+                pendingSelfSeatUntilMs = 0L;
+            }
+            applySeatGridUi(prepareGuestSeatsForGrid(next), next, currentRoom);
+            notifyGiftSheetRecipientsChanged();
+        } catch (Exception error) {
+            android.util.Log.e("VoiceRoom", "authoritative seat map apply failed", error);
+            requestRoomRefreshNow();
+        }
+    }
+
     private void applyRealtimeMicState(String userId, boolean muted, boolean moderatorMuted) {
         if (userId == null || userId.trim().isEmpty()) return;
         RoomDtos.RoomDto currentRoom = viewModel != null ? viewModel.getRoom().getValue() : null;
@@ -17378,10 +17424,15 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         if (viewModel != null && ("room:seat_taken".equals(event)
                 || "room:seat_approved".equals(event)
                 || "room:seat_left".equals(event)
+                || "room:seat_map".equals(event)
                 || "room:mic_changed".equals(event)
                 || "room:user_left".equals(event)
                 || "room:seats_resized".equals(event))) {
             viewModel.noteRealtimeRoomMutation();
+        }
+        if ("room:seat_map".equals(event)) {
+            applyRealtimeSeatMap(payload);
+            return;
         }
         if ("agency:club_member_entered".equals(event)) {
             String enteredId = memberStr(payload, "userId");
