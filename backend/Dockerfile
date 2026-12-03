@@ -49,4 +49,4 @@ RUN node --check scripts/start-production.js && node --check scripts/start-dashb
 
 CMD ["node", "scripts/start-production.js"]
 
-# Rebuild trigger: publish a fresh immutable Blitz image from MG-JEHO.
+# Rebuild trigger: publish a fresh immutable Ghaymah image from MG-JEHO with DB_* connection precedence fix.
