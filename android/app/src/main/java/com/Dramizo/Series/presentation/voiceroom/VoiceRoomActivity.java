@@ -17172,39 +17172,61 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         if (payload == null) return;
         String userId = memberStr(payload, "userId");
         int seatIndex = memberInt(payload, "seatIndex", -1);
-        if (seatIndex < 0 || currentSeats == null) return;
+        RoomDtos.RoomDto currentRoom = viewModel != null ? viewModel.getRoom().getValue() : null;
+        if (currentSeats == null) {
+            if (currentRoom != null && Objects.equals(currentRoom.id, roomId)
+                    && currentRoom.seats != null) {
+                currentSeats = new ArrayList<>(currentRoom.seats);
+            } else {
+                currentSeats = new ArrayList<>();
+            }
+        }
+
+        boolean takingSeat = "room:seat_taken".equals(event)
+                || "room:seat_approved".equals(event);
+        boolean leavingSeat = "room:seat_left".equals(event);
+        if (!takingSeat && !leavingSeat) return;
+        if (takingSeat && (seatIndex < 0 || userId == null || userId.trim().isEmpty())) {
+            requestRoomRefreshNow();
+            return;
+        }
+
         List<RoomDtos.SeatDto> next = new ArrayList<>();
         boolean found = false;
         for (RoomDtos.SeatDto old : currentSeats) {
             if (old == null) continue;
-            if (old.seatIndex == seatIndex) {
+            boolean sameUser = userId != null && sameUser(userId, seatUserId(old));
+            boolean targetIndex = seatIndex >= 0 && old.seatIndex == seatIndex;
+
+            if (leavingSeat && sameUser && (seatIndex < 0 || targetIndex)) {
+                RoomDtos.SeatDto cleared = shallowCopySeat(old);
+                cleared.userId = null;
+                cleared.user = null;
+                cleared.isMuted = false;
+                cleared.isModeratorMuted = false;
+                cleared.status = cleared.isLocked ? "locked" : "empty";
+                next.add(cleared);
+                found = true;
+            } else if (takingSeat && targetIndex) {
                 RoomDtos.SeatDto seat = new RoomDtos.SeatDto();
                 seat.id = old.id;
                 seat.seatIndex = seatIndex;
                 seat.isLocked = old.isLocked;
-                if ("room:seat_taken".equals(event) || "room:seat_approved".equals(event)) {
-                    seat.userId = userId;
-                    seat.status = memberStr(payload, "status") != null
-                            ? memberStr(payload, "status") : "occupied";
-                    seat.isMuted = memberBool(payload, "isMuted", false);
-                    seat.isModeratorMuted = memberBool(payload, "isModeratorMuted", false);
-                    AuthDtos.UserDto user = new AuthDtos.UserDto();
-                    user.id = userId;
-                    user.displayName = memberStr(payload, "displayName");
-                    user.username = memberStr(payload, "username");
-                    user.avatarUrl = memberStr(payload, "avatarUrl");
-                    seat.user = user;
-                } else {
-                    seat.userId = null;
-                    seat.status = seat.isLocked ? "locked" : "empty";
-                    seat.isMuted = false;
-                    seat.isModeratorMuted = false;
-                }
+                seat.userId = userId;
+                seat.status = memberStr(payload, "status") != null
+                        ? memberStr(payload, "status") : "occupied";
+                seat.isMuted = memberBool(payload, "isMuted", false);
+                seat.isModeratorMuted = memberBool(payload, "isModeratorMuted", false);
+                AuthDtos.UserDto user = new AuthDtos.UserDto();
+                user.id = userId;
+                user.displayName = memberStr(payload, "displayName");
+                user.username = memberStr(payload, "username");
+                user.avatarUrl = memberStr(payload, "avatarUrl");
+                seat.user = user;
                 next.add(seat);
                 found = true;
-            } else if (userId != null && sameUser(userId, seatUserId(old))
-                    && ("room:seat_taken".equals(event) || "room:seat_approved".equals(event))) {
-                // A user can occupy exactly one seat; clear an older position on a hop.
+            } else if (takingSeat && sameUser) {
+                // A user can occupy exactly one seat; clear the previous position on a hop.
                 RoomDtos.SeatDto cleared = shallowCopySeat(old);
                 cleared.userId = null;
                 cleared.user = null;
@@ -17216,7 +17238,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 next.add(old);
             }
         }
-        if (!found && ("room:seat_taken".equals(event) || "room:seat_approved".equals(event))) {
+
+        if (takingSeat && !found) {
             RoomDtos.SeatDto seat = new RoomDtos.SeatDto();
             seat.seatIndex = seatIndex;
             seat.userId = userId;
@@ -17233,7 +17256,6 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             next.add(seat);
         }
         currentSeats = next;
-        RoomDtos.RoomDto currentRoom = viewModel != null ? viewModel.getRoom().getValue() : null;
         if (currentRoom != null && Objects.equals(currentRoom.id, roomId)) {
             currentRoom.seats = new ArrayList<>(next);
             ActiveRoomSession.get().updateRoom(currentRoom);
@@ -18336,37 +18358,31 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     return;
                 }
             }
-            applyRealtimeSeatRoster("room:seat_left", payload);
             RoomDtos.SeatDto currentSelfSeatBeforeLeft = findMySeat(currentSeats);
             // A delayed seat-left event for the previous seat must not evict the
             // user's newer seat or reset their explicit microphone preference.
             boolean staleSeatLeft = myUserId != null && sameUser(myUserId, leftId)
                     && leftSeatIndex >= 0 && currentSelfSeatBeforeLeft != null
                     && currentSelfSeatBeforeLeft.seatIndex != leftSeatIndex;
-            if (leftId != null && currentSeats != null && !currentSeats.isEmpty()) {
-                List<RoomDtos.SeatDto> retainedSeats = new ArrayList<>();
-                for (RoomDtos.SeatDto existingSeat : currentSeats) {
-                    boolean sameMember = existingSeat != null
-                            && sameUser(leftId, seatUserId(existingSeat));
-                    boolean matchesLeftSeat = leftSeatIndex < 0
-                            || (existingSeat != null && existingSeat.seatIndex == leftSeatIndex);
-                    if (existingSeat == null || !sameMember || !matchesLeftSeat) {
-                        retainedSeats.add(existingSeat);
-                    }
-                }
-                currentSeats = retainedSeats;
-                if (restoreSeatSnapshot != null) {
-                    List<RoomDtos.SeatDto> retainedSnapshot = new ArrayList<>();
-                    for (RoomDtos.SeatDto existingSeat : restoreSeatSnapshot) {
-                        boolean sameMember = existingSeat != null
-                                && sameUser(leftId, seatUserId(existingSeat));
-                        boolean matchesLeftSeat = leftSeatIndex < 0
-                                || (existingSeat != null && existingSeat.seatIndex == leftSeatIndex);
-                        if (existingSeat == null || !sameMember || !matchesLeftSeat) {
-                            retainedSnapshot.add(existingSeat);
+            if (!staleSeatLeft) {
+                applyRealtimeSeatRoster("room:seat_left", payload);
+                if (restoreSeatSnapshot != null && leftId != null) {
+                    List<RoomDtos.SeatDto> snapshot = new ArrayList<>();
+                    for (RoomDtos.SeatDto oldSeat : restoreSeatSnapshot) {
+                        if (oldSeat != null && sameUser(leftId, seatUserId(oldSeat))
+                                && (leftSeatIndex < 0 || oldSeat.seatIndex == leftSeatIndex)) {
+                            RoomDtos.SeatDto cleared = shallowCopySeat(oldSeat);
+                            cleared.userId = null;
+                            cleared.user = null;
+                            cleared.isMuted = false;
+                            cleared.isModeratorMuted = false;
+                            cleared.status = cleared.isLocked ? "locked" : "empty";
+                            snapshot.add(cleared);
+                        } else {
+                            snapshot.add(oldSeat);
                         }
                     }
-                    restoreSeatSnapshot = retainedSnapshot;
+                    restoreSeatSnapshot = snapshot;
                 }
             }
             if (myUserId != null && sameUser(myUserId, leftId) && !staleSeatLeft) {
