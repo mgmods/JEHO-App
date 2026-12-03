@@ -9,7 +9,7 @@ function getDatabaseConnection() {
   const dbUsername = process.env.DB_USERNAME?.trim();
   const dbPassword = process.env.DB_PASSWORD;
   const dbDatabase = process.env.DB_DATABASE?.trim();
-  // Ghaymah may retain a stale DATABASE_URL from an old staging service.
+  // Ghaymah may retain a stale DATABASE_URL from an old staging service; keep DB_* precedence consistent across startup and NestJS.
   // Prefer the complete, explicitly configured DB_* connection; use URL only
   // when the individual connection fields are not all available.
   if (dbHost && dbUsername && dbPassword && dbDatabase) {
