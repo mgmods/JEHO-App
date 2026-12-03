@@ -63,7 +63,11 @@ public final class RoomMentionText {
             view.setTag(R.id.tag_vip_name_animator, null);
         }
 
-        String source = raw == null ? "" : raw;
+        String source = normalizeTransportMarkers(raw == null ? "" : raw);
+        // Some room-chat transports serialize the invisible mention delimiters as
+        // literal unicode escape text (\u2060 / \u2062 / \u2063). Decode those
+        // before parsing so neither the escape code nor the account ID can appear
+        // beside the mentioned display name in the chat line.
         // Legacy producers may have already flattened a mention into UUID text.
         // If the current room snapshot knows that UUID, replace it with the display
         // name before rendering. No @, UUID, delimiter, or protocol marker is shown.
@@ -183,6 +187,32 @@ public final class RoomMentionText {
         MentionSpan span = new MentionSpan(style, name);
         rendered.setSpan(span, start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         if (span.isAnimated()) animated.add(span);
+    }
+
+    private static String normalizeTransportMarkers(String value) {
+        if (value == null || value.isEmpty()) return "";
+        String normalized = value;
+        // Handle both ordinary and double-escaped JSON payloads.
+        normalized = normalized.replace("\\u2060", START)
+                .replace("\\u2062", SEPARATOR)
+                .replace("\\u2063", END);
+        normalized = normalized.replace("\u2060", START)
+                .replace("\u2062", SEPARATOR)
+                .replace("\u2063", END)
+                .replace("\U2060", START)
+                .replace("\U2062", SEPARATOR)
+                .replace("\U2063", END);
+        // A few older WebView/Zego paths HTML-escape format characters.
+        normalized = normalized.replace("&#8288;", START)
+                .replace("&#8290;", SEPARATOR)
+                .replace("&#8291;", END)
+                .replace("&#x2060;", START)
+                .replace("&#x2062;", SEPARATOR)
+                .replace("&#x2063;", END)
+                .replace("&#X2060;", START)
+                .replace("&#X2062;", SEPARATOR)
+                .replace("&#X2063;", END);
+        return normalized;
     }
 
     private static void stripTransportMetadata(SpannableStringBuilder rendered) {
