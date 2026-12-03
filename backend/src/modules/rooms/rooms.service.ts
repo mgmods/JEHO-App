@@ -2550,27 +2550,28 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     const isHost = room.hostId === userId;
     const canTakeHostSeat = isHost;
 
-    // Host / active agency host owns seat 0 when joining/rejoining.
+    // Host / active agency host owns seat 0 when joining/rejoining. Keep the
+    // host seat repair and its broadcast inside the same room mutation queue as
+    // guest seat changes so other clients never retain an old host-seat map.
     if (canTakeHostSeat) {
-      if (room.agencyId || room.roomKind === RoomKind.AGENCY) {
-        if (!room.agencyId) {
-          throw new ForbiddenException('Agency room is unavailable');
+      await this.withRoomSeatMutationLock(roomId, async () => {
+        if (room.agencyId || room.roomKind === RoomKind.AGENCY) {
+          if (!room.agencyId) {
+            throw new ForbiddenException('Agency room is unavailable');
+          }
+          await this.assertEligibleAgencyHost(room.agencyId, userId);
         }
-        await this.assertEligibleAgencyHost(room.agencyId, userId);
-      }
-      // Use the same room-wide seat-map transaction as seat hops and resize.
-      // The former direct writes could race with a guest moving seats and clear
-      // another user's row or publish a stale seat map during host re-entry.
-      await this.occupyHostSeat(roomId, userId);
-      // Do not save the stale room snapshot loaded before the seat-map lock;
-      // that could write the previous seatCount back after a successful resize.
-      await this.roomsRepo.update({ id: roomId }, {
-        activeHostId: userId,
-        status: RoomStatus.OPEN,
-        emptySince: null,
-        liveSessionStartedAt: room.liveSessionStartedAt || new Date(),
+        await this.occupyHostSeat(roomId, userId);
+        // Do not save the stale room snapshot loaded before the seat-map lock.
+        await this.roomsRepo.update({ id: roomId }, {
+          activeHostId: userId,
+          status: RoomStatus.OPEN,
+          emptySince: null,
+          liveSessionStartedAt: room.liveSessionStartedAt || new Date(),
+        });
+        this.notifyRoomUpdated(roomId);
+        await this.emitRoomSeatMap(roomId);
       });
-      this.notifyRoomUpdated(roomId);
     }
 
     const full = await this.getRoom(roomId, { fast: true });
