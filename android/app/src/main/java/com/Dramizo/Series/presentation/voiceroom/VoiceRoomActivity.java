@@ -17317,6 +17317,60 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         }
     }
 
+    /** Apply a server-confirmed room capacity change directly to the live seat grid. */
+    private void applyRealtimeSeatCapacity(int requestedSeatCount) {
+        if (requestedSeatCount < 0) {
+            requestRoomRefreshNow();
+            return;
+        }
+        int target = Math.max(2, Math.min(31, requestedSeatCount));
+        // Older API values represented guest mics only; current storage includes host seat 0.
+        if (target == 10) target = 11;
+        else if (target == 15) target = 16;
+        else if (target == 20) target = 21;
+        else if (target == 30) target = 31;
+
+        RoomDtos.RoomDto currentRoom = viewModel != null ? viewModel.getRoom().getValue() : null;
+        if (currentSeats == null && currentRoom != null
+                && Objects.equals(currentRoom.id, roomId) && currentRoom.seats != null) {
+            currentSeats = new ArrayList<>(currentRoom.seats);
+        }
+        if (currentSeats == null || currentSeats.isEmpty() || currentRoom == null
+                || !Objects.equals(currentRoom.id, roomId)) {
+            requestRoomRefreshNow();
+            return;
+        }
+
+        Map<Integer, RoomDtos.SeatDto> byIndex = new HashMap<>();
+        for (RoomDtos.SeatDto seat : currentSeats) {
+            if (seat != null && seat.seatIndex >= 0 && seat.seatIndex < target) {
+                byIndex.put(seat.seatIndex, seat);
+            }
+        }
+        List<RoomDtos.SeatDto> resized = new ArrayList<>(target);
+        for (int index = 0; index < target; index++) {
+            RoomDtos.SeatDto seat = byIndex.get(index);
+            if (seat == null) {
+                seat = new RoomDtos.SeatDto();
+                seat.seatIndex = index;
+                seat.status = "empty";
+            }
+            resized.add(seat);
+        }
+
+        currentSeats = resized;
+        currentRoom.seatCount = target;
+        currentRoom.seats = new ArrayList<>(resized);
+        ActiveRoomSession.get().updateRoom(currentRoom);
+        try {
+            applySeatGridUi(prepareGuestSeatsForGrid(resized), resized, currentRoom);
+        } catch (Exception uiError) {
+            android.util.Log.e("VoiceRoom", "realtime seat capacity bind failed", uiError);
+            requestRoomRefreshNow();
+        }
+        notifyGiftSheetRecipientsChanged();
+    }
+
     private void handleRoomEvent(String event, JsonObject payload, String fromUserId, String fromUsername) {
         if (payload == null) payload = new JsonObject();
         // Socket mutations are authoritative. Fence off any HTTP room snapshot that
@@ -18354,6 +18408,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             if ((canInviteMic || canManageSeats || isHost || isOwner) && roomId != null) viewModel.loadSeatRequests(roomId);
             requestRoomRefresh(false);
         } else if ("room:seat_approved".equals(event) || "room:seat_taken".equals(event)) {
+            // The socket payload is authoritative. Patch every connected client's
+            // seat map immediately; the HTTP refresh below is reconciliation only.
+            applyRealtimeSeatRoster(event, payload);
             String approvedId = memberStr(payload, "userId");
             String approvedName = memberStr(payload, "displayName");
             if (approvedName == null) approvedName = "مستخدم";
@@ -18399,10 +18456,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 handler.postDelayed(() -> activateSeatAudio(currentSeats), 400);
             }
             if ((canInviteMic || canManageSeats || isHost || isOwner) && roomId != null) viewModel.loadSeatRequests(roomId);
-            // Restore the 18-Nov behavior: every client reconciles the complete authoritative
-            // room roster after a climb/approval. The ViewModel generation fence rejects
-            // snapshots that were already in flight before this socket mutation.
-            requestRoomRefresh(true);
+            // Reconcile profile/metadata in the background; the visible seat already
+            // changed from the socket event and must not wait for this request.
+            requestRoomRefresh(false);
         } else if ("room:seat_rejected".equals(event)) {
             String rejectedId = memberStr(payload, "userId");
             if (myUserId != null && sameUser(myUserId, rejectedId)) {
@@ -18484,15 +18540,18 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                         forced ? leftName + " تم إنزاله من المايك" : leftName + " نزل من المايك",
                         0, 1);
             }
-            // Keep the immediate local seat clear, then reconcile the full server roster as
-            // the 18-Nov implementation did. Pre-event snapshots are fenced in the ViewModel.
-            requestRoomRefresh(true);
+            // Local seat removal above is immediate; reconcile secondary room metadata
+            // without delaying the already-applied seat transition.
+            requestRoomRefresh(false);
+        } else if ("room:seats_resized".equals(event)) {
+            // Capacity is included in the resize event. Resize the visible grid now,
+            // preserving every surviving occupant and removing seats outside the new
+            // server-authoritative range; do not wait for a room GET to repaint it.
+            applyRealtimeSeatCapacity(memberInt(payload, "seatCount", -1));
+            requestRoomRefresh(false);
         } else if ("room:staff_updated".equals(event)
                 || "room:seat_locked".equals(event)
-                || "room:seats_resized".equals(event)
                 || "room:lock_changed".equals(event)) {
-            // Match the stable historical path: rebind the full room snapshot,
-            // including seat capacity and occupants, for every connected client.
             requestRoomRefresh(true);
         } else if ("room:user_left".equals(event)) {
             int vc = memberInt(payload, "viewerCount", -1);
