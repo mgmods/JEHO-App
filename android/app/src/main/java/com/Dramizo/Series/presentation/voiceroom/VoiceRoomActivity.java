@@ -18460,9 +18460,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             if ((canInviteMic || canManageSeats || isHost || isOwner) && roomId != null) viewModel.loadSeatRequests(roomId);
             requestRoomRefresh(false);
         } else if ("room:seat_approved".equals(event) || "room:seat_taken".equals(event)) {
-            // The socket payload is authoritative. Patch every connected client's
-            // seat map immediately; the HTTP refresh below is reconciliation only.
-            applyRealtimeSeatRoster(event, payload);
+            // Match the known-good room flow from 2026-10-25: do not build a partial
+            // SeatDto from the notification event. Let the following complete
+            // room:seat_map (and the forced room refresh) bind the persisted roster,
+            // including the full user/profile relation, for every connected client.
             String approvedId = memberStr(payload, "userId");
             String approvedName = memberStr(payload, "displayName");
             if (approvedName == null) approvedName = "مستخدم";
