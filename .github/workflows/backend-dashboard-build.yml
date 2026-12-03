@@ -54,6 +54,9 @@ jobs:
       - name: Compile API
         working-directory: backend
         run: npm run build
+      - name: Smoke-test public dashboard proxy routes
+        working-directory: backend
+        run: node --test scripts/start-dashboard-proxy.test.js
       - name: Run lucky-win notification scope regression tests
         working-directory: backend
         run: TS_NODE_FILES=true node --test -r ts-node/register src/modules/gifts/gifts.service.spec.ts src/modules/notifications/notifications.service.spec.ts
