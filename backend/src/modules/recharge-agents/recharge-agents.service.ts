@@ -465,6 +465,16 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  private isAssignedAgentWithdraw(req: WithdrawRequest, agentId: string, agentUserId: string): boolean {
+    if (req.method !== 'agent') return false;
+    const details = (req.payoutDetails || {}) as Record<string, unknown>;
+    // Older requests may have no normalized agentId (or a stale FK). Trust
+    // only the immutable assignment snapshot written when the request was created.
+    return req.agentId === agentId
+      || String(details.agentId || '') === agentId
+      || String(details.agentUserId || '') === agentUserId;
+  }
+
   async acceptWithdraw(agentUserId: string, withdrawId: string) {
     const agent = await this.requireActiveAgent(agentUserId);
     const accepted = await this.dataSource.transaction(async (manager) => {
@@ -472,7 +482,7 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
         where: { id: withdrawId }, lock: { mode: 'pessimistic_write' },
       });
       if (!req) throw new NotFoundException('طلب السحب غير موجود');
-      if (req.agentId !== agent.id || req.method !== 'agent') throw new BadRequestException('هذا الطلب غير مخصص لك');
+      if (!this.isAssignedAgentWithdraw(req, agent.id, agentUserId)) throw new BadRequestException('هذا الطلب غير مخصص لك');
       // A retry after a slow response must not turn a successful acceptance
       // into a misleading failure. Only the assigned agent may repeat it.
       if (req.status === WithdrawStatus.APPROVED) return { request: req, alreadyAccepted: true };
@@ -501,11 +511,16 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
         where: { id: withdrawId }, lock: { mode: 'pessimistic_write' },
       });
       if (!req) throw new NotFoundException('طلب السحب غير موجود');
-      if (req.agentId !== agent.id || req.method !== 'agent') throw new BadRequestException('هذا الطلب غير مخصص لك');
-      if (req.status !== WithdrawStatus.APPROVED) throw new ConflictException('يجب قبول الطلب قبل تأكيد الدفع');
+      if (!this.isAssignedAgentWithdraw(req, agent.id, agentUserId)) throw new BadRequestException('هذا الطلب غير مخصص لك');
       const prior = await manager.findOne(WalletTransaction, {
         where: { userId: req.userId, referenceType: 'agent_withdraw_complete', referenceId: req.id },
       });
+      // If the server committed but the response was lost, a retry should
+      // return the already-paid result without another debit or notification.
+      if (req.status === WithdrawStatus.PAID && prior) {
+        return { request: req, balanceAfter: Number(prior.balanceAfter || 0), alreadyPaid: true };
+      }
+      if (req.status !== WithdrawStatus.APPROVED) throw new ConflictException('يجب قبول الطلب قبل تأكيد الدفع');
       if (prior) throw new ConflictException('تم خصم ألماسات هذا الطلب مسبقاً');
       const wallet = await manager.findOne(Wallet, {
         where: { userId: req.userId }, lock: { mode: 'pessimistic_write' },
@@ -561,12 +576,14 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
       req.reviewedById = agentUserId;
       req.adminNote = note?.trim() || 'تم الدفع وتأكيده عبر الوكيل';
       const saved = await manager.save(req);
-      return { request: saved, balanceAfter: Number(wallet.diamonds) };
+      return { request: saved, balanceAfter: Number(wallet.diamonds), alreadyPaid: false };
     });
-    await this.notifications.notifyUser(result.request.userId, NotificationType.CHAT, 'اكتملت عملية السحب',
-      `أكد وكيل الشحن دفع مبلغ السحب. رقم العملية: ${result.request.id}`,
-      { action: 'agent_withdraw_paid', notificationKind: 'agent_withdraw_paid', deepLink: 'agent_withdraw', withdrawId: result.request.id, receiptNumber: (result.request.payoutDetails as any)?.receiptNumber });
-    return { ok: true, status: result.request.status, id: result.request.id,
+    if (!result.alreadyPaid) {
+      await this.notifications.notifyUser(result.request.userId, NotificationType.CHAT, 'اكتملت عملية السحب',
+        `أكد وكيل الشحن دفع مبلغ السحب. رقم العملية: ${result.request.id}`,
+        { action: 'agent_withdraw_paid', notificationKind: 'agent_withdraw_paid', deepLink: 'agent_withdraw', withdrawId: result.request.id, receiptNumber: (result.request.payoutDetails as any)?.receiptNumber });
+    }
+    return { ok: true, alreadyPaid: !!result.alreadyPaid, status: result.request.status, id: result.request.id,
       receiptNumber: (result.request.payoutDetails as any)?.receiptNumber, balanceAfter: result.balanceAfter };
   }
 
@@ -577,7 +594,7 @@ export class RechargeAgentsService implements OnModuleInit, OnModuleDestroy {
         where: { id: withdrawId }, lock: { mode: 'pessimistic_write' },
       });
       if (!req) throw new NotFoundException('طلب السحب غير موجود');
-      if (req.agentId !== agent.id || req.method !== 'agent') throw new BadRequestException('هذا الطلب غير مخصص لك');
+      if (!this.isAssignedAgentWithdraw(req, agent.id, agentUserId)) throw new BadRequestException('هذا الطلب غير مخصص لك');
       if (req.status !== WithdrawStatus.PENDING && req.status !== WithdrawStatus.APPROVED) {
         throw new ConflictException('تمت معالجة الطلب مسبقاً');
       }
