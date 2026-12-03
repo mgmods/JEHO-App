@@ -17272,6 +17272,51 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         notifyGiftSheetRecipientsChanged();
     }
 
+    private void applyRealtimeMicState(String userId, boolean muted, boolean moderatorMuted) {
+        if (userId == null || userId.trim().isEmpty()) return;
+        RoomDtos.RoomDto currentRoom = viewModel != null ? viewModel.getRoom().getValue() : null;
+        if (currentSeats == null && currentRoom != null
+                && Objects.equals(currentRoom.id, roomId) && currentRoom.seats != null) {
+            currentSeats = new ArrayList<>(currentRoom.seats);
+        }
+        if (currentSeats == null || currentSeats.isEmpty()) {
+            requestRoomRefreshNow();
+            return;
+        }
+        List<RoomDtos.SeatDto> next = new ArrayList<>(currentSeats.size());
+        boolean changed = false;
+        for (RoomDtos.SeatDto old : currentSeats) {
+            if (old == null) continue;
+            if (sameUser(userId, seatUserId(old))) {
+                RoomDtos.SeatDto updated = shallowCopySeat(old);
+                updated.isMuted = muted;
+                updated.isModeratorMuted = moderatorMuted;
+                if (!updated.isLocked) {
+                    updated.status = muted || moderatorMuted ? "muted" : "occupied";
+                }
+                next.add(updated);
+                changed = true;
+            } else {
+                next.add(old);
+            }
+        }
+        if (!changed) {
+            requestRoomRefreshNow();
+            return;
+        }
+        currentSeats = next;
+        if (currentRoom != null && Objects.equals(currentRoom.id, roomId)) {
+            currentRoom.seats = new ArrayList<>(next);
+            ActiveRoomSession.get().updateRoom(currentRoom);
+            try {
+                applySeatGridUi(prepareGuestSeatsForGrid(next), next, currentRoom);
+            } catch (Exception uiError) {
+                android.util.Log.e("VoiceRoom", "realtime mic state bind failed", uiError);
+                requestRoomRefreshNow();
+            }
+        }
+    }
+
     private void handleRoomEvent(String event, JsonObject payload, String fromUserId, String fromUsername) {
         if (payload == null) payload = new JsonObject();
         if ("agency:club_member_entered".equals(event)) {
@@ -18106,6 +18151,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             boolean muted = memberBool(payload, "muted", false);
             boolean moderatorMuted = memberBool(payload, "moderatorMuted", false)
                     || memberBool(payload, "isModeratorMuted", false);
+            // The mic badge/state is room-wide: update every participant's visible seat
+            // immediately, not only the target device's local RTC microphone.
+            applyRealtimeMicState(targetUserId, muted, moderatorMuted);
             if (myUserId != null && sameUser(myUserId, targetUserId)) {
                 if (moderatorMuted) {
                     RoomSoundFx.playMute(this);
