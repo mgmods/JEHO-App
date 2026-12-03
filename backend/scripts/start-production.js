@@ -163,7 +163,7 @@ async function provisionEmptyProductionSchemaIfRequested() {
 
 async function terminateStaleJehoSessions() {
   const connection = getDatabaseConnection();
-  if (!databaseUrl && !(connection.host && connection.user && connection.password && connection.database)) {
+  if (!(connection.connectionString || (connection.host && connection.user && connection.password && connection.database))) {
     throw new Error('JEHO startup cannot clean stale sessions: incomplete database connection settings.');
   }
 
