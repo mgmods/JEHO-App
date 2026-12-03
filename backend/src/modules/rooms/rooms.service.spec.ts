@@ -62,9 +62,9 @@ test('moderator can mute and then reopen a seated user microphone', async () => 
   service.recordAgencyModerationAction = async () => undefined;
 
   const muted = await service.setMic('room-1', 'moderator-user', true, 'target-user');
-  assert.equal(muted.muted, true);
+  assert.equal(muted.muted, false);
   assert.equal(muted.moderatorMuted, true);
-  assert.equal(seat.isMuted, true);
+  assert.equal(seat.isMuted, false);
   assert.equal(seat.isModeratorMuted, true);
   assert.equal(seat.status, SeatStatus.MUTED);
 
@@ -74,6 +74,17 @@ test('moderator can mute and then reopen a seated user microphone', async () => 
   assert.equal(seat.isMuted, false);
   assert.equal(seat.isModeratorMuted, false);
   assert.equal(seat.status, SeatStatus.OCCUPIED);
+
+  // Reopening the moderator restriction must not override a user's own mute.
+  seat.isMuted = true;
+  seat.isModeratorMuted = true;
+  seat.status = SeatStatus.MUTED;
+  const reopenedSelfMuted = await service.setMic('room-1', 'moderator-user', false, 'target-user');
+  assert.equal(reopenedSelfMuted.muted, true);
+  assert.equal(reopenedSelfMuted.moderatorMuted, false);
+  assert.equal(seat.isMuted, true);
+  assert.equal(seat.isModeratorMuted, false);
+  assert.equal(seat.status, SeatStatus.MUTED);
 });
 
 test('reopening a room preserves the persisted smaller seat count and removes stale empty seats', async () => {
