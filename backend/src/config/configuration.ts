@@ -17,7 +17,6 @@ export default registerAs('app', () => {
     }
     const databaseUrl = process.env.DATABASE_URL?.trim();
     const databasePassword = process.env.DB_PASSWORD;
-    const hasCompleteDbFields = Boolean(process.env.DB_HOST?.trim() && process.env.DB_USERNAME?.trim() && databasePassword && process.env.DB_DATABASE?.trim());
     if (!databaseUrl && (!databasePassword || databasePassword.length < 16)) {
       throw new Error('Set DATABASE_URL or a DB_PASSWORD of at least 16 characters in production');
     }
