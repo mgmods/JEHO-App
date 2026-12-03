@@ -187,15 +187,30 @@ public final class RoomMentionText {
 
     private static void stripTransportMetadata(SpannableStringBuilder rendered) {
         if (rendered == null || rendered.length() == 0) return;
-        for (int i = rendered.length() - 1; i >= 0; i--) {
-            char ch = rendered.charAt(i);
-            if (ch == '\u2060' || ch == '\u2062' || ch == '\u2063') {
-                rendered.delete(i, i + 1);
+        String cleaned = stripInvisibleControls(rendered.toString());
+        if (!cleaned.contentEquals(rendered)) rendered.replace(0, rendered.length(), cleaned);
+        // UUIDs and protocol delimiters are handled by the token parser above.
+    }
+
+    /** Remove invisible transport/bidi controls while preserving readable line breaks,
+     * tabs and the zero-width joiner used by compound emoji. */
+    private static String stripInvisibleControls(String value) {
+        if (value == null || value.isEmpty()) return "";
+        StringBuilder safe = new StringBuilder(value.length());
+        for (int offset = 0; offset < value.length();) {
+            int cp = value.codePointAt(offset);
+            offset += Character.charCount(cp);
+            int type = Character.getType(cp);
+            boolean readableWhitespace = cp == '\n' || cp == '\r' || cp == '\t';
+            boolean emojiJoiner = cp == 0x200D;
+            if (readableWhitespace || emojiJoiner) {
+                safe.appendCodePoint(cp);
+            } else if (type != Character.CONTROL && type != Character.FORMAT
+                    && cp != 0x2060 && cp != 0x2062 && cp != 0x2063) {
+                safe.appendCodePoint(cp);
             }
         }
-        // Only remove UUIDs that remain wrapped by the invisible mention protocol;
-        // never touch ordinary visible UUID text that a user intentionally typed.
-        // Malformed tokens are already recovered/discarded above.
+        return safe.toString();
     }
 
     public static List<String> mentionedUserIds(String raw) {
