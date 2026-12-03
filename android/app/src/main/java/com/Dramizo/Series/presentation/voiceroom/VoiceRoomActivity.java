@@ -11643,10 +11643,13 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
     private void requestRoomRefresh(boolean immediate) {
         if (roomId == null || exiting) return;
         long now = System.currentTimeMillis();
-        // Coalesce socket/API churn so seat DiffUtil + Glide/SVGA are not thrashed.
-        long delay = immediate ? 120L : 700L;
-        if (now - lastRoomRefreshAt < 1_500L) {
-            delay = Math.max(delay, 1_500L - (now - lastRoomRefreshAt));
+        // Coalesce bursts, but don't impose a 1.5s stale window on live room
+        // membership/seat events. Under weak networks, frequent full refreshes are
+        // still avoided while authoritative changes become visible much sooner.
+        long minimumInterval = immediate ? 250L : 900L;
+        long delay = immediate ? 80L : 500L;
+        if (now - lastRoomRefreshAt < minimumInterval) {
+            delay = Math.max(delay, minimumInterval - (now - lastRoomRefreshAt));
         }
         handler.removeCallbacks(coalescedRoomRefresh);
         roomRefreshPending = true;
