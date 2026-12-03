@@ -222,6 +222,11 @@ test('reopening a room preserves the persisted smaller seat count and removes st
   service.dataSource = {
     transaction: async (callback: (value: any) => Promise<any>) => callback(manager),
   };
+  // occupyHostSeat now emits an update and an authoritative seat snapshot
+  // after the serialized repair; keep those collaborators explicit in this
+  // isolated service test rather than relying on constructor initialization.
+  service.realtimeGateway = { emitToRoom: () => undefined };
+  service.emitRoomSeatMap = async () => ({ roomId: 'room-1', seatCount: room.seatCount, seats });
 
   await service.occupyHostSeat('room-1', 'host-1');
 
