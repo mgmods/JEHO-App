@@ -437,6 +437,17 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /** Broadcast a complete, freshly-read seat map after every seat mutation.
+   * Clients must not infer the final roster from a partial seat-index event. */
+  private async emitRoomSeatMap(roomId: string) {
+    const room = await this.getRoom(roomId);
+    this.emitRoomEvent(roomId, 'room:seat_map', {
+      seatCount: room.seatCount,
+      seats: room.seats || [],
+    });
+    return room;
+  }
+
   /** Notify a single user (even if not fully joined channel yet) + room fans. */
   private emitRoomEventToUser(
     roomId: string,
@@ -3350,7 +3361,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       },
       at: new Date().toISOString(),
     });
-    return this.getRoom(roomId);
+    return this.emitRoomSeatMap(roomId);
   }
 
   async rejectSeat(roomId: string, actorId: string, targetUserId: string) {
@@ -3743,7 +3754,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         agencyId: room.agencyId || undefined,
       })
       .catch(() => undefined);
-    return this.getRoom(roomId);
+    return this.emitRoomSeatMap(roomId);
   }
 
   private async ensureAccess(roomId: string, userId: string, dto: JoinRoomDto) {
@@ -3864,7 +3875,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       at: new Date().toISOString(),
     });
     void this.syncPersonalRoomEmptyState(roomId).catch(() => undefined);
-    return this.getRoom(roomId);
+    return this.emitRoomSeatMap(roomId);
   }
 
   /** Force a seated user into audience (keeps room access). Used by auto-mod + host/mod. */
@@ -3932,6 +3943,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     // Also notify the removed user directly so their RTC publishing stops even
     // if their room-channel subscription is stale.
     this.emitRoomEventToUser(roomId, userId, 'room:seat_left', seatLeftPayload);
+    await this.emitRoomSeatMap(roomId);
     void this.syncPersonalRoomEmptyState(roomId).catch(() => undefined);
     return { left: true, userId };
   }
