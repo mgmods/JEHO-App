@@ -39,7 +39,7 @@ public final class AuraGlideModule extends AppGlideModule {
         builder.setDiskCache(new InternalCacheDiskCacheFactory(
                 context, "glide_images", 512L * 1024L * 1024L));
         builder.setDefaultRequestOptions(
-                new RequestOptions().diskCacheStrategy(DiskCacheStrategy.AUTOMATIC));
+                new RequestOptions().diskCacheStrategy(DiskCacheStrategy.ALL));
     }
 
     @Override
@@ -64,10 +64,16 @@ public final class AuraGlideModule extends AppGlideModule {
                     if (cc != null && (cc.contains("no-store") || cc.contains("no-cache"))) {
                         return resp;
                     }
-                    return resp.newBuilder()
-                            .header("Cache-Control", "public, max-age=3600, must-revalidate")
-                            .removeHeader("Pragma")
-                            .build();
+                    // JEHO upload names are UUID-based and replaced by new URLs on
+                    // each dashboard upload. Cache them for a year so users on weak
+                    // connections do not repeatedly download the same room art.
+                    if (chain.request().url().encodedPath().startsWith("/uploads/")) {
+                        return resp.newBuilder()
+                                .header("Cache-Control", "public, max-age=31536000, immutable")
+                                .removeHeader("Pragma")
+                                .build();
+                    }
+                    return resp;
                 })
                 .build();
         registry.replace(GlideUrl.class, InputStream.class, new OkHttpUrlLoader.Factory(client));
