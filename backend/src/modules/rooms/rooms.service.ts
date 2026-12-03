@@ -3348,6 +3348,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         ? Number(seatIndex)
         : pending?.seatIndex ?? null;
 
+    // Resolve identity before the locked write; post-commit profile I/O can reorder
+    // approved-seat events relative to a user's immediate seat switch or leave.
+    const approvedIdentity = await this.memberIdentity(targetUserId);
     const target = await this.dataSource.transaction(async (manager) => {
       // Approval/assignment must serialize with the target user's own seat and mic writes.
       await manager.query(
@@ -3409,7 +3412,6 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     await this.seatSignalsRepo.delete({ roomId, userId: targetUserId });
 
     this.notifyRoomUpdated(roomId);
-    const approvedIdentity = await this.memberIdentity(targetUserId);
     this.realtimeGateway.emitToRoom(roomId, 'room:event', {
       roomId,
       event: 'room:seat_approved',
@@ -3732,6 +3734,10 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    // Resolve profile data before acquiring the seat mutation slot. Awaiting this
+    // lookup after commit allowed a later seat hop to broadcast first, then an older
+    // seat event to arrive last and visually undo the latest position.
+    const member = await this.memberIdentity(userId);
     const seated = await this.dataSource.transaction(async (manager) => {
       // A user can only occupy one seat; serialize concurrent hops across target rows.
       await manager.query(
@@ -3795,17 +3801,18 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         await this.saveRoomPreservingSeatCount(room);
       }
     }
-    await this.seatSignalsRepo.delete({ roomId, userId });
-    const member = await this.memberIdentity(userId);
-    // Instant seat map for everyone (free-mic sit without host queue).
+    // Broadcast immediately after the committed seat mutation; cleanup of request
+    // signals must not delay/reorder the authoritative seat event.
     this.emitRoomEvent(roomId, 'room:seat_taken', {
       ...member,
+      userId,
       seatIndex: seated.seatIndex,
       status: seated.status,
       isMuted: !!seated.isMuted,
       isModeratorMuted: !!seated.isModeratorMuted,
     });
     this.notifyRoomUpdated(roomId);
+    void this.seatSignalsRepo.delete({ roomId, userId }).catch(() => undefined);
     void this.syncPersonalRoomEmptyState(roomId).catch(() => undefined);
     // Mic time task: each seat take counts toward mic_N
     void this.tasksService
@@ -3930,6 +3937,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
   async leaveSeat(roomId: string, userId: string) {
     const room = await this.roomsRepo.findOne({ where: { id: roomId } });
     if (!room) throw new NotFoundException('Room not found');
+    // Resolve identity before the mutation so no asynchronous profile lookup can
+    // let a subsequent takeSeat broadcast overtake this committed leave event.
+    const member = await this.memberIdentity(userId);
     // Owner may leave a seat when switching; closing the room is a separate path.
     const previousSeatIndex = await this.clearUserSeat(roomId, userId);
     this.notifyRoomUpdated(roomId);
@@ -3938,7 +3948,6 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     // as an explicit self-mic removal; a delayed null-index event could therefore
     // evict a newer seat the user has just taken.
     if (previousSeatIndex !== null) {
-      const member = await this.memberIdentity(userId);
       this.realtimeGateway.emitToRoom(roomId, 'room:event', {
         roomId,
         event: 'room:seat_left',
