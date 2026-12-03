@@ -3,6 +3,8 @@ package com.Dramizo.Series.zego;
 import android.app.Application;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import androidx.annotation.Nullable;
@@ -50,7 +52,10 @@ public class ZegoEngineManager {
     private long activeAppId;
     private String currentRoomId;
     private String currentUserId;
-    private boolean micEnabled = true;
+    private volatile boolean micEnabled = true;
+    private final Handler micRetryHandler = new Handler(Looper.getMainLooper());
+    private final java.util.concurrent.atomic.AtomicLong micCommandVersion =
+            new java.util.concurrent.atomic.AtomicLong(0L);
     private boolean speakerMuted = false;
     private String publishingStreamId;
     /** Publish requested before room login finished — flush on LOGINED. */
@@ -665,7 +670,32 @@ public class ZegoEngineManager {
 
     public void setMicEnabled(boolean enabled) {
         micEnabled = enabled;
-        if (engine != null) engine.muteMicrophone(!enabled);
+        final long commandVersion = micCommandVersion.incrementAndGet();
+        applyMicStateWithRetry(enabled, commandVersion, 0);
+    }
+
+    /**
+     * Zego is the default room provider. Keep the requested mute state authoritative
+     * and retry transient SDK failures; never let an old retry override a newer tap.
+     */
+    private void applyMicStateWithRetry(boolean enabled, long commandVersion, int retry) {
+        if (commandVersion != micCommandVersion.get()) return;
+        ZegoExpressEngine activeEngine = engine;
+        if (activeEngine == null || !initialized) return;
+        try {
+            activeEngine.muteMicrophone(!enabled);
+            Log.i(TAG, "apply mic state enabled=" + enabled + " retry=" + retry
+                    + " room=" + currentRoomId);
+        } catch (Throwable error) {
+            Log.w(TAG, "muteMicrophone failed enabled=" + enabled
+                    + " retry=" + retry + ": " + error.getMessage(), error);
+            if (retry >= 4) return;
+            micRetryHandler.postDelayed(() -> {
+                if (commandVersion != micCommandVersion.get()) return;
+                if (activeEngine != engine || !initialized) return;
+                applyMicStateWithRetry(enabled, commandVersion, retry + 1);
+            }, 500L * (retry + 1));
+        }
     }
 
     /**
