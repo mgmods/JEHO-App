@@ -17319,6 +17319,16 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
 
     private void handleRoomEvent(String event, JsonObject payload, String fromUserId, String fromUsername) {
         if (payload == null) payload = new JsonObject();
+        // Socket mutations are authoritative. Fence off any HTTP room snapshot that
+        // started earlier so it cannot restore a departed user or an old mic state.
+        if (viewModel != null && ("room:seat_taken".equals(event)
+                || "room:seat_approved".equals(event)
+                || "room:seat_left".equals(event)
+                || "room:mic_changed".equals(event)
+                || "room:user_left".equals(event)
+                || "room:seats_resized".equals(event))) {
+            viewModel.noteRealtimeRoomMutation();
+        }
         if ("agency:club_member_entered".equals(event)) {
             String enteredId = memberStr(payload, "userId");
             String enteredName = memberStr(payload, "displayName");
