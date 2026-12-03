@@ -95,17 +95,9 @@ function startDashboardProxy({ publicPort, apiPort, publicDir }) {
   const server = http.createServer((req, res) => {
     const requestPath = String(req.url || '/').split('?')[0];
 
-    // The public Cumin domain is the dashboard entry point. Keep the root URL
-    // useful after deployments instead of forwarding it to Nest's API 404.
-    if ((req.method === 'GET' || req.method === 'HEAD') && requestPath === '/') {
-      res.writeHead(302, {
-        location: '/admin/',
-        'cache-control': 'no-store',
-        'content-length': '0',
-      });
-      return res.end();
-    }
-
+    // Keep the public root on the JEHO API origin. The Android app uses this
+    // same origin for /api/v1 and Socket.IO; the dashboard remains available
+    // explicitly at /admin/ and must never capture the app's base URL.
     // Lightweight platform probe: confirms the public listener and bundled
     // dashboard entry point are available without depending on DB/API startup.
     if ((req.method === 'GET' || req.method === 'HEAD') && requestPath === '/healthz') {
