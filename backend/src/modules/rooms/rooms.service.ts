@@ -3344,6 +3344,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         ...approvedIdentity,
         userId: targetUserId,
         seatIndex: target.seatIndex,
+        status: target.status,
+        isMuted: !!target.isMuted,
+        isModeratorMuted: !!target.isModeratorMuted,
       },
       at: new Date().toISOString(),
     });
@@ -3653,7 +3656,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    await this.dataSource.transaction(async (manager) => {
+    const seated = await this.dataSource.transaction(async (manager) => {
       // A user can only occupy one seat; serialize concurrent hops across target rows.
       await manager.query(
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
@@ -3706,7 +3709,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       seat.status = preserveMuted || preserveModeratorMuted
         ? SeatStatus.MUTED
         : SeatStatus.OCCUPIED;
-      await manager.save(RoomSeat, seat);
+      return manager.save(RoomSeat, seat);
     });
     // Owner remains the live host for permissions; seat change only moves stage presence.
     if (isHost && room.activeHostId) {
@@ -3721,7 +3724,10 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     // Instant seat map for everyone (free-mic sit without host queue).
     this.emitRoomEvent(roomId, 'room:seat_taken', {
       ...member,
-      seatIndex: dto.seatIndex,
+      seatIndex: seated.seatIndex,
+      status: seated.status,
+      isMuted: !!seated.isMuted,
+      isModeratorMuted: !!seated.isModeratorMuted,
     });
     this.notifyRoomUpdated(roomId);
     void this.syncPersonalRoomEmptyState(roomId).catch(() => undefined);
