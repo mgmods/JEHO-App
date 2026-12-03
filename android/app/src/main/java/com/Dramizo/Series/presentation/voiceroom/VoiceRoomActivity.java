@@ -18399,10 +18399,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 handler.postDelayed(() -> activateSeatAudio(currentSeats), 400);
             }
             if ((canInviteMic || canManageSeats || isHost || isOwner) && roomId != null) viewModel.loadSeatRequests(roomId);
-            // The seat event is already the committed server-authoritative mutation.
-            // Do not immediately replace it with a possibly older cached HTTP snapshot;
-            // this was the source of the visible "mic appears then disappears" race.
-            // A later normal refresh/reconnect still reconciles the complete roster.
+            // Restore the 18-Nov behavior: every client reconciles the complete authoritative
+            // room roster after a climb/approval. The ViewModel generation fence rejects
+            // snapshots that were already in flight before this socket mutation.
+            requestRoomRefresh(true);
         } else if ("room:seat_rejected".equals(event)) {
             String rejectedId = memberStr(payload, "userId");
             if (myUserId != null && sameUser(myUserId, rejectedId)) {
@@ -18484,9 +18484,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                         forced ? leftName + " تم إنزاله من المايك" : leftName + " نزل من المايك",
                         0, 1);
             }
-            // room:seat_left already carries the exact user + seat index and is applied
-            // synchronously above. Do not follow it with an immediate stale HTTP snapshot,
-            // otherwise the removed user can briefly reappear on the microphone.
+            // Keep the immediate local seat clear, then reconcile the full server roster as
+            // the 18-Nov implementation did. Pre-event snapshots are fenced in the ViewModel.
+            requestRoomRefresh(true);
         } else if ("room:staff_updated".equals(event)
                 || "room:seat_locked".equals(event)
                 || "room:seats_resized".equals(event)
@@ -18513,8 +18513,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     && leftName != null && !leftName.trim().isEmpty()) {
                 Toast.makeText(this, leftName + " غادر الغرفة", Toast.LENGTH_SHORT).show();
             }
-            // Presence/seat events have already updated the live UI. The periodic refresh
-            // remains the safety reconciliation path without delaying the visible leave.
+            // Restore the historical lightweight room refresh after a member leaves;
+            // this reconciles the member list on every connected client.
+            requestRoomRefresh(false);
         } else if ("room:supporters_cleared".equals(event)) {
             clearTopSupportersUi();
         }
