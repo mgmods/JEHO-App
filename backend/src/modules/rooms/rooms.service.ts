@@ -3957,6 +3957,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
 
   /** Force a seated user into audience (keeps room access). Used by auto-mod + host/mod. */
   async forceLeaveSeat(roomId: string, userId: string, reason?: string) {
+    // Resolve identity before the serialized removal; profile I/O after commit can
+    // reorder this forced leave behind a newer seat assignment for the same user.
+    const member = await this.memberIdentity(userId);
     // Serialize moderator removal with the target user's own seat/mic mutations.
     const removal = await this.dataSource.transaction(async (manager) => {
       await manager.query(
@@ -3998,7 +4001,6 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     await this.seatSignalsRepo.delete({ roomId, userId });
 
     this.notifyRoomUpdated(roomId);
-    const member = await this.memberIdentity(userId);
     // Broadcast to the room and directly to the affected user. The Android target
     // handles this direct room:event too, so removal works even if its room channel
     // subscription is stale.
