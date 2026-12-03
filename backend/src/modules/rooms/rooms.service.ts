@@ -2933,6 +2933,10 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     // renumber occupants when a room is resized: that made users appear to jump
     // seats and made a 30-seat room look like 29/19/9 after a hop.
     const target = normalizeRoomSeatCount(seatCount);
+    // Users seated beyond the new capacity are safely moved off-mic as part of
+    // the same serialized resize transaction. Their room session remains joined
+    // as a listener; clients receive an authoritative seat_left event immediately.
+    const evictedSeats: Array<{ userId: string; seatIndex: number }> = [];
 
     await this.dataSource.transaction(async (manager) => {
       // Serialize resize against take/leave/approve/mute and reopen repair.
@@ -2957,14 +2961,19 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       const occupiedOutsideTarget = existing.filter(
         (seat) => seat.seatIndex >= target && !!seat.userId,
       );
+      for (const seat of occupiedOutsideTarget) {
+        evictedSeats.push({ userId: String(seat.userId), seatIndex: Number(seat.seatIndex) });
+        seat.userId = null;
+        seat.status = SeatStatus.EMPTY;
+        seat.isMuted = false;
+        seat.isModeratorMuted = false;
+      }
       if (occupiedOutsideTarget.length) {
-        throw new ConflictException(
-          'لا يمكن تقليل عدد المقاعد قبل إخلاء المقاعد المشغولة خارج النطاق الجديد',
-        );
+        await seatsRepo.save(occupiedOutsideTarget);
       }
 
-      // Add only missing indexes. Existing rows, occupants, mute state and locked
-      // state are left untouched, so seat 17 remains seat 17 after any resize.
+      // Add only missing indexes. Existing in-range occupants, mute state and
+      // locked state remain untouched; only seats outside the new capacity are cleared.
       const missing: RoomSeat[] = [];
       for (let index = 0; index < target; index++) {
         if (byIndex.has(index)) continue;
@@ -2989,6 +2998,16 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       await roomsRepo.save(managedRoom);
     });
 
+    // Notify every affected seated user before the new seat-map snapshot is pulled.
+    // Android treats forced seat_left as authoritative and stops local mic publishing.
+    for (const seat of evictedSeats) {
+      this.emitRoomEvent(roomId, 'room:seat_left', {
+        userId: seat.userId,
+        seatIndex: seat.seatIndex,
+        forced: true,
+        reason: 'room_resized',
+      });
+    }
     this.emitRoomEvent(roomId, 'room:seats_resized', { seatCount: target });
     this.notifyRoomUpdated(roomId);
     return this.getRoom(roomId);
