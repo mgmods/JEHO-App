@@ -41,7 +41,7 @@ public final class RoomMentionText {
     private static String cleanMentionName(String value) {
         if (value == null) return "";
         String name = value.trim().replaceAll("^[\\s@]+", "");
-        return name.replaceAll("[\\u2060\\u2062\\u2063]", "").trim();
+        return stripInvisibleControls(name).trim();
     }
 
     public static void setText(
