@@ -17263,7 +17263,11 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 applySeatGridUi(prepareGuestSeatsForGrid(next), next, currentRoom);
             } catch (Exception uiError) {
                 android.util.Log.e("VoiceRoom", "realtime seat bind failed", uiError);
+                requestRoomRefreshNow();
             }
+        } else {
+            // Do not drop a realtime event received before the room snapshot is ready.
+            requestRoomRefreshNow();
         }
         notifyGiftSheetRecipientsChanged();
     }
