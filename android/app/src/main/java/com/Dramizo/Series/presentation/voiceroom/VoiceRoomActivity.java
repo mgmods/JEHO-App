@@ -18190,8 +18190,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     }
                 }
             }
-            // Preserve the established coalesced refresh cadence after mic state changes.
-            requestRoomRefresh(true);
+            // room:mic_changed is the authoritative live mutation. Applying a full
+            // snapshot immediately afterwards can repaint an older seat state and make
+            // mute/unmute appear delayed or reversed. Keep the event as the fast path.
         } else if ("lucky-wheel:spin".equals(event)) {
             String player = firstNonEmpty(memberStr(payload, "displayName"),
                     memberStr(payload, "username"), shortUserId(memberStr(payload, "userId")));
@@ -18388,9 +18389,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 handler.postDelayed(() -> activateSeatAudio(currentSeats), 400);
             }
             if ((canInviteMic || canManageSeats || isHost || isOwner) && roomId != null) viewModel.loadSeatRequests(roomId);
-            // Match the previously stable room flow: reconcile from the complete
-            // committed server roster, coalesced with other room state updates.
-            requestRoomRefresh(true);
+            // The seat event is already the committed server-authoritative mutation.
+            // Do not immediately replace it with a possibly older cached HTTP snapshot;
+            // this was the source of the visible "mic appears then disappears" race.
+            // A later normal refresh/reconnect still reconciles the complete roster.
         } else if ("room:seat_rejected".equals(event)) {
             String rejectedId = memberStr(payload, "userId");
             if (myUserId != null && sameUser(myUserId, rejectedId)) {
@@ -18472,8 +18474,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                         forced ? leftName + " تم إنزاله من المايك" : leftName + " نزل من المايك",
                         0, 1);
             }
-            // The server snapshot is authoritative for the seat map on every client.
-            requestRoomRefresh(true);
+            // room:seat_left already carries the exact user + seat index and is applied
+            // synchronously above. Do not follow it with an immediate stale HTTP snapshot,
+            // otherwise the removed user can briefly reappear on the microphone.
         } else if ("room:staff_updated".equals(event)
                 || "room:seat_locked".equals(event)
                 || "room:seats_resized".equals(event)
@@ -18500,8 +18503,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     && leftName != null && !leftName.trim().isEmpty()) {
                 Toast.makeText(this, leftName + " غادر الغرفة", Toast.LENGTH_SHORT).show();
             }
-            // A leave is an authoritative roster mutation; do not keep a stale local seat/member snapshot.
-            requestRoomRefresh(true);
+            // Presence/seat events have already updated the live UI. The periodic refresh
+            // remains the safety reconciliation path without delaying the visible leave.
         } else if ("room:supporters_cleared".equals(event)) {
             clearTopSupportersUi();
         }
