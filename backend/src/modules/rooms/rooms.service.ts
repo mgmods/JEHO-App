@@ -3021,7 +3021,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     }
     this.emitRoomEvent(roomId, 'room:seats_resized', { seatCount: target });
     this.notifyRoomUpdated(roomId);
-    return this.getRoom(roomId);
+    return this.emitRoomSeatMap(roomId);
   }
 
   private async seatRequestItems(roomId: string) {
