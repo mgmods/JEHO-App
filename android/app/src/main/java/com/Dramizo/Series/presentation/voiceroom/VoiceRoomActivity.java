@@ -17962,7 +17962,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         } else if ("room:viewer_count".equals(event)) {
             setRoomViewerCount(Math.max(0, memberInt(payload, "viewerCount", 0)));
         } else if ("room:updated".equals(event)) {
-            requestRoomRefresh(false);
+            // Room settings are authoritative realtime state; do not leave clients
+            // showing old values behind the periodic/coalesced refresh window.
+            requestRoomRefreshNow();
         } else if ("room:gift_sounds".equals(event)) {
             boolean enabled = memberBool(payload, "giftSoundsEnabled", true);
             applyRoomGiftSounds(enabled);
@@ -18212,7 +18214,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 handler.postDelayed(() -> activateSeatAudio(currentSeats), 400);
             }
             if ((canInviteMic || canManageSeats || isHost || isOwner) && roomId != null) viewModel.loadSeatRequests(roomId);
-            requestRoomRefresh(true);
+            // The climb announcement and the occupied-seat map must land together.
+            // Fetch the committed server roster immediately instead of waiting behind
+            // other room refreshes triggered by audio/mic events.
+            requestRoomRefreshNow();
         } else if ("room:seat_rejected".equals(event)) {
             String rejectedId = memberStr(payload, "userId");
             if (myUserId != null && sameUser(myUserId, rejectedId)) {
@@ -18299,7 +18304,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                         forced ? leftName + " تم إنزاله من المايك" : leftName + " نزل من المايك",
                         0, 1);
             }
-            requestRoomRefresh(true);
+            // Clear the visible seat as soon as the authoritative seat_left event arrives.
+            requestRoomRefreshNow();
         } else if ("room:seats_resized".equals(event)) {
             // Seat count is a live layout change; bypass the generic 1.5s refresh throttle.
             requestRoomRefreshNow();
