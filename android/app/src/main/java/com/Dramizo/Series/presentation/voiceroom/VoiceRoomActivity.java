@@ -18593,10 +18593,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             // roster to reconcile all remaining seats and profile metadata.
             requestRoomRefresh(true);
         } else if ("room:seats_resized".equals(event)) {
-            // Capacity is included in the resize event. Resize the visible grid now,
-            // preserving every surviving occupant and removing seats outside the new
-            // server-authoritative range; do not wait for a room GET to repaint it.
-            applyRealtimeSeatCapacity(memberInt(payload, "seatCount", -1));
+            // The resize event carries only capacity, not the occupants moved out of
+            // range. Do not truncate the local roster here: the server immediately
+            // follows with the complete authoritative room:seat_map, which includes
+            // every preserved/moved occupant and is applied atomically by the client.
             requestRoomRefresh(true);
         } else if ("room:staff_updated".equals(event)
                 || "room:seat_locked".equals(event)
