@@ -1,6 +1,7 @@
 const { Client } = require('pg');
 const { spawn } = require('child_process');
 const { inspectJehoSchemaForProvisioning } = require('./jeho-empty-schema-guard');
+const { startDashboardProxy } = require('./start-dashboard-proxy');
 
 function logDatabaseConfiguration() {
   console.log('[JEHO-OWN startup] Database configuration:', JSON.stringify({
@@ -312,6 +313,15 @@ async function runProcess(label, command, args) {
 }
 
 async function main() {
+  // Keep the admin dashboard reachable while Nest/TypeORM performs database
+  // initialization. The public listener serves /admin/* itself and proxies
+  // API + Socket.IO traffic to the internal Nest port once it is available.
+  const publicPort = Number(process.env.PORT || 3000);
+  const apiPort = Number(process.env.JEHO_API_INTERNAL_PORT || (publicPort + 1));
+  process.env.PORT = String(apiPort);
+  startDashboardProxy({ publicPort, apiPort, publicDir: require('path').join(process.cwd(), 'public') });
+  console.log(`[JEHO-OWN startup] Dashboard proxy listening on :${publicPort}; API will bind on :${apiPort}.`);
+
   logDatabaseConfiguration();
 
   // Session recovery is best-effort on managed PostgreSQL. Some providers do not
@@ -362,7 +372,7 @@ async function main() {
 
   const app = spawn(process.execPath, ['dist/main.js'], {
     stdio: 'inherit',
-    env: process.env,
+    env: { ...process.env, PORT: String(apiPort) },
   });
 
   const forward = (signal) => app.kill(signal);
