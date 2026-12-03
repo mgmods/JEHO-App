@@ -6080,6 +6080,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             binding.btnMusicVolumeUp.setOnClickListener(v -> adjustSharedMusicVolumeBy(0.1f));
         }
         handler.post(musicProgressRunnable);
+        handler.post(musicPlaybackWatchdog);
     }
 
     /**
@@ -6197,6 +6198,53 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             }
         });
     }
+
+    /**
+     * Playback watchdog: room music is an explicit user-controlled action and must not
+     * silently die because the RTC route, audio focus, or a transient decoder state changed.
+     *
+     * Important: this watchdog NEVER changes mic/seat state. For local phone music it only
+     * restores the existing Zego media player; for ExoPlayer it resumes only from READY,
+     * leaving BUFFERING/error recovery to the normal player retry path.
+     */
+    private final Runnable musicPlaybackWatchdog = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || isDestroyed() || exiting) return;
+
+            if ("playing".equalsIgnoreCase(currentMusicStatus)
+                    && currentMusicUrl != null && !currentMusicUrl.trim().isEmpty()
+                    && !externalCaptureMusicPaused && !externalCaptureMusicSuspended) {
+                try {
+                    if (isLocalMusicUrl(currentMusicUrl)) {
+                        if (canManageMusic) {
+                            RoomRtcEngine rtc = RoomRtcEngine.getInstance();
+                            if (rtc.hasLocalMusicPlayer() && !rtc.isLocalMusicPlaying()) {
+                                rtc.resumeLocalMusic();
+                            }
+                            if (!rtc.isPublishing() && isOnSeat(currentSeats)) {
+                                // Restore the existing voice+music publisher without changing
+                                // the user's microphone preference.
+                                ensurePublishingForMusic();
+                            }
+                        }
+                    } else if (roomMusicPlayer != null) {
+                        int state = roomMusicPlayer.getPlaybackState();
+                        if (!roomMusicPlayer.isPlaying()
+                                && state == Player.STATE_READY
+                                && roomMusicPlayer.getMediaItemCount() > 0) {
+                            roomMusicPlayer.setPlayWhenReady(true);
+                        }
+                    }
+                } catch (Throwable t) {
+                    android.util.Log.w("VoiceRoomMusic", "playback watchdog recovery failed", t);
+                }
+            }
+
+            boolean activeTrack = "playing".equalsIgnoreCase(currentMusicStatus)
+                    || "paused".equalsIgnoreCase(currentMusicStatus);
+            handler.postDelayed(this, activeTrack ? 1_500L : 5_000L);
+        }
+    };
 
     private final Runnable musicProgressRunnable = new Runnable() {
         @Override public void run() {
@@ -14497,6 +14545,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         if (hideLuckyCannonRunnable != null) handler.removeCallbacks(hideLuckyCannonRunnable);
         // Avoid retaining destroyed room activities through the recurring music UI tick.
         handler.removeCallbacks(musicProgressRunnable);
+        handler.removeCallbacks(musicPlaybackWatchdog);
         if (luckyCannonView != null) luckyCannonView.release();
         unregisterAudioRouteReceiver();
         if (sAliveRoom != null && sAliveRoom.get() == this) {
