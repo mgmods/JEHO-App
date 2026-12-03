@@ -528,7 +528,7 @@
               <h5 class="modal-title mb-0">تفاصيل طلب السحب عبر وكيل الشحن</h5>
               <div class="small text-muted mt-1">متابعة إدارية فقط — القبول والرفض وتأكيد الدفع من صلاحية الوكيل</div>
             </div>
-            <button type="button" class="btn-close" :disabled="loadingAgentWithdraw" @click="selectedAgentWithdraw = null"></button>
+            <button type="button" class="btn-close" :disabled="loadingAgentWithdraw || agentWithdrawPdfBusy" @click="closeAgentWithdrawDetails"></button>
           </div>
           <div v-if="loadingAgentWithdraw" class="modal-body py-5 text-center">
             <LoadingSpinner />
@@ -540,8 +540,8 @@
                 <header class="agent-receipt-header">
                   <div class="agent-receipt-appmark"><i class="bi bi-gem"></i></div>
                   <div class="agent-receipt-brand">JEHO CHAT</div>
-                  <h2>طلب سحب عبر وكيل</h2>
-                  <div class="agent-receipt-subtitle">إيصال عملية سحب رسمي</div>
+                  <h2>{{ selectedAgentWithdraw.status === 'paid' ? 'إيصال دفع سحب عبر وكيل' : 'سجل طلب سحب عبر وكيل' }}</h2>
+                  <div class="agent-receipt-subtitle">{{ selectedAgentWithdraw.status === 'paid' ? 'إيصال دفع رسمي بعد تأكيد الوكيل' : 'سجل متابعة — لم يثبت الدفع بعد' }}</div>
                 </header>
                 <div class="agent-receipt-number"><span>رقم الإيصال</span><strong>{{ selectedAgentWithdraw.receiptSnapshot?.receiptNumber || selectedAgentWithdraw.receiptNumber || selectedAgentWithdraw.id }}</strong></div>
                 <div class="agent-receipt-grid">
@@ -558,19 +558,30 @@
                 </div>
                 <div class="agent-receipt-note">
                   <strong>ملاحظة مهمة</strong>
-                  <p>يُعتمد هذا الإيصال بعد تأكيد وكيل الشحن استلام المبلغ، ولا يتم خصم الألماسات إلا بعد تأكيد تنفيذ العملية.</p>
-                  <small>يرجى الاحتفاظ برقم الإيصال للرجوع إليه عند الحاجة.</small>
+                  <p>{{ selectedAgentWithdraw.status === 'paid' ? 'أكد وكيل الشحن استلام المبلغ وتنفيذ العملية، وتم تسجيل الخصم وفق حالة الطلب.' : 'هذا سجل متابعة فقط وليس إيصال دفع. لا يُعد المبلغ مدفوعاً ولا تُخصم الألماسات إلا بعد تأكيد وكيل الشحن تنفيذ العملية.' }}</p>
+                  <small>يرجى الاحتفاظ برقم العملية للرجوع إليه عند الحاجة.</small>
                 </div>
                 <footer class="agent-receipt-footer"><span>اعتماد وكيل الشحن</span><span>JEHO CHAT · سجل عملية رسمي</span></footer>
               </div>
               <div v-if="selectedAgentWithdraw.status !== 'paid'" class="alert alert-info mt-3 mb-0 small">
-                الإيصال النهائي القابل للتنزيل يتاح بعد تأكيد الوكيل استلام المبلغ وإكمال العملية.
+                يمكنك معاينة وتنزيل سجل PDF للمتابعة الآن. يتحول إلى إيصال دفع رسمي فقط بعد تأكيد الوكيل إتمام الدفع.
               </div>
+              <section v-if="agentWithdrawPdfUrl" class="agent-pdf-preview mt-3" aria-label="معاينة ملف PDF">
+                <div class="d-flex align-items-center justify-content-between gap-2 p-2">
+                  <strong><i class="bi bi-file-earmark-pdf me-1"></i> معاينة ملف PDF</strong>
+                  <button class="btn btn-sm btn-outline-light" type="button" @click="clearAgentWithdrawPdf">إغلاق المعاينة</button>
+                </div>
+                <iframe :src="agentWithdrawPdfUrl" title="ملف طلب السحب PDF" class="agent-pdf-frame"></iframe>
+              </section>
             </div>
             <div class="modal-footer">
-              <button class="btn btn-ghost" type="button" @click="selectedAgentWithdraw = null">إغلاق</button>
-              <button class="btn btn-aurora" type="button" :disabled="selectedAgentWithdraw.status !== 'paid'" @click="downloadAgentWithdrawPdf">
-                <i class="bi bi-file-earmark-pdf me-1"></i> تحميل إيصال PDF
+              <button class="btn btn-ghost" type="button" :disabled="agentWithdrawPdfBusy" @click="closeAgentWithdrawDetails">إغلاق</button>
+              <button class="btn btn-outline-info" type="button" :disabled="agentWithdrawPdfBusy" @click="previewAgentWithdrawPdf">
+                <span v-if="agentWithdrawPdfBusy" class="spinner-border spinner-border-sm me-1"></span>
+                <i v-else class="bi bi-eye me-1"></i> عرض ملف PDF
+              </button>
+              <button class="btn btn-aurora" type="button" :disabled="agentWithdrawPdfBusy" @click="downloadAgentWithdrawPdf">
+                <i class="bi bi-download me-1"></i> {{ selectedAgentWithdraw.status === 'paid' ? 'تحميل إيصال PDF' : 'تحميل سجل PDF' }}
               </button>
             </div>
           </template>
@@ -710,6 +721,8 @@ const selectedRecharge = ref(null)
 const selectedAgentWithdraw = ref(null)
 const loadingAgentWithdraw = ref(false)
 const agentReceiptEl = ref(null)
+const agentWithdrawPdfUrl = ref('')
+const agentWithdrawPdfBusy = ref(false)
 const reviewingRecharge = ref(false)
 const pendingRechargeCount = computed(() => rows.value.filter((row) => (row.status || 'pending').toLowerCase() === 'pending').length)
 let rechargePollTimer = null
@@ -1094,7 +1107,7 @@ async function approve(r) {
 async function openAgentWithdrawDetails(row) {
   if (!row?.id || loadingAgentWithdraw.value) return
   loadingAgentWithdraw.value = true
-  selectedAgentWithdraw.value = null
+  closeAgentWithdrawDetails()
   const result = await walletApi.agentWithdrawDetails(row.id)
   loadingAgentWithdraw.value = false
   if (result.error) {
@@ -1105,26 +1118,58 @@ async function openAgentWithdrawDetails(row) {
   selectedAgentWithdraw.value = { ...row, ...(data || {}) }
 }
 
+function agentWithdrawPdfOptions(receipt) {
+  const number = String(receipt?.receiptSnapshot?.receiptNumber || receipt?.receiptNumber || receipt?.id || 'withdrawal').replace(/[^a-zA-Z0-9_-]/g, '_')
+  const paid = String(receipt?.status || '').toLowerCase() === 'paid'
+  return {
+    margin: [8, 8, 8, 8],
+    filename: `JEHO-Withdrawal-${paid ? 'Receipt' : 'Record'}-${number}.pdf`,
+    image: { type: 'jpeg', quality: 0.98 },
+    html2canvas: { scale: 2, useCORS: true, backgroundColor: '#f4f2ec', logging: false },
+    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+    pagebreak: { mode: ['avoid-all', 'css', 'legacy'] },
+  }
+}
+
+function clearAgentWithdrawPdf() {
+  if (agentWithdrawPdfUrl.value) URL.revokeObjectURL(agentWithdrawPdfUrl.value)
+  agentWithdrawPdfUrl.value = ''
+}
+
+function closeAgentWithdrawDetails() {
+  clearAgentWithdrawPdf()
+  selectedAgentWithdraw.value = null
+}
+
+async function previewAgentWithdrawPdf() {
+  const receipt = selectedAgentWithdraw.value
+  const element = agentReceiptEl.value
+  if (!receipt || !element || agentWithdrawPdfBusy.value) return
+  agentWithdrawPdfBusy.value = true
+  try {
+    const blob = await html2pdf().set(agentWithdrawPdfOptions(receipt)).from(element).outputPdf('blob')
+    if (!(blob instanceof Blob) || blob.size === 0) throw new Error('ملف PDF فارغ')
+    clearAgentWithdrawPdf()
+    agentWithdrawPdfUrl.value = URL.createObjectURL(blob)
+  } catch (error) {
+    toast().danger(error?.message || 'تعذر إنشاء معاينة PDF')
+  } finally {
+    agentWithdrawPdfBusy.value = false
+  }
+}
+
 async function downloadAgentWithdrawPdf() {
   const receipt = selectedAgentWithdraw.value
   const element = agentReceiptEl.value
-  if (!receipt || receipt.status !== 'paid' || !element) {
-    toast().danger('يتاح الإيصال النهائي بعد تأكيد الدفع فقط')
-    return
-  }
+  if (!receipt || !element || agentWithdrawPdfBusy.value) return
+  agentWithdrawPdfBusy.value = true
   try {
-    const number = String(receipt.receiptSnapshot?.receiptNumber || receipt.receiptNumber || receipt.id || 'withdrawal').replace(/[^a-zA-Z0-9_-]/g, '_')
-    await html2pdf().set({
-      margin: [8, 8, 8, 8],
-      filename: `JEHO-Withdrawal-${number}.pdf`,
-      image: { type: 'jpeg', quality: 0.98 },
-      html2canvas: { scale: 2, useCORS: true, backgroundColor: '#f4f2ec', logging: false },
-      jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-      pagebreak: { mode: ['avoid-all', 'css', 'legacy'] },
-    }).from(element).save()
-    toast().success('تم تجهيز إيصال PDF للتنزيل')
+    await html2pdf().set(agentWithdrawPdfOptions(receipt)).from(element).save()
+    toast().success(receipt.status === 'paid' ? 'تم تنزيل إيصال الدفع PDF' : 'تم تنزيل سجل متابعة السحب PDF')
   } catch (error) {
     toast().danger(error?.message || 'تعذر إنشاء ملف PDF')
+  } finally {
+    agentWithdrawPdfBusy.value = false
   }
 }
 
@@ -1377,6 +1422,9 @@ onUnmounted(() => {
 .agent-receipt-note p { margin:.3rem 0; font-size:.78rem; line-height:1.65; }
 .agent-receipt-note small { color:#d7e3d9; font-size:.7rem; }
 .agent-receipt-footer { display:flex; justify-content:space-between; gap:1rem; margin-top:.85rem; padding-top:.7rem; border-top:1px solid #d6c9a6; color:#68756f; font-size:.68rem; font-weight:700; }
-@media (max-width:640px) { .agent-receipt-grid { grid-template-columns:1fr; } .agent-receipt-header h2 { font-size:1.35rem; } }
+.agent-pdf-preview { overflow:hidden; border:1px solid rgba(125,190,220,.28); border-radius:.9rem; background:#0b1422; }
+.agent-pdf-preview > div { color:#dcebf7; background:rgba(31,53,75,.7); }
+.agent-pdf-frame { display:block; width:100%; height:min(72vh,780px); border:0; background:#fff; }
+@media (max-width:640px) { .agent-receipt-grid { grid-template-columns:1fr; } .agent-receipt-header h2 { font-size:1.35rem; } .agent-pdf-frame { height:65vh; } }
 
 </style>
