@@ -199,6 +199,12 @@ test('shrinking room capacity immediately clears and broadcasts occupants outsid
   assert.equal(forcedLeave.payload.payload.forced, true);
   assert.ok(emitted.some((item) => item.event === 'room:event'
     && item.payload.event === 'room:seats_resized'));
+  const seatMap = emitted.find((item) => item.event === 'room:event'
+    && item.payload.event === 'room:seat_map');
+  assert.ok(seatMap);
+  assert.equal(seatMap.payload.payload.seatCount, 21);
+  assert.equal(seatMap.payload.payload.seats.length, 21);
+  assert.equal(seatMap.payload.payload.seats.some((seat: any) => seat.seatIndex === 25), false);
 });
 
 test('permanent room ban is stored without expiry and removes current room access', async () => {
