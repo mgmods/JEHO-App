@@ -82,6 +82,38 @@ public class VoiceRoomForegroundService extends Service {
     private static volatile String returnedMusicPlayableUrl;
     private static volatile String returnedMusicStatus;
     private int musicNetworkRetryAttempts;
+
+    /**
+     * Keeps the foreground decoder alive through transient audio-route/focus interruptions.
+     * This is intentionally media-only: it never changes the RTC microphone or seat state.
+     */
+    private final Runnable musicPlaybackWatchdog = new Runnable() {
+        @Override public void run() {
+            if (stopping || roomId == null || roomId.isEmpty()) return;
+            if ("playing".equalsIgnoreCase(activeMusicStatus)
+                    && !externalCaptureMusicPaused && !externalCaptureMusicSuspended) {
+                try {
+                    if (musicPlayer != null
+                            && musicPlayer.getPlaybackState() == Player.STATE_READY
+                            && !musicPlayer.isPlaying()) {
+                        musicPlayer.play();
+                    } else if (activeMusicUrl != null
+                            && activeMusicUrl.regionMatches(true, 0, "local://", 0, 8)) {
+                        RoomRtcEngine rtc = RoomRtcEngine.getInstance();
+                        if (rtc.hasLocalMusicPlayer() && !rtc.isLocalMusicPlaying()) {
+                            rtc.resumeLocalMusic();
+                        }
+                    }
+                } catch (Throwable t) {
+                    android.util.Log.w("VoiceRoomMusic", "FGS playback watchdog failed", t);
+                }
+            }
+            if ("playing".equalsIgnoreCase(activeMusicStatus)) {
+                main.postDelayed(this, 1_500L);
+            }
+        }
+    };
+
     private final Player.Listener musicStateListener = new Player.Listener() {
         @Override public void onPlaybackStateChanged(int playbackState) {
             if (playbackState == Player.STATE_READY) {
@@ -537,6 +569,7 @@ public class VoiceRoomForegroundService extends Service {
                         false)
                 .build();
         musicPlayer.addListener(musicStateListener);
+        main.post(musicPlaybackWatchdog);
     }
 
     /** Offer the room's existing decoder to the foreground service without preparing a second player. */
@@ -1306,6 +1339,7 @@ public class VoiceRoomForegroundService extends Service {
 
     @Override
     public void onDestroy() {
+        main.removeCallbacks(musicPlaybackWatchdog);
         if (activeInstance == this) activeInstance = null;
         detachBackgroundOwner();
         if (musicPlayer != null) {
