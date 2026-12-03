@@ -1208,6 +1208,14 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async occupyHostSeat(roomId: string, hostId: string) {
+    return this.withRoomSeatMutationLock(roomId, async () => {
+      await this.occupyHostSeatLocked(roomId, hostId);
+      this.notifyRoomUpdated(roomId);
+      return this.emitRoomSeatMap(roomId);
+    });
+  }
+
+  private async occupyHostSeatLocked(roomId: string, hostId: string) {
     // Reopening a persistent room repairs the seat map from the latest persisted
     // room.seatCount. Never use a count captured before the transaction: a stale
     // host/join snapshot used to expand a room immediately after it was shrunk.
@@ -2561,7 +2569,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
           }
           await this.assertEligibleAgencyHost(room.agencyId, userId);
         }
-        await this.occupyHostSeat(roomId, userId);
+        await this.occupyHostSeatLocked(roomId, userId);
         // Do not save the stale room snapshot loaded before the seat-map lock.
         await this.roomsRepo.update({ id: roomId }, {
           activeHostId: userId,
@@ -2938,6 +2946,12 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async lockSeat(roomId: string, actorId: string, seatIndex: number, locked: boolean) {
+    return this.withRoomSeatMutationLock(roomId, () =>
+      this.lockSeatLocked(roomId, actorId, seatIndex, locked),
+    );
+  }
+
+  private async lockSeatLocked(roomId: string, actorId: string, seatIndex: number, locked: boolean) {
     await this.assertModeratorPermission(
       roomId,
       actorId,
