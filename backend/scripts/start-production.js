@@ -54,7 +54,7 @@ async function resetSchemaOnceIfRequested() {
     throw new Error('JEHO_OWN_RESET_ONCE requires DATABASE_URL; refusing to guess which database to reset.');
   }
 
-  const client = new Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 8000, query_timeout: 10000 });
+  const client = new Client({ ...getDatabaseConnection(), connectionTimeoutMillis: 8000, query_timeout: 10000 });
   try {
     await client.connect();
     const marker = await client.query(
@@ -74,7 +74,7 @@ async function resetSchemaOnceIfRequested() {
 }
 
 async function markResetCompleted() {
-  const client = new Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 8000, query_timeout: 10000 });
+  const client = new Client({ ...getDatabaseConnection(), connectionTimeoutMillis: 8000, query_timeout: 10000 });
   try {
     await client.connect();
     await client.query('CREATE SCHEMA IF NOT EXISTS "jeho_own"');
@@ -97,9 +97,7 @@ async function provisionEmptyProductionSchemaIfRequested() {
   }
 
   const connection = getDatabaseConnection();
-  if (!databaseUrl && !(connection.host && connection.user && connection.password && connection.database)) {
-    throw new Error('JEHO_OWN_PROVISION_EMPTY requires complete database connection settings.');
-  }
+  // getDatabaseConnection validates the selected connection before any DB work.
 
   const client = new Client({ ...connection, connectionTimeoutMillis: 8000, query_timeout: 15000 });
   let lockAcquired = false;
