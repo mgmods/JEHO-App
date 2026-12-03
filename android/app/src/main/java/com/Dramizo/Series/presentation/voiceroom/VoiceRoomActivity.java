@@ -18300,9 +18300,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     RoomRtcEngine.getInstance().setMicEnabled(micOn);
                     syncMicUi();
                     if (micOn) activateSeatAudio(currentSeats);
-                    if (!muted) {
-                        Toast.makeText(this, "فتح مشرف الغرفة المايك", Toast.LENGTH_SHORT).show();
-                    }
+                    // Moderator microphone-open toast intentionally removed; the live mic state remains visible on the seat.
                 }
             }
             // room:mic_changed is the authoritative live mutation. Applying a full
