@@ -18524,6 +18524,14 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     && !payload.get("forced").isJsonNull()
                     && payload.get("forced").getAsBoolean();
             int leftSeatIndex = memberInt(payload, "seatIndex", -1);
+            // A seat-left event without its committed seat index cannot safely identify
+            // which occupancy it removes. In particular, it must never clear a newer
+            // self seat after a fast seat hop. Reconcile from the complete server map.
+            if (leftSeatIndex < 0) {
+                android.util.Log.w("VoiceRoom", "ignored seat_left without seatIndex; refreshing authoritative seat map");
+                requestRoomRefreshNow();
+                return;
+            }
             if (forced && leftId != null) {
                 String eventKey = roomId + ":" + leftId + ":" + leftSeatIndex;
                 long now = System.currentTimeMillis();
