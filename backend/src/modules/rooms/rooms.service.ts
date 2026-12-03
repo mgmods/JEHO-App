@@ -3423,10 +3423,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       // The client uses status as well as isMuted when drawing occupied/muted seats.
       for (const currentSeat of currentSeats) {
         if (moderatingOther) {
-          // A moderator toggle is authoritative in both directions. Keep both
-          // persisted flags aligned so clients cannot retain a stale mute badge
-          // or refuse to republish after the moderator explicitly opens the mic.
-          currentSeat.isMuted = !!muted;
+          // Moderator mute is a separate restriction, not the user's own mute.
+          // Preserve isMuted so opening the moderator restriction never forces
+          // a user who chose silence to publish audio unexpectedly.
           currentSeat.isModeratorMuted = !!muted;
         } else {
           currentSeat.isMuted = !!muted;
