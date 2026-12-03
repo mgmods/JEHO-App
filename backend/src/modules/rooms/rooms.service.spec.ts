@@ -161,8 +161,11 @@ test('shrinking room capacity compacts occupied users without dropping their mic
     roomId: 'room-1',
     seatIndex,
     isHostSeat: seatIndex === 0,
-    userId: seatIndex === 0 ? 'host-1' : seatIndex === 25 ? 'user-25' : null,
-    status: seatIndex === 0 || seatIndex === 25 ? SeatStatus.OCCUPIED : SeatStatus.EMPTY,
+    userId: seatIndex === 0 ? 'host-1'
+      : seatIndex === 3 ? 'user-3'
+      : seatIndex === 25 ? 'user-25' : null,
+    status: seatIndex === 0 || seatIndex === 3 || seatIndex === 25
+      ? SeatStatus.OCCUPIED : SeatStatus.EMPTY,
     isMuted: false,
     isModeratorMuted: false,
   }));
@@ -210,6 +213,10 @@ test('shrinking room capacity compacts occupied users without dropping their mic
   assert.equal(room.seatCount, 21);
   assert.equal(seats.length, 21);
   assert.equal(seats[0].userId, 'host-1');
+  // A user already inside the new capacity must not be shifted just because
+  // another user had to move from a seat removed by the resize.
+  assert.equal(seats[3].userId, 'user-3');
+  assert.equal(seats[3].status, SeatStatus.OCCUPIED);
   assert.equal(seats[1].userId, 'user-25');
   assert.equal(seats[1].status, SeatStatus.OCCUPIED);
   assert.equal(seats.some((seat) => seat.userId === 'user-25' && seat.seatIndex === 25), false);
