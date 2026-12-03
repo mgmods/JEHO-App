@@ -108,7 +108,9 @@ public class VoiceRoomForegroundService extends Service {
                     android.util.Log.w("VoiceRoomMusic", "FGS playback watchdog failed", t);
                 }
             }
-            if ("playing".equalsIgnoreCase(activeMusicStatus)) {
+            // Keep the watchdog alive for the lifetime of the service so it can
+            // also catch a playback interruption that happens after a pause/reconnect.
+            if (!stopping) {
                 main.postDelayed(this, 1_500L);
             }
         }
