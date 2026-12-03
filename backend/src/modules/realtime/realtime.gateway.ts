@@ -1682,8 +1682,13 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   async ejectUserFromRoom(roomId: string, userId: string) {
     const channel = `room:${roomId}`;
     const sockets = await this.server.in(channel).fetchSockets();
+    const targetUserId = String(userId || '').trim().toLowerCase();
     for (const socket of sockets) {
-      if (socket.data.userId !== userId) continue;
+      // Socket metadata can be serialized/re-hydrated with a different primitive
+      // representation; normalize both sides so a valid kick/ban never leaves
+      // a stale socket subscribed to the room because of a strict-type mismatch.
+      const socketUserId = String(socket.data?.userId || '').trim().toLowerCase();
+      if (!targetUserId || socketUserId !== targetUserId) continue;
       if (socket.data.roomProfiles) delete socket.data.roomProfiles[roomId];
       await socket.leave(channel);
       if (Object.keys(socket.data.roomProfiles || {}).length === 0) {
