@@ -1576,13 +1576,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             // New seat assignment: open mic unless moderator-muted or user already chose mute.
             boolean selfSeatChanged = nowOnSeat && mySeat != null
                     && (!wasOnSeat || previousSelfSeatIndex != mySeat.seatIndex);
-            if (nowOnSeat && !wasOnSeat && !recentLocalMicIntent) {
-                // A fresh climb (self-selected or invited) starts with an open mic.
-                // Keep an explicit mute only while the user remains on the mic.
-                userChoseMute = false;
-                if (myUserId != null) getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
-                        .edit().putBoolean(micPreferenceKey(), false).apply();
-            }
+            // Preserve the user's explicit mute choice when rejoining or changing seats.
+            // A new seat must not silently reopen a microphone the user intentionally muted.
             if (nowOnSeat && (selfSeatChanged || !micStateInitializedForRoom)
                     && !recentLocalMicIntent) {
                 boolean modMuted = mySeat != null && mySeat.isModeratorMuted;
@@ -18489,12 +18484,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 // seat snapshot already carries the moderator flag across a hop.
                 RoomDtos.SeatDto selfSeat = findMySeat(currentSeats);
                 boolean moderatorMuted = selfSeat != null && selfSeat.isModeratorMuted;
-                if (!micStateInitializedForRoom) {
-                    // This is the first climb in this room session: start unmuted.
-                    userChoseMute = false;
-                    getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
-                            .edit().putBoolean(micPreferenceKey(), false).apply();
-                }
+                // Keep the user's persisted mute intent on first climb and seat hops.
+                // Only an explicit user action or moderator unmute may change that intent.
                 boolean preserveUserMute = userChoseMute || moderatorMuted;
                 lastLocalMicChangeAtMs = System.currentTimeMillis();
                 micOn = !preserveUserMute;
@@ -18566,10 +18557,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 pendingSelfSeatUntilMs = 0L;
                 micOn = false;
                 micStateInitializedForRoom = false;
-                // A later climb is a new mic session and must start open by default.
-                userChoseMute = false;
-                getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
-                        .edit().putBoolean(micPreferenceKey(), false).apply();
+                // Keep the user's explicit mute preference after leaving the seat.
+                // Re-climbing must not change the microphone state without user intent.
                 RoomRtcEngine.getInstance().setMicEnabled(false);
                 RoomRtcEngine.getInstance().stopPublishing();
                 if (forced) {
@@ -19930,15 +19919,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 break;
             }
         }
-        if (previousSelfSeat == null) {
-            // A new climb is a fresh mic session, not a continuation of a mute
-            // preference saved from a previous room/seat session.
-            userChoseMute = false;
-            getSharedPreferences("room_mic_preferences", MODE_PRIVATE)
-                    .edit().putBoolean(micPreferenceKey(), false).apply();
-        }
-        boolean shouldRemainMuted = (previousSelfSeat != null && userChoseMute)
-                || targetModeratorMuted;
+        // A first climb or seat hop must retain the saved user mute preference.
+        // Do not clear it just because the user is currently off-seat.
+        boolean shouldRemainMuted = userChoseMute || targetModeratorMuted;
         List<RoomDtos.SeatDto> next = new ArrayList<>(src.size());
         boolean placed = false;
         for (RoomDtos.SeatDto s : src) {
