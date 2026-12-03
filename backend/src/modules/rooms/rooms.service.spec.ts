@@ -47,6 +47,35 @@ test('room seat mutation queue keeps each committed mutation and broadcast in or
   ]);
 });
 
+test('seat mutations in different rooms do not block each other', async () => {
+  const service: any = Object.create(RoomsService.prototype);
+  service.roomSeatMutationQueues = new Map<string, Promise<void>>();
+  const events: string[] = [];
+  let releaseRoomOne!: () => void;
+  const roomOneGate = new Promise<void>((resolve) => { releaseRoomOne = resolve; });
+
+  const roomOne = service.withRoomSeatMutationLock('room-1', async () => {
+    events.push('room-1-start');
+    await roomOneGate;
+    events.push('room-1-end');
+  });
+  const roomTwo = service.withRoomSeatMutationLock('room-2', async () => {
+    events.push('room-2-start');
+    events.push('room-2-end');
+  });
+
+  await roomTwo;
+  assert.deepEqual(events, ['room-1-start', 'room-2-start', 'room-2-end']);
+  releaseRoomOne();
+  await roomOne;
+  assert.deepEqual(events, [
+    'room-1-start',
+    'room-2-start',
+    'room-2-end',
+    'room-1-end',
+  ]);
+});
+
 test('leaveSeat does not broadcast a phantom seat-left event when the user is already in the audience', async () => {
   const emitted: any[] = [];
   const service: any = Object.create(RoomsService.prototype);
