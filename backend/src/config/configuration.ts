@@ -17,6 +17,7 @@ export default registerAs('app', () => {
     }
     const databaseUrl = process.env.DATABASE_URL?.trim();
     const databasePassword = process.env.DB_PASSWORD;
+    const hasCompleteDbFields = Boolean(process.env.DB_HOST?.trim() && process.env.DB_USERNAME?.trim() && databasePassword && process.env.DB_DATABASE?.trim());
     if (!databaseUrl && (!databasePassword || databasePassword.length < 16)) {
       throw new Error('Set DATABASE_URL or a DB_PASSWORD of at least 16 characters in production');
     }
@@ -45,9 +46,10 @@ export default registerAs('app', () => {
   },
   database: {
     // Render provides a private DATABASE_URL. Individual DB_* values remain for local development.
-    url: process.env.DATABASE_URL || '',
+    // Prefer complete DB_* fields so an obsolete staging DATABASE_URL cannot override Ghaymah's live DB host.
+    url: (process.env.DB_HOST?.trim() && process.env.DB_USERNAME?.trim() && process.env.DB_PASSWORD && process.env.DB_DATABASE?.trim()) ? '' : (process.env.DATABASE_URL || ''),
     ssl: process.env.DB_SSL === 'true',
-    host: process.env.DB_HOST || 'localhost',
+    host: process.env.DB_HOST?.trim() || 'localhost',
     port: parseInt(process.env.DB_PORT || '5432', 10),
     username: process.env.DB_USERNAME || 'auralive',
     password: process.env.DB_PASSWORD || 'auralive_secret',
