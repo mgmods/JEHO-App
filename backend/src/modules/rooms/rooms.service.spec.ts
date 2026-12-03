@@ -155,8 +155,8 @@ test('reopening a room preserves the persisted smaller seat count and removes st
   assert.equal(seats[0].userId, 'host-1');
 });
 
-test('shrinking room capacity immediately clears and broadcasts occupants outside the new range', async () => {
-  const room: any = { id: 'room-1', seatCount: 31 };
+test('shrinking room capacity compacts occupied users without dropping their microphone seats', async () => {
+  const room: any = { id: 'room-1', hostId: 'host-1', seatCount: 31 };
   const seats: any[] = Array.from({ length: 31 }, (_, seatIndex) => ({
     roomId: 'room-1',
     seatIndex,
@@ -209,12 +209,12 @@ test('shrinking room capacity immediately clears and broadcasts occupants outsid
   assert.equal(result.seatCount, 21);
   assert.equal(room.seatCount, 21);
   assert.equal(seats.length, 21);
-  assert.equal(seats.find((seat) => seat.seatIndex === 25), undefined);
-  const forcedLeave = emitted.find((item) => item.event === 'room:event'
-    && item.payload.event === 'room:seat_left');
-  assert.equal(forcedLeave.payload.payload.userId, 'user-25');
-  assert.equal(forcedLeave.payload.payload.seatIndex, 25);
-  assert.equal(forcedLeave.payload.payload.forced, true);
+  assert.equal(seats[0].userId, 'host-1');
+  assert.equal(seats[1].userId, 'user-25');
+  assert.equal(seats[1].status, SeatStatus.OCCUPIED);
+  assert.equal(seats.some((seat) => seat.userId === 'user-25' && seat.seatIndex === 25), false);
+  assert.equal(emitted.some((item) => item.event === 'room:event'
+    && item.payload.event === 'room:seat_left'), false);
   assert.ok(emitted.some((item) => item.event === 'room:event'
     && item.payload.event === 'room:seats_resized'));
   const seatMap = emitted.find((item) => item.event === 'room:event'
@@ -222,7 +222,7 @@ test('shrinking room capacity immediately clears and broadcasts occupants outsid
   assert.ok(seatMap);
   assert.equal(seatMap.payload.payload.seatCount, 21);
   assert.equal(seatMap.payload.payload.seats.length, 21);
-  assert.equal(seatMap.payload.payload.seats.some((seat: any) => seat.seatIndex === 25), false);
+  assert.equal(seatMap.payload.payload.seats[1].userId, 'user-25');
 });
 
 test('permanent room ban is stored without expiry and removes current room access', async () => {
