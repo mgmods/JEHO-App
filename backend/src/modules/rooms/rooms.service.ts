@@ -2963,17 +2963,12 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       'canManageRoom',
       'Room management permission is required',
     );
-    // The seat index is a permanent position, not a display rank. Never compact or
-    // renumber occupants when a room is resized: that made users appear to jump
-    // seats and made a 30-seat room look like 29/19/9 after a hop.
     const target = normalizeRoomSeatCount(seatCount);
-    // Users seated beyond the new capacity are safely moved off-mic as part of
-    // the same serialized resize transaction. Their room session remains joined
-    // as a listener; clients receive an authoritative seat_left event immediately.
-    const evictedSeats: Array<{ userId: string; seatIndex: number }> = [];
 
+    // Resizing changes the grid, not a member's microphone session. Keep all
+    // occupants when they fit, compact them in stable order (host first), and
+    // reject a capacity smaller than the occupied-seat count without evicting anyone.
     await this.dataSource.transaction(async (manager) => {
-      // Serialize resize against take/leave/approve/mute and reopen repair.
       await manager.query(
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
         [`room-seat-map:${roomId}`],
@@ -2991,57 +2986,77 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         order: { seatIndex: 'ASC' },
         lock: { mode: 'pessimistic_write' },
       });
+      const occupied = existing
+        .filter((seat) => !!seat.userId)
+        .sort((a, b) => {
+          if (a.userId === managedRoom.hostId) return -1;
+          if (b.userId === managedRoom.hostId) return 1;
+          return Number(a.seatIndex) - Number(b.seatIndex);
+        });
+      if (occupied.length > target) {
+        throw new ConflictException(
+          'لا يمكن تقليل المقاعد إلى أقل من عدد المستخدمين الجالسين حالياً',
+        );
+      }
+
+      const occupants = occupied.map((seat) => ({
+        userId: seat.userId!,
+        isMuted: !!seat.isMuted,
+        isModeratorMuted: !!seat.isModeratorMuted,
+        status: seat.status,
+      }));
+
       const byIndex = new Map(existing.map((seat) => [Number(seat.seatIndex), seat]));
-      const occupiedOutsideTarget = existing.filter(
-        (seat) => seat.seatIndex >= target && !!seat.userId,
-      );
-      for (const seat of occupiedOutsideTarget) {
-        evictedSeats.push({ userId: String(seat.userId), seatIndex: Number(seat.seatIndex) });
+      for (let index = 0; index < target; index++) {
+        if (!byIndex.has(index)) {
+          const created = seatsRepo.create({
+            roomId,
+            seatIndex: index,
+            isHostSeat: index === 0,
+            status: SeatStatus.EMPTY,
+            userId: null,
+            isMuted: false,
+            isModeratorMuted: false,
+          });
+          existing.push(created);
+          byIndex.set(index, created);
+        }
+      }
+      existing.sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
+
+      // Clear IDs and persist first to respect the room/user unique index while
+      // occupants are moved. Their mute flags and mic intent are restored below.
+      for (const seat of existing) {
         seat.userId = null;
-        seat.status = SeatStatus.EMPTY;
         seat.isMuted = false;
         seat.isModeratorMuted = false;
+        seat.isHostSeat = Number(seat.seatIndex) === 0;
+        if (seat.status !== SeatStatus.LOCKED) seat.status = SeatStatus.EMPTY;
       }
-      if (occupiedOutsideTarget.length) {
-        await seatsRepo.save(occupiedOutsideTarget);
-      }
+      await seatsRepo.save(existing);
 
-      // Add only missing indexes. Existing in-range occupants, mute state and
-      // locked state remain untouched; only seats outside the new capacity are cleared.
-      const missing: RoomSeat[] = [];
-      for (let index = 0; index < target; index++) {
-        if (byIndex.has(index)) continue;
-        missing.push(seatsRepo.create({
-          roomId,
-          seatIndex: index,
-          isHostSeat: index === 0,
-          status: SeatStatus.EMPTY,
-          userId: null,
-          isMuted: false,
-          isModeratorMuted: false,
-        }));
+      for (let index = 0; index < occupants.length; index++) {
+        const seat = byIndex.get(index)!;
+        const occupant = occupants[index];
+        seat.userId = occupant.userId;
+        seat.isMuted = occupant.isMuted;
+        seat.isModeratorMuted = occupant.isModeratorMuted;
+        seat.isHostSeat = index === 0;
+        seat.status = occupant.isMuted || occupant.isModeratorMuted
+          || occupant.status === SeatStatus.MUTED
+          ? SeatStatus.MUTED
+          : SeatStatus.OCCUPIED;
       }
-      if (missing.length) await seatsRepo.save(missing);
-
-      const removable = existing.filter(
-        (seat) => seat.seatIndex >= target && !seat.userId,
-      );
-      if (removable.length) await seatsRepo.remove(removable);
+      await seatsRepo.save(existing.filter((seat) => Number(seat.seatIndex) < target));
+      const remove = existing.filter((seat) => Number(seat.seatIndex) >= target);
+      if (remove.length) await seatsRepo.remove(remove);
 
       managedRoom.seatCount = target;
       await roomsRepo.save(managedRoom);
     });
 
-    // Notify every affected seated user before the new seat-map snapshot is pulled.
-    // Android treats forced seat_left as authoritative and stops local mic publishing.
-    for (const seat of evictedSeats) {
-      this.emitRoomEvent(roomId, 'room:seat_left', {
-        userId: seat.userId,
-        seatIndex: seat.seatIndex,
-        forced: true,
-        reason: 'room_resized',
-      });
-    }
+    // A single committed authoritative snapshot updates every client. No
+    // seat_left event is emitted for users whose seat index was compacted.
     this.emitRoomEvent(roomId, 'room:seats_resized', { seatCount: target });
     this.notifyRoomUpdated(roomId);
     return this.emitRoomSeatMap(roomId);
