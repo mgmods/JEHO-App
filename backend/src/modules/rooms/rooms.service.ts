@@ -3016,16 +3016,22 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         .sort((a, b) => a - b);
       const assignments = occupied.map((seat) => {
         const currentIndex = Number(seat.seatIndex);
-        if (currentIndex >= 0 && currentIndex < target) {
-          return { seat, seatIndex: currentIndex };
-        }
-        const nextIndex = availableIndexes.shift();
-        if (nextIndex == null) {
+        const seatIndex = currentIndex >= 0 && currentIndex < target
+          ? currentIndex
+          : availableIndexes.shift();
+        if (seatIndex == null) {
           throw new ConflictException(
             'لا توجد مقاعد متاحة لنقل جميع المستخدمين بعد تقليل السعة',
           );
         }
-        return { seat, seatIndex: nextIndex };
+        // Snapshot values before clearing user IDs to satisfy the unique index.
+        return {
+          userId: seat.userId!,
+          isMuted: !!seat.isMuted,
+          isModeratorMuted: !!seat.isModeratorMuted,
+          status: seat.status,
+          seatIndex,
+        };
       });
       for (let index = 0; index < target; index++) {
         if (!byIndex.has(index)) {
@@ -3057,13 +3063,12 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
 
       for (const assignment of assignments) {
         const seat = byIndex.get(assignment.seatIndex)!;
-        const occupant = assignment.seat;
-        seat.userId = occupant.userId;
-        seat.isMuted = !!occupant.isMuted;
-        seat.isModeratorMuted = !!occupant.isModeratorMuted;
+        seat.userId = assignment.userId;
+        seat.isMuted = assignment.isMuted;
+        seat.isModeratorMuted = assignment.isModeratorMuted;
         seat.isHostSeat = assignment.seatIndex === 0;
-        seat.status = occupant.isMuted || occupant.isModeratorMuted
-          || occupant.status === SeatStatus.MUTED
+        seat.status = assignment.isMuted || assignment.isModeratorMuted
+          || assignment.status === SeatStatus.MUTED
           ? SeatStatus.MUTED
           : SeatStatus.OCCUPIED;
       }
