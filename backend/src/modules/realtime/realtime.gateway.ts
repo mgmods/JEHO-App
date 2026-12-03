@@ -290,7 +290,11 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
         order: { seatIndex: 'ASC' },
         lock: { mode: 'pessimistic_write' },
       });
-      if (!seated) return { seatIndex: null as number | null, seats: null as RoomSeat[] | null };
+      if (!seated) return {
+        seatIndex: null as number | null,
+        seatCount: null as number | null,
+        seats: null as RoomSeat[] | null,
+      };
 
       await manager.update(
         RoomSeat,
@@ -302,12 +306,22 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
           isModeratorMuted: false,
         },
       );
-      const seats = await manager.find(RoomSeat, {
-        where: { roomId },
-        relations: ['user', 'user.profile'],
-        order: { seatIndex: 'ASC' },
-      });
-      return { seatIndex: Number(seated.seatIndex), seats };
+      const [seats, capacity] = await Promise.all([
+        manager.find(RoomSeat, {
+          where: { roomId },
+          relations: ['user', 'user.profile'],
+          order: { seatIndex: 'ASC' },
+        }),
+        manager.findOne(Room, {
+          where: { id: roomId },
+          select: ['id', 'seatCount'],
+        }),
+      ]);
+      return {
+        seatIndex: Number(seated.seatIndex),
+        seatCount: Number(capacity?.seatCount || seats.length),
+        seats,
+      };
     });
 
     // A socket reconnected while cleanup was waiting for the seat lock.
@@ -340,7 +354,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
         event: 'room:seat_map',
         payload: {
           roomId,
-          seatCount: room?.seatCount || cleanup.seats?.length || 0,
+          seatCount: cleanup.seatCount || cleanup.seats?.length || 0,
           seats: cleanup.seats || [],
         },
         at: new Date().toISOString(),
