@@ -12,6 +12,8 @@ test('public dashboard proxy redirects root, serves dashboard, and reports healt
   const adminDir = path.join(temp, 'admin');
   fs.mkdirSync(adminDir, { recursive: true });
   fs.writeFileSync(path.join(adminDir, 'index.html'), '<!doctype html><title>JEHO Admin</title>');
+  fs.mkdirSync(path.join(adminDir, 'assets'), { recursive: true });
+  fs.writeFileSync(path.join(adminDir, 'assets', 'app.js'), 'window.JEHO_ADMIN = true;');
   const server = startDashboardProxy({ publicPort: 0, apiPort: 1, publicDir: temp });
   await new Promise((resolve, reject) => {
     server.once('listening', resolve);
@@ -32,6 +34,10 @@ test('public dashboard proxy redirects root, serves dashboard, and reports healt
   const dashboard = await fetch(base + '/admin/');
   assert.equal(dashboard.status, 200);
   assert.match(await dashboard.text(), /JEHO Admin/);
+
+  const asset = await fetch(base + '/admin/assets/app.js');
+  assert.equal(asset.status, 200);
+  assert.match(await asset.text(), /JEHO_ADMIN/);
 
   const health = await fetch(base + '/healthz');
   assert.equal(health.status, 200);
