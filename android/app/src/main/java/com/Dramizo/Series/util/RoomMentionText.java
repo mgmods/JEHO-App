@@ -192,16 +192,19 @@ public final class RoomMentionText {
     private static String normalizeTransportMarkers(String value) {
         if (value == null || value.isEmpty()) return "";
         String normalized = value;
-        // Handle both ordinary and double-escaped JSON payloads.
-        normalized = normalized.replace("\\u2060", START)
+        // Handle ordinary and double-escaped JSON payloads, including uppercase U.
+        normalized = normalized.replace("\\\\u2060", START)
+                .replace("\\\\u2062", SEPARATOR)
+                .replace("\\\\u2063", END)
+                .replace("\\u2060", START)
                 .replace("\\u2062", SEPARATOR)
-                .replace("\\u2063", END);
-        normalized = normalized.replace("\u2060", START)
-                .replace("\u2062", SEPARATOR)
-                .replace("\u2063", END)
-                .replace("\U2060", START)
-                .replace("\U2062", SEPARATOR)
-                .replace("\U2063", END);
+                .replace("\\u2063", END)
+                .replace("\\\\U2060", START)
+                .replace("\\\\U2062", SEPARATOR)
+                .replace("\\\\U2063", END)
+                .replace("\\U2060", START)
+                .replace("\\U2062", SEPARATOR)
+                .replace("\\U2063", END);
         // A few older WebView/Zego paths HTML-escape format characters.
         normalized = normalized.replace("&#8288;", START)
                 .replace("&#8290;", SEPARATOR)
