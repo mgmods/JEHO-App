@@ -38,6 +38,8 @@ const FAT_PRIZE_CEILING = 10000;
 @Injectable()
 export class ContestsService implements OnModuleInit, OnModuleDestroy {
   private roomPkExpiryTimer: ReturnType<typeof setInterval> | null = null;
+  private schemaRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private schemaInitRunning = false;
   constructor(
     @InjectRepository(Contest) private readonly contestsRepo: Repository<Contest>,
     @InjectRepository(ContestEntry) private readonly entriesRepo: Repository<ContestEntry>,
@@ -120,34 +122,60 @@ export class ContestsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async onModuleInit() {
-    // Additive migration only: retain existing contests and all user data.
-    await this.dataSource.query(`
-      ALTER TABLE "jeho_own"."contests"
-        ADD COLUMN IF NOT EXISTS "kind" varchar(24) NOT NULL DEFAULT 'challenge',
-        ADD COLUMN IF NOT EXISTS "bannerUrl" varchar(1024),
-        ADD COLUMN IF NOT EXISTS "goalDiamonds" integer NOT NULL DEFAULT 0,
-        ADD COLUMN IF NOT EXISTS "scoringMode" varchar(24) NOT NULL DEFAULT 'coins',
-        ADD COLUMN IF NOT EXISTS "challengeType" varchar(24) NOT NULL DEFAULT 'individual',
-        ADD COLUMN IF NOT EXISTS "allowedGiftIds" jsonb,
-        ADD COLUMN IF NOT EXISTS "milestones" jsonb,
-        ADD COLUMN IF NOT EXISTS "prizes" jsonb,
-        ADD COLUMN IF NOT EXISTS "sideA" jsonb,
-        ADD COLUMN IF NOT EXISTS "sideB" jsonb,
-        ADD COLUMN IF NOT EXISTS "rules" jsonb,
-        ADD COLUMN IF NOT EXISTS "isInteractive" boolean NOT NULL DEFAULT false
-    `);
-    // Lightweight server-side expiry: scoring is already bounded by endAt, but this
-    // finalizes the PK state and broadcasts the winner even if the room host disconnects.
-    this.roomPkExpiryTimer = setInterval(() => {
-      void this.expireTimedRoomPkChallenges().catch(() => undefined);
-    }, 15_000);
-    this.roomPkExpiryTimer.unref?.();
+  onModuleInit(): void {
+    // This additive migration is feature-local. Run it in the background so a
+    // transient PostgreSQL pool/lock delay cannot prevent the API/dashboard boot.
+    void this.initializeContestSchema();
+  }
+
+  private async initializeContestSchema(): Promise<void> {
+    if (this.schemaInitRunning || this.roomPkExpiryTimer) return;
+    this.schemaInitRunning = true;
+    try {
+      await this.dataSource.query(`
+        ALTER TABLE "jeho_own"."contests"
+          ADD COLUMN IF NOT EXISTS "kind" varchar(24) NOT NULL DEFAULT 'challenge',
+          ADD COLUMN IF NOT EXISTS "bannerUrl" varchar(1024),
+          ADD COLUMN IF NOT EXISTS "goalDiamonds" integer NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS "scoringMode" varchar(24) NOT NULL DEFAULT 'coins',
+          ADD COLUMN IF NOT EXISTS "challengeType" varchar(24) NOT NULL DEFAULT 'individual',
+          ADD COLUMN IF NOT EXISTS "allowedGiftIds" jsonb,
+          ADD COLUMN IF NOT EXISTS "milestones" jsonb,
+          ADD COLUMN IF NOT EXISTS "prizes" jsonb,
+          ADD COLUMN IF NOT EXISTS "sideA" jsonb,
+          ADD COLUMN IF NOT EXISTS "sideB" jsonb,
+          ADD COLUMN IF NOT EXISTS "rules" jsonb,
+          ADD COLUMN IF NOT EXISTS "isInteractive" boolean NOT NULL DEFAULT false
+      `);
+      // Lightweight server-side expiry starts only after the schema is ready.
+      this.roomPkExpiryTimer = setInterval(() => {
+        void this.expireTimedRoomPkChallenges().catch(() => undefined);
+      }, 15_000);
+      this.roomPkExpiryTimer.unref?.();
+      if (this.schemaRetryTimer) clearTimeout(this.schemaRetryTimer);
+      this.schemaRetryTimer = null;
+    } catch (error) {
+      console.warn(
+        '[ContestsBootstrap] Schema initialization deferred; API remains available and will retry:',
+        error instanceof Error ? error.message : String(error),
+      );
+      if (!this.schemaRetryTimer) {
+        this.schemaRetryTimer = setTimeout(() => {
+          this.schemaRetryTimer = null;
+          void this.initializeContestSchema();
+        }, 30_000);
+        this.schemaRetryTimer.unref?.();
+      }
+    } finally {
+      this.schemaInitRunning = false;
+    }
   }
 
   async onModuleDestroy() {
     if (this.roomPkExpiryTimer) clearInterval(this.roomPkExpiryTimer);
+    if (this.schemaRetryTimer) clearTimeout(this.schemaRetryTimer);
     this.roomPkExpiryTimer = null;
+    this.schemaRetryTimer = null;
   }
 
   private async expireTimedRoomPkChallenges() {
