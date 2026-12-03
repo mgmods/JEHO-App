@@ -258,16 +258,7 @@ async function databaseIsReady() {
 
   let client;
   try {
-    const connection = databaseUrl
-      ? { connectionString: databaseUrl, ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined }
-      : {
-          host: dbHost,
-          port: Number(process.env.DB_PORT || 5432),
-          user: dbUsername,
-          password: dbPassword,
-          database: dbDatabase,
-          ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
-        };
+    const connection = getDatabaseConnection();
     client = new Client({ ...connection, connectionTimeoutMillis: 8000, query_timeout: 10000 });
     await client.connect();
     const schemaState = await inspectJehoSchemaForProvisioning(client);
