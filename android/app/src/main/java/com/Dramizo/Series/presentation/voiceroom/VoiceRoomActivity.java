@@ -17163,6 +17163,85 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
         }, 4400L);
     }
 
+    /**
+     * Apply the authoritative seat socket event to the visible roster immediately.
+     * A follow-up GET is still performed for reconciliation, but UI correctness must
+     * not depend on network timing or on two overlapping refresh responses.
+     */
+    private void applyRealtimeSeatRoster(String event, JsonObject payload) {
+        if (payload == null) return;
+        String userId = memberStr(payload, "userId");
+        int seatIndex = memberInt(payload, "seatIndex", -1);
+        if (seatIndex < 0 || currentSeats == null) return;
+        List<RoomDtos.SeatDto> next = new ArrayList<>();
+        boolean found = false;
+        for (RoomDtos.SeatDto old : currentSeats) {
+            if (old == null) continue;
+            if (old.seatIndex == seatIndex) {
+                RoomDtos.SeatDto seat = new RoomDtos.SeatDto();
+                seat.id = old.id;
+                seat.seatIndex = seatIndex;
+                seat.isLocked = old.isLocked;
+                if ("room:seat_taken".equals(event) || "room:seat_approved".equals(event)) {
+                    seat.userId = userId;
+                    seat.status = "occupied";
+                    seat.isMuted = false;
+                    seat.isModeratorMuted = false;
+                    AuthDtos.UserDto user = new AuthDtos.UserDto();
+                    user.id = userId;
+                    user.displayName = memberStr(payload, "displayName");
+                    user.username = memberStr(payload, "username");
+                    user.avatarUrl = memberStr(payload, "avatarUrl");
+                    seat.user = user;
+                } else {
+                    seat.userId = null;
+                    seat.status = seat.isLocked ? "locked" : "empty";
+                    seat.isMuted = false;
+                    seat.isModeratorMuted = false;
+                }
+                next.add(seat);
+                found = true;
+            } else if (userId != null && sameUser(userId, seatUserId(old))
+                    && ("room:seat_taken".equals(event) || "room:seat_approved".equals(event))) {
+                // A user can occupy exactly one seat; clear an older position on a hop.
+                RoomDtos.SeatDto cleared = shallowCopySeat(old);
+                cleared.userId = null;
+                cleared.user = null;
+                cleared.isMuted = false;
+                cleared.isModeratorMuted = false;
+                cleared.status = cleared.isLocked ? "locked" : "empty";
+                next.add(cleared);
+            } else {
+                next.add(old);
+            }
+        }
+        if (!found && ("room:seat_taken".equals(event) || "room:seat_approved".equals(event))) {
+            RoomDtos.SeatDto seat = new RoomDtos.SeatDto();
+            seat.seatIndex = seatIndex;
+            seat.userId = userId;
+            seat.status = "occupied";
+            AuthDtos.UserDto user = new AuthDtos.UserDto();
+            user.id = userId;
+            user.displayName = memberStr(payload, "displayName");
+            user.username = memberStr(payload, "username");
+            user.avatarUrl = memberStr(payload, "avatarUrl");
+            seat.user = user;
+            next.add(seat);
+        }
+        currentSeats = next;
+        RoomDtos.RoomDto currentRoom = viewModel != null ? viewModel.getRoom().getValue() : null;
+        if (currentRoom != null && Objects.equals(currentRoom.id, roomId)) {
+            currentRoom.seats = new ArrayList<>(next);
+            ActiveRoomSession.get().updateRoom(currentRoom);
+            try {
+                applySeatGridUi(prepareGuestSeatsForGrid(next), next, currentRoom);
+            } catch (Exception uiError) {
+                android.util.Log.e("VoiceRoom", "realtime seat bind failed", uiError);
+            }
+        }
+        notifyGiftSheetRecipientsChanged();
+    }
+
     private void handleRoomEvent(String event, JsonObject payload, String fromUserId, String fromUsername) {
         if (payload == null) payload = new JsonObject();
         if ("agency:club_member_entered".equals(event)) {
@@ -18188,6 +18267,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
             String approvedId = memberStr(payload, "userId");
             String approvedName = memberStr(payload, "displayName");
             if (approvedName == null) approvedName = "مستخدم";
+            applyRealtimeSeatRoster(event, payload);
             // Free-mic sit uses room:seat_taken — still show climb line for others.
             if (!sameUser(myUserId, approvedId) || "room:seat_approved".equals(event)) {
                 boolean anonymousSeat = memberBool(payload, "mysteriousMan", false)
@@ -18252,6 +18332,7 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     return;
                 }
             }
+            applyRealtimeSeatRoster("room:seat_left", payload);
             RoomDtos.SeatDto currentSelfSeatBeforeLeft = findMySeat(currentSeats);
             // A delayed seat-left event for the previous seat must not evict the
             // user's newer seat or reset their explicit microphone preference.
