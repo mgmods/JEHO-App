@@ -34,11 +34,11 @@ async function deleteExpiredInBatches(
           ORDER BY "${expiryColumn}" ASC
           LIMIT ${BATCH_SIZE}
         )
-        DELETE FROM "jeho_own"." ${tableName}"
+        DELETE FROM "jeho_own"."${tableName}" AS target
         USING expired_rows
-        WHERE "jeho_own"." ${tableName}".ctid = expired_rows.ctid
+        WHERE target.ctid = expired_rows.ctid
         RETURNING 1
-      `.replaceAll('"jeho_own"." ', '"jeho_own"."'),
+      `,
     );
     const deleted = Array.isArray(rows) ? rows.length : 0;
     totalDeleted += deleted;
