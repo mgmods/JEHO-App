@@ -132,6 +132,9 @@ describe('JEHO agent withdrawal end-to-end lifecycle', () => {
     });
 
     assert.equal(created.status, WithdrawStatus.PENDING);
+    // Legacy rows may have lost the normalized FK while retaining their
+    // immutable payout assignment snapshot.
+    h.request.agentId = null;
     assert.deepEqual(
       h.notificationDeliveries.map((notice) => notice.userId),
       ['user-0001', 'agent-user-0001'],
@@ -186,11 +189,10 @@ describe('JEHO agent withdrawal end-to-end lifecycle', () => {
     assert.equal(paidNotice?.data?.officialNews, undefined, 'payment confirmation must not create Official News');
     assert.equal(paidNotice?.data?.adminMessage, undefined, 'payment confirmation must not create Admin Messages');
 
-    await assert.rejects(
-      () => h.agentService.completeWithdraw('agent-user-0001', created.id),
-      /يجب قبول الطلب قبل تأكيد الدفع/,
-      'a completed request cannot be charged twice',
-    );
+    const completedRetry = await h.agentService.completeWithdraw('agent-user-0001', created.id);
+    assert.equal(completedRetry.status, WithdrawStatus.PAID);
+    assert.equal(completedRetry.alreadyPaid, true,
+      'a retry after a committed payment returns success without charging again');
     assert.equal(h.transactions.length, 1);
     assert.equal(h.wallet.diamonds, 300000);
   });
@@ -203,6 +205,8 @@ describe('JEHO agent withdrawal end-to-end lifecycle', () => {
       agentId: 'agent-0001',
       payoutDetails: {},
     });
+    h.request.agentId = null;
+    delete (h.request.payoutDetails as any).agentId;
     const rejected = await h.agentService.rejectWithdraw('agent-user-0001', created.id, 'تعذر الدفع');
 
     assert.equal(rejected.status, WithdrawStatus.REJECTED);
