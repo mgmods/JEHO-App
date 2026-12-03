@@ -18,6 +18,35 @@ function serviceWithSeats(seats: any[]) {
   return service as RoomsService;
 }
 
+test('room seat mutation queue keeps each committed mutation and broadcast in order', async () => {
+  const service: any = Object.create(RoomsService.prototype);
+  service.roomSeatMutationQueues = new Map<string, Promise<void>>();
+  const events: string[] = [];
+  let releaseFirst!: () => void;
+  const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+
+  const first = service.withRoomSeatMutationLock('room-1', async () => {
+    events.push('first-start');
+    await firstGate;
+    events.push('first-broadcast');
+  });
+  const second = service.withRoomSeatMutationLock('room-1', async () => {
+    events.push('second-start');
+    events.push('second-broadcast');
+  });
+
+  await Promise.resolve();
+  assert.deepEqual(events, ['first-start']);
+  releaseFirst();
+  await Promise.all([first, second]);
+  assert.deepEqual(events, [
+    'first-start',
+    'first-broadcast',
+    'second-start',
+    'second-broadcast',
+  ]);
+});
+
 test('leaveSeat does not broadcast a phantom seat-left event when the user is already in the audience', async () => {
   const emitted: any[] = [];
   const service: any = Object.create(RoomsService.prototype);
