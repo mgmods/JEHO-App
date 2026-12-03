@@ -18303,9 +18303,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     // Moderator microphone-open toast intentionally removed; the live mic state remains visible on the seat.
                 }
             }
-            // room:mic_changed is the authoritative live mutation. Applying a full
-            // snapshot immediately afterwards can repaint an older seat state and make
-            // mute/unmute appear delayed or reversed. Keep the event as the fast path.
+            // Apply the socket state first for an instant UI update, then reconcile
+            // with a fresh server snapshot as the historical stable room flow did.
+            requestRoomRefresh(true);
         } else if ("lucky-wheel:spin".equals(event)) {
             String player = firstNonEmpty(memberStr(payload, "displayName"),
                     memberStr(payload, "username"), shortUserId(memberStr(payload, "userId")));
@@ -18505,9 +18505,9 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 handler.postDelayed(() -> activateSeatAudio(currentSeats), 400);
             }
             if ((canInviteMic || canManageSeats || isHost || isOwner) && roomId != null) viewModel.loadSeatRequests(roomId);
-            // Reconcile profile/metadata in the background; the visible seat already
-            // changed from the socket event and must not wait for this request.
-            requestRoomRefresh(false);
+            // Keep the immediate socket update, then reconcile the complete server
+            // roster so every client converges on the same committed seat map.
+            requestRoomRefresh(true);
         } else if ("room:seat_rejected".equals(event)) {
             String rejectedId = memberStr(payload, "userId");
             if (myUserId != null && sameUser(myUserId, rejectedId)) {
@@ -18589,15 +18589,15 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                         forced ? leftName + " تم إنزاله من المايك" : leftName + " نزل من المايك",
                         0, 1);
             }
-            // Local seat removal above is immediate; reconcile secondary room metadata
-            // without delaying the already-applied seat transition.
-            requestRoomRefresh(false);
+            // Apply the removal immediately, then fetch the complete authoritative
+            // roster to reconcile all remaining seats and profile metadata.
+            requestRoomRefresh(true);
         } else if ("room:seats_resized".equals(event)) {
-            // Capacity is included in the resize event. Resize the visible grid now,
-            // preserving every surviving occupant and removing seats outside the new
-            // server-authoritative range; do not wait for a room GET to repaint it.
-            applyRealtimeSeatCapacity(memberInt(payload, "seatCount", -1));
-            requestRoomRefresh(false);
+            // The resize event carries only capacity, not the occupants moved out of
+            // range. Do not truncate the local roster here: the server immediately
+            // follows with the complete authoritative room:seat_map, which includes
+            // every preserved/moved occupant and is applied atomically by the client.
+            requestRoomRefresh(true);
         } else if ("room:staff_updated".equals(event)
                 || "room:seat_locked".equals(event)
                 || "room:lock_changed".equals(event)) {
