@@ -27,7 +27,9 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.textfield.TextInputEditText;
 
 import java.text.DecimalFormat;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -48,6 +50,8 @@ public class RechargeAgentActivity extends ThemedActivity {
 
     private Map<String, Object> pricing = new HashMap<>();
     private String verifiedRecipient;
+    private final List<Map<String, Object>> agentWithdrawItems = new ArrayList<>();
+    private String activeWithdrawFilter = "all";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -139,12 +143,55 @@ public class RechargeAgentActivity extends ThemedActivity {
         });
     }
 
+    private void setupAgentWithdrawFilters(View dash) {
+        LinearLayout filters = dash.findViewById(R.id.withdrawFilters);
+        if (filters == null || filters.getChildCount() > 0) return;
+        String[][] options = {
+                {"all", "الكل"}, {"pending", "معلقة"},
+                {"approved", "بانتظار الدفع"}, {"paid", "مكتملة"},
+                {"rejected", "مرفوضة"}, {"cancelled", "ملغاة"}
+        };
+        for (String[] option : options) {
+            TextView chip = new TextView(this);
+            chip.setText(option[1]);
+            chip.setTag(option[0]);
+            chip.setGravity(android.view.Gravity.CENTER);
+            chip.setTextSize(11);
+            chip.setTypeface(null, android.graphics.Typeface.BOLD);
+            chip.setPadding(dp(12), 0, dp(12), 0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(34));
+            lp.setMargins(0, 0, dp(6), 0);
+            filters.addView(chip, lp);
+            chip.setOnClickListener(v -> {
+                activeWithdrawFilter = String.valueOf(v.getTag());
+                paintWithdrawFilters(filters);
+                View panel = dash.findViewById(R.id.panelWithdraws);
+                LinearLayout list = panel != null ? panel.findViewById(R.id.listWithdraws) : null;
+                if (list != null) renderAgentWithdraws(list);
+            });
+        }
+        paintWithdrawFilters(filters);
+    }
+
+    private void paintWithdrawFilters(LinearLayout filters) {
+        if (filters == null) return;
+        for (int i = 0; i < filters.getChildCount(); i++) {
+            View child = filters.getChildAt(i);
+            boolean selected = activeWithdrawFilter.equals(String.valueOf(child.getTag()));
+            child.setBackgroundResource(selected
+                    ? R.drawable.bg_wallet_channel_on : R.drawable.bg_form_sheet_input);
+            if (child instanceof TextView) {
+                ((TextView) child).setTextColor(selected ? 0xFFFFFFFF : 0xFF344054);
+            }
+        }
+    }
+
     private void loadAgentWithdrawsPanel(View dash) {
         LinearLayout list = dash.findViewById(R.id.listWithdraws);
         if (list == null) return;
         list.removeAllViews();
         TextView loading = new TextView(this);
-        loading.setText("جارٍ تحميل عمليات السحب…");
+        loading.setText("جارٍ تحميل سجل عمليات السحب…");
         loading.setTextColor(0xFF58677D);
         loading.setTextSize(13);
         loading.setPadding(dp(4), dp(10), dp(4), dp(10));
@@ -154,8 +201,8 @@ public class RechargeAgentActivity extends ThemedActivity {
                     ApiCall.execute(container.getWalletApi().agentWithdraws());
             runOnUiThread(() -> {
                 if (isFinishing() || list.getTag() != null) return;
-                list.removeAllViews();
                 if (result == null || !result.success || result.data == null) {
+                    list.removeAllViews();
                     TextView error = new TextView(this);
                     error.setText(result != null && result.error != null
                             ? result.error : "تعذر تحميل عمليات السحب");
@@ -165,23 +212,56 @@ public class RechargeAgentActivity extends ThemedActivity {
                     list.addView(error);
                     return;
                 }
+                agentWithdrawItems.clear();
                 Object raw = result.data.get("items");
-                if (!(raw instanceof java.util.List) || ((java.util.List<?>) raw).isEmpty()) {
-                    TextView empty = new TextView(this);
-                    empty.setText("لا توجد عمليات سحب عبر وكيل حتى الآن");
-                    empty.setTextColor(0xFF58677D);
-                    empty.setTextSize(13);
-                    empty.setPadding(dp(4), dp(12), dp(4), dp(12));
-                    list.addView(empty);
-                    return;
+                if (raw instanceof List) {
+                    for (Object item : (List<?>) raw) {
+                        if (item instanceof Map) {
+                            agentWithdrawItems.add(mapOf(item));
+                        }
+                    }
                 }
-                for (Object item : (java.util.List<?>) raw) {
-                    if (!(item instanceof Map)) continue;
-                    @SuppressWarnings("unchecked") Map<String, Object> w = (Map<String, Object>) item;
-                    addAgentWithdrawCard(list, w);
-                }
+                renderAgentWithdraws(list);
             });
         });
+    }
+
+    private void renderAgentWithdraws(LinearLayout list) {
+        list.removeAllViews();
+        int pending = 0, approved = 0, paid = 0, rejected = 0, cancelled = 0;
+        for (Map<String, Object> item : agentWithdrawItems) {
+            String status = string(item.get("status")).toLowerCase(Locale.US);
+            if ("pending".equals(status)) pending++;
+            else if ("approved".equals(status)) approved++;
+            else if ("paid".equals(status)) paid++;
+            else if ("rejected".equals(status)) rejected++;
+            else if ("cancelled".equals(status)) cancelled++;
+        }
+        TextView summary = list.getRootView().findViewById(R.id.withdrawStatusSummary);
+        if (summary != null) {
+            summary.setText("الإجمالي: " + agentWithdrawItems.size()
+                    + "  ·  معلقة: " + pending + "  ·  بانتظار الدفع: " + approved
+                    + "  ·  مكتملة: " + paid + "  ·  مرفوضة: " + rejected
+                    + "  ·  ملغاة: " + cancelled);
+        }
+        int shown = 0;
+        for (Map<String, Object> item : agentWithdrawItems) {
+            String status = string(item.get("status")).toLowerCase(Locale.US);
+            if (!"all".equals(activeWithdrawFilter) && !activeWithdrawFilter.equals(status)) continue;
+            addAgentWithdrawCard(list, item);
+            shown++;
+        }
+        if (shown == 0) {
+            TextView empty = new TextView(this);
+            empty.setText(agentWithdrawItems.isEmpty()
+                    ? "لا توجد عمليات سحب عبر وكيل حتى الآن"
+                    : "لا توجد عمليات ضمن هذا التصنيف");
+            empty.setTextColor(0xFF58677D);
+            empty.setTextSize(13);
+            empty.setGravity(android.view.Gravity.CENTER);
+            empty.setPadding(dp(8), dp(18), dp(8), dp(18));
+            list.addView(empty);
+        }
     }
 
     private void addAgentWithdrawCard(LinearLayout list, Map<String, Object> w) {
@@ -225,6 +305,7 @@ public class RechargeAgentActivity extends ThemedActivity {
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         TextView chip = new TextView(this);
         chip.setText(statusLabel(status));
+        chip.setBackgroundResource(R.drawable.bg_withdraw_status_chip);
         chip.setTextColor(0xFF172033);
         chip.setTextSize(11);
         chip.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -256,14 +337,18 @@ public class RechargeAgentActivity extends ThemedActivity {
         details.setText("تفاصيل");
         details.setAllCaps(false);
         details.setOnClickListener(v -> openAgentWithdrawDetails(string(w.get("id"))));
-        actions.addView(details, new LinearLayout.LayoutParams(0, dp(44), 1));
+        actions.addView(details, compactActionParams(false));
+details.setTextSize(11);
+details.setMinHeight(0);
+details.setInsetTop(0);
+details.setInsetBottom(0);
 
         if ("pending".equalsIgnoreCase(status)) {
             MaterialButton reject = new MaterialButton(this);
             reject.setText("رفض");
             reject.setAllCaps(false);
             reject.setOnClickListener(v -> processAgentWithdraw(string(w.get("id")), false, false, list));
-            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0, dp(44), 1);
+            LinearLayout.LayoutParams rp = compactActionParams(true);
             rp.setMargins(dp(6), 0, 0, 0);
             actions.addView(reject, rp);
 
@@ -271,7 +356,7 @@ public class RechargeAgentActivity extends ThemedActivity {
             accept.setText("موافقة");
             accept.setAllCaps(false);
             accept.setOnClickListener(v -> processAgentWithdraw(string(w.get("id")), true, false, list));
-            LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(0, dp(44), 1);
+            LinearLayout.LayoutParams ap = compactActionParams(true);
             ap.setMargins(dp(6), 0, 0, 0);
             actions.addView(accept, ap);
         } else if ("approved".equalsIgnoreCase(status)) {
@@ -287,7 +372,7 @@ public class RechargeAgentActivity extends ThemedActivity {
             paid.setText("تأكيد الدفع");
             paid.setAllCaps(false);
             paid.setOnClickListener(v -> processAgentWithdraw(string(w.get("id")), false, true, list));
-            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(0, dp(44), 1);
+            LinearLayout.LayoutParams pp = compactActionParams(true);
             pp.setMargins(dp(6), 0, 0, 0);
             actions.addView(paid, pp);
         } else if ("paid".equalsIgnoreCase(status) || "rejected".equalsIgnoreCase(status)) {
@@ -300,6 +385,32 @@ public class RechargeAgentActivity extends ThemedActivity {
             actions.addView(pdf, pp);
         }
         card.addView(actions);
+
+        MaterialButton pdf = new MaterialButton(this, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        pdf.setText("تحميل PDF");
+        pdf.setTextSize(10);
+        pdf.setAllCaps(false);
+        pdf.setMinHeight(0);
+        pdf.setInsetTop(0);
+        pdf.setInsetBottom(0);
+        pdf.setOnClickListener(v -> {
+            Intent intent = new Intent(this, AgentWithdrawDetailsActivity.class);
+            intent.putExtra(AgentWithdrawDetailsActivity.EXTRA_WITHDRAW_ID, withdrawId);
+            intent.putExtra(AgentWithdrawDetailsActivity.EXTRA_AGENT_VIEW, true);
+            intent.putExtra(AgentWithdrawDetailsActivity.EXTRA_AUTO_SHARE_PDF, true);
+            startActivity(intent);
+        });
+        LinearLayout.LayoutParams pdfParams = new LinearLayout.LayoutParams(-2, dp(32));
+        pdfParams.gravity = android.view.Gravity.END;
+        pdfParams.topMargin = dp(4);
+        card.addView(pdf, pdfParams);
+    }
+
+    private LinearLayout.LayoutParams compactActionParams(boolean withMargin) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(36), 1);
+        if (withMargin) lp.setMargins(dp(5), 0, 0, 0);
+        return lp;
     }
 
     private void openAgentWithdrawDetails(String id) {
@@ -498,6 +609,7 @@ public class RechargeAgentActivity extends ThemedActivity {
         if (tabLookup != null) tabLookup.setOnClickListener(onTab);
         paintAgentTab(tabSell, true);
 
+        setupAgentWithdrawFilters(dash);
         View refreshWithdraws = dash.findViewById(R.id.btnRefreshWithdraws);
         if (refreshWithdraws != null) refreshWithdraws.setOnClickListener(v -> loadAgentWithdrawsPanel(dash));
         loadAgentWithdrawsPanel(dash);
@@ -1018,6 +1130,7 @@ public class RechargeAgentActivity extends ThemedActivity {
             case "paid": return "تم الدفع";
             case "rejected": return "مرفوض";
             case "cancelled": return "ملغى";
+            case "processing": return "قيد المعالجة";
             default: return status;
         }
     }
