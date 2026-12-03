@@ -2979,7 +2979,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     return this.getRoom(roomId);
   }
 
-  async resizeSeats(roomId: string, actorId: string, seatCount: number) { return this.withRoomSeatMutationLock(roomId, () => this.resizeSeatsLocked(roomId, actorId, seatCount)); }
+  async resizeSeats(roomId: string, actorId: string, seatCount: number) {
+    return this.withRoomSeatMutationLock(roomId, () => this.resizeSeatsLocked(roomId, actorId, seatCount));
+  }
 
   private async resizeSeatsLocked(roomId: string, actorId: string, seatCount: number) {
     await this.assertModeratorPermission(
@@ -3489,7 +3491,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async setMic(roomId: string, actorId: string, muted: boolean, targetUserId?: string) { return this.withRoomSeatMutationLock(roomId, () => this.setMicLocked(roomId, actorId, muted, targetUserId)); }
+  async setMic(roomId: string, actorId: string, muted: boolean, targetUserId?: string) {
+    return this.withRoomSeatMutationLock(roomId, () => this.setMicLocked(roomId, actorId, muted, targetUserId));
+  }
 
   private async setMicLocked(roomId: string, actorId: string, muted: boolean, targetUserId?: string) {
     const effectiveUserId =
@@ -3583,7 +3587,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async leave(roomId: string, userId: string) { return this.withRoomSeatMutationLock(roomId, () => this.leaveLocked(roomId, userId)); }
+  async leave(roomId: string, userId: string) {
+    return this.withRoomSeatMutationLock(roomId, () => this.leaveLocked(roomId, userId));
+  }
 
   private async leaveLocked(roomId: string, userId: string) {
     const roomBefore = await this.roomsRepo.findOne({ where: { id: roomId } });
@@ -3720,7 +3726,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     return this.approveSeat(roomId, actorId, targetUserId, seatIndex ?? null, true);
   }
 
-  async takeSeat(roomId: string, userId: string, dto: TakeSeatDto) { return this.withRoomSeatMutationLock(roomId, () => this.takeSeatLocked(roomId, userId, dto)); }
+  async takeSeat(roomId: string, userId: string, dto: TakeSeatDto) {
+    return this.withRoomSeatMutationLock(roomId, () => this.takeSeatLocked(roomId, userId, dto));
+  }
 
   private async takeSeatLocked(roomId: string, userId: string, dto: TakeSeatDto) {
     // Already joined via /join — do not re-require password (that blocked seat switches).
@@ -3973,7 +3981,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async leaveSeat(roomId: string, userId: string) { return this.withRoomSeatMutationLock(roomId, () => this.leaveSeatLocked(roomId, userId)); }
+  async leaveSeat(roomId: string, userId: string) {
+    return this.withRoomSeatMutationLock(roomId, () => this.leaveSeatLocked(roomId, userId));
+  }
 
   private async leaveSeatLocked(roomId: string, userId: string) {
     const room = await this.roomsRepo.findOne({ where: { id: roomId } });
@@ -4001,7 +4011,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Force a seated user into audience (keeps room access). Used by auto-mod + host/mod. */
-  async forceLeaveSeat(roomId: string, userId: string, reason?: string) { return this.withRoomSeatMutationLock(roomId, () => this.forceLeaveSeatLocked(roomId, userId, reason)); }
+  async forceLeaveSeat(roomId: string, userId: string, reason?: string) {
+    return this.withRoomSeatMutationLock(roomId, () => this.forceLeaveSeatLocked(roomId, userId, reason));
+  }
 
   private async forceLeaveSeatLocked(roomId: string, userId: string, reason?: string) {
     // Resolve identity before the serialized removal; profile I/O after commit can
