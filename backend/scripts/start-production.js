@@ -3,6 +3,34 @@ const { spawn } = require('child_process');
 const { inspectJehoSchemaForProvisioning } = require('./jeho-empty-schema-guard');
 const { startDashboardProxy } = require('./start-dashboard-proxy');
 
+function getDatabaseConnection() {
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+  const dbHost = process.env.DB_HOST?.trim();
+  const dbUsername = process.env.DB_USERNAME?.trim();
+  const dbPassword = process.env.DB_PASSWORD;
+  const dbDatabase = process.env.DB_DATABASE?.trim();
+  // Ghaymah may retain a stale DATABASE_URL from an old staging service.
+  // Prefer the complete, explicitly configured DB_* connection; use URL only
+  // when the individual connection fields are not all available.
+  if (dbHost && dbUsername && dbPassword && dbDatabase) {
+    return {
+      host: dbHost,
+      port: Number(process.env.DB_PORT || 5432),
+      user: dbUsername,
+      password: dbPassword,
+      database: dbDatabase,
+      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    };
+  }
+  if (databaseUrl) {
+    return {
+      connectionString: databaseUrl,
+      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    };
+  }
+  throw new Error('JEHO startup requires DATABASE_URL or complete DB_HOST/DB_PORT/DB_USERNAME/DB_PASSWORD/DB_DATABASE settings.');
+}
+
 function logDatabaseConfiguration() {
   console.log('[JEHO-OWN startup] Database configuration:', JSON.stringify({
     DATABASE_URL: Boolean(process.env.DATABASE_URL),
@@ -68,17 +96,7 @@ async function provisionEmptyProductionSchemaIfRequested() {
     throw new Error('JEHO_OWN_PROVISION_EMPTY is reserved for an explicit production first install.');
   }
 
-  const databaseUrl = process.env.DATABASE_URL?.trim();
-  const connection = databaseUrl
-    ? { connectionString: databaseUrl, ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined }
-    : {
-        host: process.env.DB_HOST?.trim(),
-        port: Number(process.env.DB_PORT || 5432),
-        user: process.env.DB_USERNAME?.trim(),
-        password: process.env.DB_PASSWORD,
-        database: process.env.DB_DATABASE?.trim(),
-        ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
-      };
+  const connection = getDatabaseConnection();
   if (!databaseUrl && !(connection.host && connection.user && connection.password && connection.database)) {
     throw new Error('JEHO_OWN_PROVISION_EMPTY requires complete database connection settings.');
   }
@@ -146,17 +164,7 @@ async function provisionEmptyProductionSchemaIfRequested() {
 }
 
 async function terminateStaleJehoSessions() {
-  const databaseUrl = process.env.DATABASE_URL?.trim();
-  const connection = databaseUrl
-    ? { connectionString: databaseUrl, ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined }
-    : {
-        host: process.env.DB_HOST?.trim(),
-        port: Number(process.env.DB_PORT || 5432),
-        user: process.env.DB_USERNAME?.trim(),
-        password: process.env.DB_PASSWORD,
-        database: process.env.DB_DATABASE?.trim(),
-        ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
-      };
+  const connection = getDatabaseConnection();
   if (!databaseUrl && !(connection.host && connection.user && connection.password && connection.database)) {
     throw new Error('JEHO startup cannot clean stale sessions: incomplete database connection settings.');
   }
