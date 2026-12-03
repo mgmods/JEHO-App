@@ -2999,14 +2999,34 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         );
       }
 
-      const occupants = occupied.map((seat) => ({
-        userId: seat.userId!,
-        isMuted: !!seat.isMuted,
-        isModeratorMuted: !!seat.isModeratorMuted,
-        status: seat.status,
-      }));
-
+      // Keep every occupant on their current microphone whenever that index
+      // still exists in the resized grid. Only users on removed indexes move,
+      // and they move to the lowest available non-locked seats in stable order.
       const byIndex = new Map(existing.map((seat) => [Number(seat.seatIndex), seat]));
+      const reservedIndexes = new Set(
+        occupied
+          .map((seat) => Number(seat.seatIndex))
+          .filter((index) => index >= 0 && index < target),
+      );
+      const availableIndexes = existing
+        .filter((seat) => Number(seat.seatIndex) < target
+          && !reservedIndexes.has(Number(seat.seatIndex))
+          && seat.status !== SeatStatus.LOCKED)
+        .map((seat) => Number(seat.seatIndex))
+        .sort((a, b) => a - b);
+      const assignments = occupied.map((seat) => {
+        const currentIndex = Number(seat.seatIndex);
+        if (currentIndex >= 0 && currentIndex < target) {
+          return { seat, seatIndex: currentIndex };
+        }
+        const nextIndex = availableIndexes.shift();
+        if (nextIndex == null) {
+          throw new ConflictException(
+            'لا توجد مقاعد متاحة لنقل جميع المستخدمين بعد تقليل السعة',
+          );
+        }
+        return { seat, seatIndex: nextIndex };
+      });
       for (let index = 0; index < target; index++) {
         if (!byIndex.has(index)) {
           const created = seatsRepo.create({
@@ -3035,13 +3055,13 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       }
       await seatsRepo.save(existing);
 
-      for (let index = 0; index < occupants.length; index++) {
-        const seat = byIndex.get(index)!;
-        const occupant = occupants[index];
+      for (const assignment of assignments) {
+        const seat = byIndex.get(assignment.seatIndex)!;
+        const occupant = assignment.seat;
         seat.userId = occupant.userId;
-        seat.isMuted = occupant.isMuted;
-        seat.isModeratorMuted = occupant.isModeratorMuted;
-        seat.isHostSeat = index === 0;
+        seat.isMuted = !!occupant.isMuted;
+        seat.isModeratorMuted = !!occupant.isModeratorMuted;
+        seat.isHostSeat = assignment.seatIndex === 0;
         seat.status = occupant.isMuted || occupant.isModeratorMuted
           || occupant.status === SeatStatus.MUTED
           ? SeatStatus.MUTED
