@@ -1,6 +1,10 @@
 import { registerAs } from '@nestjs/config';
 
 export default registerAs('app', () => {
+  const useExplicitDbFields = Boolean(
+    process.env.DB_HOST?.trim() && process.env.DB_USERNAME?.trim() &&
+    process.env.DB_PASSWORD && process.env.DB_DATABASE?.trim(),
+  );
   if (process.env.NODE_ENV === 'production') {
     const required = [
       ['JWT_SECRET', process.env.JWT_SECRET],
@@ -46,7 +50,7 @@ export default registerAs('app', () => {
   database: {
     // Render provides a private DATABASE_URL. Individual DB_* values remain for local development.
     // Prefer complete DB_* fields so an obsolete staging DATABASE_URL cannot override Ghaymah's live DB host.
-    url: (process.env.DB_HOST?.trim() && process.env.DB_USERNAME?.trim() && process.env.DB_PASSWORD && process.env.DB_DATABASE?.trim()) ? '' : (process.env.DATABASE_URL || ''),
+    url: useExplicitDbFields ? '' : (process.env.DATABASE_URL || ''),
     ssl: process.env.DB_SSL === 'true',
     host: process.env.DB_HOST?.trim() || 'localhost',
     port: parseInt(process.env.DB_PORT || '5432', 10),
