@@ -3581,6 +3581,9 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       payload: { roomId, userId },
       at: new Date().toISOString(),
     });
+    // Leaving/kicking a seated member is a seat-map mutation too. Send the
+    // complete committed roster after the immediate partial leave event.
+    if (wasSeated) await this.emitRoomSeatMap(roomId);
     void this.realtimeGateway.broadcastRoomPresence(roomId).catch(() => undefined);
     void this.syncPersonalRoomEmptyState(roomId).catch(() => undefined);
     return { left: true };
