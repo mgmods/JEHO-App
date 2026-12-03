@@ -457,15 +457,18 @@ public class VoiceRoomViewModel extends ViewModel {
                     return;
                 }
 
-                // Read back the database-authoritative room snapshot. Do not show
-                // success from the picker tap or from an unverified response.
+                // The picker sends guest-seat count (10/15/20/30), while the
+                // database/API stores the fixed host seat as well (11/16/21/31).
+                // Compare against the persisted total, not the picker value, or a
+                // successful resize is discarded and the previous room snapshot stays visible.
+                final int expectedTotalSeatCount = seatCount + 1;
                 Result<RoomDtos.RoomDto> snapshot = c.getRoomUseCase.execute(roomId);
                 if (mutation != roomMutationGeneration.get()) return;
                 if (snapshot != null && snapshot.success && snapshot.data != null
-                        && snapshot.data.seatCount == seatCount) {
+                        && snapshot.data.seatCount == expectedTotalSeatCount) {
                     room.postValue(snapshot.data);
                     info.postValue("تم حفظ عدد المقاعد ومزامنته للجميع: "
-                            + Math.max(1, seatCount - 1) + " مقعدًا");
+                            + Math.max(1, seatCount) + " مقعدًا");
                 } else {
                     error.postValue(snapshot != null && snapshot.error != null
                             ? snapshot.error
