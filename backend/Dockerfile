@@ -44,6 +44,9 @@ EXPOSE 3000
 # before Nest starts serving requests. The compiled seed is in dist/.
 COPY --from=builder /app/scripts ./scripts
 
+# Fail the image build if the independent dashboard listener or startup launcher has a syntax error.
+RUN node --check scripts/start-production.js && node --check scripts/start-dashboard-proxy.js
+
 CMD ["node", "scripts/start-production.js"]
 
 # Rebuild trigger: publish a fresh immutable Blitz image from MG-JEHO.
