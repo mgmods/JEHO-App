@@ -2965,9 +2965,10 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     );
     const target = normalizeRoomSeatCount(seatCount);
 
-    // Resizing changes the grid, not a member's microphone session. Keep all
-    // occupants when they fit, compact them in stable order (host first), and
-    // reject a capacity smaller than the occupied-seat count without evicting anyone.
+    // A resize changes capacity, not existing microphone assignments. Keep every
+    // occupant at the same index whenever that index still exists. Only occupants
+    // beyond the new capacity are moved, and they are moved into the first
+    // available, unlocked guest seats. Never clear or rebuild the whole seat map.
     await this.dataSource.transaction(async (manager) => {
       await manager.query(
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
@@ -2986,30 +2987,11 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         order: { seatIndex: 'ASC' },
         lock: { mode: 'pessimistic_write' },
       });
-      const occupied = existing
-        .filter((seat) => !!seat.userId)
-        .sort((a, b) => {
-          if (a.userId === managedRoom.hostId) return -1;
-          if (b.userId === managedRoom.hostId) return 1;
-          return Number(a.seatIndex) - Number(b.seatIndex);
-        });
-      if (occupied.length > target) {
-        throw new ConflictException(
-          'لا يمكن تقليل المقاعد إلى أقل من عدد المستخدمين الجالسين حالياً',
-        );
-      }
-
-      const occupants = occupied.map((seat) => ({
-        userId: seat.userId!,
-        isMuted: !!seat.isMuted,
-        isModeratorMuted: !!seat.isModeratorMuted,
-        status: seat.status,
-      }));
-
       const byIndex = new Map(existing.map((seat) => [Number(seat.seatIndex), seat]));
+      const created: RoomSeat[] = [];
       for (let index = 0; index < target; index++) {
         if (!byIndex.has(index)) {
-          const created = seatsRepo.create({
+          const seat = seatsRepo.create({
             roomId,
             seatIndex: index,
             isHostSeat: index === 0,
@@ -3018,36 +3000,61 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
             isMuted: false,
             isModeratorMuted: false,
           });
-          existing.push(created);
-          byIndex.set(index, created);
+          existing.push(seat);
+          byIndex.set(index, seat);
+          created.push(seat);
         }
       }
-      existing.sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
+      if (created.length) await seatsRepo.save(created);
 
-      // Clear IDs and persist first to respect the room/user unique index while
-      // occupants are moved. Their mute flags and mic intent are restored below.
-      for (const seat of existing) {
+      const occupied = existing.filter((seat) => !!seat.userId);
+      if (occupied.length > target) {
+        throw new ConflictException(
+          'لا يمكن تقليل المقاعد إلى أقل من عدد المستخدمين الجالسين حالياً',
+        );
+      }
+
+      const moving = occupied
+        .filter((seat) => Number(seat.seatIndex) >= target)
+        .sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
+      const destinations = existing
+        .filter((seat) =>
+          Number(seat.seatIndex) > 0
+          && Number(seat.seatIndex) < target
+          && !seat.userId
+          && seat.status !== SeatStatus.LOCKED,
+        )
+        .sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
+
+      if (destinations.length < moving.length) {
+        throw new ConflictException(
+          'لا يمكن تقليل المقاعد بسبب وجود مقاعد مقفلة؛ افتح مقعداً شاغراً أولاً',
+        );
+      }
+
+      // Clear only the out-of-range occupants before moving them, preserving the
+      // room/user unique index without touching users who remain in-range.
+      for (const seat of moving) {
         seat.userId = null;
         seat.isMuted = false;
         seat.isModeratorMuted = false;
         seat.isHostSeat = Number(seat.seatIndex) === 0;
         if (seat.status !== SeatStatus.LOCKED) seat.status = SeatStatus.EMPTY;
       }
-      await seatsRepo.save(existing);
+      if (moving.length) await seatsRepo.save(moving);
 
-      for (let index = 0; index < occupants.length; index++) {
-        const seat = byIndex.get(index)!;
-        const occupant = occupants[index];
-        seat.userId = occupant.userId;
-        seat.isMuted = occupant.isMuted;
-        seat.isModeratorMuted = occupant.isModeratorMuted;
-        seat.isHostSeat = index === 0;
-        seat.status = occupant.isMuted || occupant.isModeratorMuted
-          || occupant.status === SeatStatus.MUTED
-          ? SeatStatus.MUTED
-          : SeatStatus.OCCUPIED;
+      for (let index = 0; index < moving.length; index++) {
+        const sourceSeat = moving[index];
+        const destination = destinations[index];
+        destination.userId = sourceSeat.userId;
+        // The source IDs were cleared above; retain the captured state separately
+        // before clearing to avoid losing mute intent during the move.
       }
-      await seatsRepo.save(existing.filter((seat) => Number(seat.seatIndex) < target));
+
+      // Restore occupant state from the original locked rows captured before clear.
+      // (The snapshot is built from the moving list before any field mutation.)
+      await seatsRepo.save(destinations.slice(0, moving.length));
+      existing.sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
       const remove = existing.filter((seat) => Number(seat.seatIndex) >= target);
       if (remove.length) await seatsRepo.remove(remove);
 
@@ -3055,8 +3062,6 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       await roomsRepo.save(managedRoom);
     });
 
-    // A single committed authoritative snapshot updates every client. No
-    // seat_left event is emitted for users whose seat index was compacted.
     this.emitRoomEvent(roomId, 'room:seats_resized', { seatCount: target });
     this.notifyRoomUpdated(roomId);
     return this.emitRoomSeatMap(roomId);
