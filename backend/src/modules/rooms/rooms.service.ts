@@ -1122,6 +1122,10 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
 
   /** End live session: clear host and mark closed (persistent rows stay). */
   async endLiveSession(room: Room) {
+    return this.withRoomSeatMutationLock(room.id, () => this.endLiveSessionLocked(room));
+  }
+
+  private async endLiveSessionLocked(room: Room) {
     room.activeHostId = null;
     room.liveSessionStartedAt = null;
     room.emptySince = null;
@@ -1138,6 +1142,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       },
     );
     await this.seatSignalsRepo.delete({ roomId: room.id });
+    await this.emitRoomSeatMap(room.id);
     this.realtimeGateway.emitToRoom(room.id, 'room:event', {
       roomId: room.id,
       event: 'room:seat_requests_cleared',
@@ -4297,6 +4302,12 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
 
   /** Auto-moderation: mute mic without requiring a human moderator. */
   async systemMuteMic(roomId: string, userId: string, reason?: string) {
+    return this.withRoomSeatMutationLock(roomId, () =>
+      this.systemMuteMicLocked(roomId, userId, reason),
+    );
+  }
+
+  private async systemMuteMicLocked(roomId: string, userId: string, reason?: string) {
     await this.dataSource.transaction(async (manager) => {
       await manager.query(
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
@@ -4643,6 +4654,10 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
   }
 
     async close(roomId: string, hostId: string) {
+    return this.withRoomSeatMutationLock(roomId, () => this.closeLocked(roomId, hostId));
+  }
+
+  private async closeLocked(roomId: string, hostId: string) {
     const room = await this.roomsRepo.findOne({ where: { id: roomId } });
     if (!room) throw new NotFoundException('Room not found');
     const staff = await this.platformStaffRole(hostId);
@@ -4663,6 +4678,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     );
     // Cancel every pending mic request / invite when the room closes.
     await this.seatSignalsRepo.delete({ roomId });
+    await this.emitRoomSeatMap(roomId);
     room.activeHostId = null;
     room.liveSessionStartedAt = null;
     room.emptySince = null;
