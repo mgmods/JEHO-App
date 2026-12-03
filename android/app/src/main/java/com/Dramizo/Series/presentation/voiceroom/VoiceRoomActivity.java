@@ -18142,7 +18142,8 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                     }
                 }
             }
-            requestRoomRefreshNow();
+            // Preserve the established coalesced refresh cadence after mic state changes.
+            requestRoomRefresh(true);
         } else if ("lucky-wheel:spin".equals(event)) {
             String player = firstNonEmpty(memberStr(payload, "displayName"),
                     memberStr(payload, "username"), shortUserId(memberStr(payload, "userId")));
