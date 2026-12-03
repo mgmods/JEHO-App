@@ -18,6 +18,24 @@ function serviceWithSeats(seats: any[]) {
   return service as RoomsService;
 }
 
+test('leaveSeat does not broadcast a phantom seat-left event when the user is already in the audience', async () => {
+  const emitted: any[] = [];
+  const service: any = Object.create(RoomsService.prototype);
+  service.roomsRepo = { findOne: async () => ({ id: 'room-1' }) };
+  service.clearUserSeat = async () => null;
+  service.notifyRoomUpdated = () => undefined;
+  service.memberIdentity = async () => ({ userId: 'user-1' });
+  service.realtimeGateway = {
+    emitToRoom: (_roomId: string, event: string, payload: any) => emitted.push({ event, payload }),
+  };
+  service.syncPersonalRoomEmptyState = async () => undefined;
+  service.emitRoomSeatMap = async () => ({ id: 'room-1' });
+
+  await service.leaveSeat('room-1', 'user-1');
+
+  assert.equal(emitted.some((item) => item.payload?.event === 'room:seat_left'), false);
+});
+
 test('ordinary room settings saves cannot overwrite a newer persisted seat capacity', async () => {
   const room: any = { id: 'room-1', seatCount: 21, title: 'Updated title' };
   let persisted: any = null;
