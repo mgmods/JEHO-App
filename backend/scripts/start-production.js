@@ -348,16 +348,19 @@ async function main() {
     await markResetCompleted();
     console.log('[JEHO-OWN startup] Fresh seed completed successfully.');
   } else {
-    const ready = await databaseIsReady();
-    if (ready === null) {
-      console.error('[JEHO-OWN startup] Database is unreachable; refusing to run seed or start against an unverified database.');
-      process.exit(1);
+    let ready = await databaseIsReady();
+    // In production, keep the public dashboard listener alive during a
+    // transient DB outage or incomplete first-install schema. Never auto-seed
+    // or mutate a live production database to make the dashboard appear.
+    while (process.env.NODE_ENV === 'production' && ready !== true) {
+      console.error(ready === null
+        ? '[JEHO-OWN startup] Database is unavailable; dashboard stays online while API startup retries.'
+        : '[JEHO-OWN startup] Production schema is not ready; refusing automatic seed and retrying safely.');
+      await new Promise((resolve) => setTimeout(resolve, 15000));
+      ready = await databaseIsReady();
     }
     if (ready) {
       console.log('[JEHO-OWN startup] Database ready — skipping seed.');
-    } else if (process.env.NODE_ENV === 'production') {
-      console.error('[JEHO-OWN startup] Production schema is not initialized; refusing automatic seed to protect existing data.');
-      process.exit(1);
     } else {
       console.log('[JEHO-OWN startup] Development database is not initialized — running seed.');
       const seedCode = await runProcess('database seed', process.execPath, ['dist/database/seed.js']);
