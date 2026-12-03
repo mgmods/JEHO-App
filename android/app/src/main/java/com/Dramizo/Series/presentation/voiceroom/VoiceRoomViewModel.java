@@ -49,6 +49,16 @@ public class VoiceRoomViewModel extends ViewModel {
     public LiveData<RoomDtos.SupportersResult> getSupporters() { return supporters; }
     public LiveData<String> getInfo() { return info; }
 
+    /**
+     * Invalidate room snapshots that began before an authoritative socket mutation.
+     * The activity applies the event to the live seat roster immediately; this generation
+     * fence prevents a slower HTTP response from repainting the older roster afterward.
+     */
+    public void noteRealtimeRoomMutation() {
+        roomMutationGeneration.incrementAndGet();
+        refreshGeneration.incrementAndGet();
+    }
+
     public void join(String roomId) {
         join(roomId, null);
     }
