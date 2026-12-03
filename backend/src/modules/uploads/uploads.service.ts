@@ -7,7 +7,9 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { extname, join } from 'path';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'fs';
+import jpeg from 'jpeg-js';
+import { PNG } from 'pngjs';
 import { v4 as uuidv4 } from 'uuid';
 import { ContentModerationService } from '../moderation/content-moderation.service';
 
@@ -217,6 +219,36 @@ export class UploadsService implements OnModuleInit {
     }
   }
 
+  /**
+   * Re-encode supported still raster images without changing their pixel dimensions.
+   * Animated formats, SVG/SVGA, APNG and JPEGs carrying EXIF orientation are left
+   * untouched so we never silently flatten animation or rotate a dashboard asset.
+   */
+  private optimizeRasterImage(filePath: string, ext: string): Buffer | null {
+    try {
+      const original = readFileSync(filePath);
+      let optimized: Buffer | null = null;
+      if (ext === '.jpg' || ext === '.jpeg') {
+        // jpeg-js does not preserve EXIF orientation; keep those files byte-for-byte.
+        if (original.includes(Buffer.from('Exif\\u0000\\u0000', 'binary'))) return null;
+        const decoded = jpeg.decode(original, { useTArray: true });
+        optimized = jpeg.encode(
+          { data: Buffer.from(decoded.data), width: decoded.width, height: decoded.height },
+          86,
+        ).data;
+      } else if (ext === '.png') {
+        // Do not flatten animated PNG files.
+        if (original.includes(Buffer.from('acTL'))) return null;
+        const decoded = PNG.sync.read(original);
+        optimized = PNG.sync.write(decoded, { deflateLevel: 9, deflateStrategy: 3 });
+      }
+      return optimized && optimized.length < original.length ? optimized : null;
+    } catch (error) {
+      this.logger.warn(`Image optimization skipped for ${filePath}: ${error instanceof Error ? error.message : 'decode failed'}`);
+      return null;
+    }
+  }
+
   async processUploaded(file: Express.Multer.File, userId?: string): Promise<{
     originalName: string;
     filename: string;
@@ -270,6 +302,18 @@ export class UploadsService implements OnModuleInit {
         throw err;
       }
     }
+    // Compress still JPG/PNG uploads from the dashboard before storage. Keep the
+    // original dimensions, transparency and file extension; only replace the file
+    // when the encoded result is actually smaller. Animated/vector assets are skipped.
+    let storedSize = file.size;
+    if (['.jpg', '.jpeg', '.png'].includes(ext)) {
+      const optimized = this.optimizeRasterImage(storedPath, ext);
+      if (optimized && optimized.length < storedSize) {
+        writeFileSync(storedPath, optimized);
+        storedSize = optimized.length;
+        this.logger.log(`Optimized upload ${storedName}: ${file.size} -> ${storedSize} bytes`);
+      }
+    }
     if (this.storageEnabled()) {
       const uploadHeaders = this.storageHeaders({
         'Content-Type': file.mimetype || 'application/octet-stream',
@@ -298,7 +342,7 @@ export class UploadsService implements OnModuleInit {
       originalName: file.originalname,
       filename: storedName,
       mimeType: file.mimetype,
-      size: file.size,
+      size: storedSize,
       url: this.buildPublicPath(storedName),
       path: this.buildPublicPath(storedName),
     };
