@@ -3933,13 +3933,19 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     // Owner may leave a seat when switching; closing the room is a separate path.
     const previousSeatIndex = await this.clearUserSeat(roomId, userId);
     this.notifyRoomUpdated(roomId);
-    const member = await this.memberIdentity(userId);
-    this.realtimeGateway.emitToRoom(roomId, 'room:event', {
-      roomId,
-      event: 'room:seat_left',
-      payload: { roomId, ...member, seatIndex: previousSeatIndex },
-      at: new Date().toISOString(),
-    });
+    // A duplicate/stale leave request for a user who is already in the audience
+    // must not emit a seat_left event with a null index. Android treats seat_left
+    // as an explicit self-mic removal; a delayed null-index event could therefore
+    // evict a newer seat the user has just taken.
+    if (previousSeatIndex !== null) {
+      const member = await this.memberIdentity(userId);
+      this.realtimeGateway.emitToRoom(roomId, 'room:event', {
+        roomId,
+        event: 'room:seat_left',
+        payload: { roomId, ...member, userId, seatIndex: previousSeatIndex },
+        at: new Date().toISOString(),
+      });
+    }
     void this.syncPersonalRoomEmptyState(roomId).catch(() => undefined);
     return this.emitRoomSeatMap(roomId);
   }
