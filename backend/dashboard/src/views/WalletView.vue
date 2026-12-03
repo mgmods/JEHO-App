@@ -528,7 +528,7 @@
               <h5 class="modal-title mb-0">تفاصيل طلب السحب عبر وكيل الشحن</h5>
               <div class="small text-muted mt-1">متابعة إدارية فقط — القبول والرفض وتأكيد الدفع من صلاحية الوكيل</div>
             </div>
-            <button type="button" class="btn-close" :disabled="loadingAgentWithdraw" @click="selectedAgentWithdraw = null"></button>
+            <button type="button" class="btn-close" :disabled="loadingAgentWithdraw" @click="closeAgentWithdrawDetails"></button>
           </div>
           <div v-if="loadingAgentWithdraw" class="modal-body py-5 text-center">
             <LoadingSpinner />
