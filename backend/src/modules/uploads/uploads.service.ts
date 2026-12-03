@@ -81,7 +81,7 @@ export class UploadsService implements OnModuleInit {
           method: 'POST',
           headers: this.storageHeaders({
             'Content-Type': 'application/octet-stream',
-            'Cache-Control': '3600',
+            'Cache-Control': '31536000',
             'x-upsert': 'false',
           }),
           body: readFileSync(localPath),
@@ -323,7 +323,7 @@ export class UploadsService implements OnModuleInit {
     if (this.storageEnabled()) {
       const uploadHeaders = this.storageHeaders({
         'Content-Type': file.mimetype || 'application/octet-stream',
-        'Cache-Control': '3600',
+        'Cache-Control': '31536000',
         'x-upsert': 'true',
       });
       const fileBuffer = readFileSync(storedPath);
