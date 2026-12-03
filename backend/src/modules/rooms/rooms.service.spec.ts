@@ -47,6 +47,35 @@ test('self mic mute and unmute keep seat status synchronized with mute flags', a
 });
 
 
+test('moderator can mute and then reopen a seated user microphone', async () => {
+  const seat: any = {
+    roomId: 'room-1',
+    userId: 'target-user',
+    seatIndex: 2,
+    isMuted: false,
+    isModeratorMuted: false,
+    status: SeatStatus.OCCUPIED,
+  };
+  const service: any = serviceWithSeats([seat]);
+  service.assertModeratorPermission = async () => undefined;
+  service.assertCanTargetUser = async () => undefined;
+  service.recordAgencyModerationAction = async () => undefined;
+
+  const muted = await service.setMic('room-1', 'moderator-user', true, 'target-user');
+  assert.equal(muted.muted, true);
+  assert.equal(muted.moderatorMuted, true);
+  assert.equal(seat.isMuted, true);
+  assert.equal(seat.isModeratorMuted, true);
+  assert.equal(seat.status, SeatStatus.MUTED);
+
+  const reopened = await service.setMic('room-1', 'moderator-user', false, 'target-user');
+  assert.equal(reopened.muted, false);
+  assert.equal(reopened.moderatorMuted, false);
+  assert.equal(seat.isMuted, false);
+  assert.equal(seat.isModeratorMuted, false);
+  assert.equal(seat.status, SeatStatus.OCCUPIED);
+});
+
 test('reopening a room preserves the persisted smaller seat count and removes stale empty seats', async () => {
   const room: any = { id: 'room-1', seatCount: 11 };
   const seats: any[] = Array.from({ length: 31 }, (_, seatIndex) => ({
