@@ -3409,8 +3409,6 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         : SeatStatus.OCCUPIED;
       return manager.save(RoomSeat, selected);
     });
-    await this.seatSignalsRepo.delete({ roomId, userId: targetUserId });
-
     this.notifyRoomUpdated(roomId);
     this.realtimeGateway.emitToRoom(roomId, 'room:event', {
       roomId,
@@ -3426,6 +3424,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       },
       at: new Date().toISOString(),
     });
+    void this.seatSignalsRepo.delete({ roomId, userId: targetUserId }).catch(() => undefined);
     return this.emitRoomSeatMap(roomId);
   }
 
@@ -3793,16 +3792,8 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
         : SeatStatus.OCCUPIED;
       return manager.save(RoomSeat, seat);
     });
-    // Owner remains the live host for permissions; seat change only moves stage presence.
-    if (isHost && room.activeHostId) {
-      // Keep activeHostId on the room owner so privileges are never stripped mid-hop.
-      if (room.activeHostId !== room.hostId) {
-        room.activeHostId = room.hostId;
-        await this.saveRoomPreservingSeatCount(room);
-      }
-    }
-    // Broadcast immediately after the committed seat mutation; cleanup of request
-    // signals must not delay/reorder the authoritative seat event.
+    // Broadcast immediately after the committed seat mutation. Any secondary
+    // room metadata write happens only after clients have received the seat event.
     this.emitRoomEvent(roomId, 'room:seat_taken', {
       ...member,
       userId,
@@ -3812,6 +3803,11 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
       isModeratorMuted: !!seated.isModeratorMuted,
     });
     this.notifyRoomUpdated(roomId);
+    // Owner remains the live host for permissions; seat change only moves stage presence.
+    if (isHost && room.activeHostId && room.activeHostId !== room.hostId) {
+      room.activeHostId = room.hostId;
+      await this.saveRoomPreservingSeatCount(room);
+    }
     void this.seatSignalsRepo.delete({ roomId, userId }).catch(() => undefined);
     void this.syncPersonalRoomEmptyState(roomId).catch(() => undefined);
     // Mic time task: each seat take counts toward mic_N
