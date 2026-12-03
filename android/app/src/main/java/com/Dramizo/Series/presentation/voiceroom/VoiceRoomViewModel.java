@@ -30,6 +30,8 @@ public class VoiceRoomViewModel extends ViewModel {
     private final AtomicInteger refreshGeneration = new AtomicInteger();
     // A room snapshot started before a seat/mic mutation must never overwrite its result.
     private final AtomicInteger roomMutationGeneration = new AtomicInteger();
+    // Separate fence for server-originated socket events; never invalidates local writes.
+    private final AtomicInteger realtimeRoomEventGeneration = new AtomicInteger();
     private final AtomicInteger pendingRoomMutations = new AtomicInteger();
     // Pooled IO can reorder rapid seat taps; serialize seat mutations in tap order.
     private final ExecutorService seatMutationExecutor = Executors.newSingleThreadExecutor(r -> {
@@ -55,7 +57,7 @@ public class VoiceRoomViewModel extends ViewModel {
      * fence prevents a slower HTTP response from repainting the older roster afterward.
      */
     public void noteRealtimeRoomMutation() {
-        roomMutationGeneration.incrementAndGet();
+        realtimeRoomEventGeneration.incrementAndGet();
         refreshGeneration.incrementAndGet();
     }
 
@@ -105,6 +107,7 @@ public class VoiceRoomViewModel extends ViewModel {
         final String requestedRoomId = roomId;
         final int generation = refreshGeneration.incrementAndGet();
         final int mutationGeneration = roomMutationGeneration.get();
+        final int realtimeGeneration = realtimeRoomEventGeneration.get();
         c.getIoExecutor().execute(() -> {
             Result<RoomDtos.RoomDto> r;
             try {
@@ -114,6 +117,7 @@ public class VoiceRoomViewModel extends ViewModel {
             }
             if (generation != refreshGeneration.get()
                     || mutationGeneration != roomMutationGeneration.get()
+                    || realtimeGeneration != realtimeRoomEventGeneration.get()
                     || pendingRoomMutations.get() > 0) return;
             if (r != null && r.success && r.data != null
                     && (requestedRoomId == null || requestedRoomId.equals(r.data.id))) {
