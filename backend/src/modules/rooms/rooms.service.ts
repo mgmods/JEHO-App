@@ -122,7 +122,6 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
   private chatAutoClearTimer: ReturnType<typeof setInterval> | null = null;
   private mysteriousPolicyCache: { row: AppSetting | null; failed: boolean; expiresAt: number } | null = null;
   private mysteriousPolicyLookup?: Promise<{ row: AppSetting | null; failed: boolean; expiresAt: number }>;
-  /** Default list/cover art when a room has no custom cover (backgrounds pack on disk). */
   // Serialize each room's full seat mutation + realtime broadcast lifecycle.
   // PostgreSQL advisory locks protect writes; this in-process queue also keeps
   // post-commit socket events/maps in the same order on the single Ghaymah instance.
@@ -146,6 +145,7 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** Default list/cover art when a room has no custom cover (backgrounds pack on disk). */
   private readonly roomCoverCards = [
     'backgrounds/bg_aurora_night',
     'backgrounds/bg_ocean_deep',
