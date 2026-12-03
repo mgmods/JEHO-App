@@ -97,6 +97,70 @@ test('reopening a room preserves the persisted smaller seat count and removes st
   assert.equal(seats[0].userId, 'host-1');
 });
 
+test('shrinking room capacity immediately clears and broadcasts occupants outside the new range', async () => {
+  const room: any = { id: 'room-1', seatCount: 31 };
+  const seats: any[] = Array.from({ length: 31 }, (_, seatIndex) => ({
+    roomId: 'room-1',
+    seatIndex,
+    isHostSeat: seatIndex === 0,
+    userId: seatIndex === 0 ? 'host-1' : seatIndex === 25 ? 'user-25' : null,
+    status: seatIndex === 0 || seatIndex === 25 ? SeatStatus.OCCUPIED : SeatStatus.EMPTY,
+    isMuted: false,
+    isModeratorMuted: false,
+  }));
+  const seatsRepo = {
+    find: async () => seats,
+    create: (value: any) => ({ ...value }),
+    save: async (rows: any) => {
+      for (const row of Array.isArray(rows) ? rows : [rows]) {
+        const index = seats.findIndex((item) => item.seatIndex === row.seatIndex);
+        if (index >= 0) Object.assign(seats[index], row);
+        else seats.push(row);
+      }
+      return rows;
+    },
+    remove: async (rows: any[]) => {
+      for (const row of rows) {
+        const index = seats.indexOf(row);
+        if (index >= 0) seats.splice(index, 1);
+      }
+    },
+  };
+  const roomsRepo = {
+    findOne: async () => room,
+    save: async (value: any) => Object.assign(room, value),
+  };
+  const manager = {
+    query: async () => undefined,
+    getRepository: (entity: any) => entity === RoomSeat ? seatsRepo : roomsRepo,
+  };
+  const emitted: any[] = [];
+  const service: any = Object.create(RoomsService.prototype);
+  service.assertModeratorPermission = async () => undefined;
+  service.dataSource = {
+    transaction: async (callback: (value: any) => Promise<any>) => callback(manager),
+  };
+  service.realtimeGateway = {
+    emitToRoom: (_roomId: string, event: string, payload: any) => emitted.push({ event, payload }),
+  };
+  service.notifyRoomUpdated = () => undefined;
+  service.getRoom = async () => ({ id: room.id, seatCount: room.seatCount });
+
+  const result = await service.resizeSeats('room-1', 'host-1', 20);
+
+  assert.equal(result.seatCount, 21);
+  assert.equal(room.seatCount, 21);
+  assert.equal(seats.length, 21);
+  assert.equal(seats.find((seat) => seat.seatIndex === 25), undefined);
+  const forcedLeave = emitted.find((item) => item.event === 'room:event'
+    && item.payload.event === 'room:seat_left');
+  assert.equal(forcedLeave.payload.payload.userId, 'user-25');
+  assert.equal(forcedLeave.payload.payload.seatIndex, 25);
+  assert.equal(forcedLeave.payload.payload.forced, true);
+  assert.ok(emitted.some((item) => item.event === 'room:event'
+    && item.payload.event === 'room:seats_resized'));
+});
+
 test('permanent room ban is stored without expiry and removes current room access', async () => {
   const savedBans: any[] = [];
   const service: any = Object.create(RoomsService.prototype);
