@@ -188,14 +188,23 @@ public class RechargeAgentActivity extends ThemedActivity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(13), dp(11), dp(13), dp(11));
+        String withdrawId = string(w.get("id"));
+        String requestedId = requestedWithdrawId();
+        boolean isNotifiedRequest = requestedId != null && requestedId.equals(withdrawId);
         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-        bg.setColor(0xFFF8FAFC);
+        bg.setColor(isNotifiedRequest ? 0xFFFFF7E7 : 0xFFF8FAFC);
         bg.setCornerRadius(dp(14));
-        bg.setStroke(dp(1), 0xFFE2E8F0);
+        bg.setStroke(dp(isNotifiedRequest ? 2 : 1),
+                isNotifiedRequest ? 0xFFD4A84D : 0xFFE2E8F0);
         card.setBackground(bg);
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
         cp.setMargins(0, 0, 0, dp(8));
         list.addView(card, cp);
+        if (isNotifiedRequest) {
+            card.setFocusable(true);
+            card.setFocusableInTouchMode(true);
+            card.requestFocus();
+        }
 
         Map<String, Object> user = mapOf(w.get("user"));
         String name = firstOf(user, "displayName", "username", "id");
@@ -208,7 +217,8 @@ public class RechargeAgentActivity extends ThemedActivity {
         top.setGravity(android.view.Gravity.CENTER_VERTICAL);
         top.setOrientation(LinearLayout.HORIZONTAL);
         TextView title = new TextView(this);
-        title.setText(name + " · " + publicId);
+        title.setText((isNotifiedRequest ? "طلب السحب الذي وصلك إشعاره\n" : "")
+                + name + " · " + publicId);
         title.setTextColor(0xFF172033);
         title.setTextSize(14);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
