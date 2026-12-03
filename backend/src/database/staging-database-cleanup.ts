@@ -76,16 +76,52 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
     }
 
     await runner.query("SET statement_timeout = '20s'");
+    // Read-only size diagnostics identify the real source of staging growth.
+    // No row contents, account identifiers, or message bodies are read or logged.
+    const topTables = await runner.query(`
+      SELECT
+        c.relname AS table_name,
+        pg_total_relation_size(c.oid)::bigint AS total_bytes,
+        pg_relation_size(c.oid)::bigint AS table_bytes,
+        pg_indexes_size(c.oid)::bigint AS index_bytes,
+        COALESCE(s.n_dead_tup, 0)::bigint AS estimated_dead_tuples
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
+      WHERE n.nspname = 'jeho_own'
+        AND c.relkind IN ('r', 'm')
+      ORDER BY pg_total_relation_size(c.oid) DESC
+      LIMIT 10
+    `);
+    console.log('[JEHO DB cleanup] Largest staging tables (read-only bytes/dead-row estimates):',
+      JSON.stringify((topTables || []).map((row: Record<string, unknown>) => ({
+        table: row.table_name,
+        totalBytes: Number(row.total_bytes || 0),
+        tableBytes: Number(row.table_bytes || 0),
+        indexBytes: Number(row.index_bytes || 0),
+        estimatedDeadTuples: Number(row.estimated_dead_tuples || 0),
+      }))));
+
     const [tables] = await runner.query(`
       SELECT
-        to_regclass('"jeho_own"."otp_codes"') IS NOT NULL AS otp_codes,
-        to_regclass('"jeho_own"."room_seat_signals"') IS NOT NULL AS room_seat_signals
+        EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'jeho_own'
+            AND table_name = 'otp_codes'
+            AND column_name = 'expiresAt'
+        ) AS otp_codes_ready,
+        EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'jeho_own'
+            AND table_name = 'room_seat_signals'
+            AND column_name = 'expiresAt'
+        ) AS room_seat_signals_ready
     `);
 
     let otpDeleted = 0;
     let signalsDeleted = 0;
 
-    if (tables?.otp_codes === true) {
+    if (tables?.otp_codes_ready === true) {
       otpDeleted = await deleteExpiredInBatches(
         runner,
         'otp_codes',
@@ -93,7 +129,7 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
         "INTERVAL '7 days'",
       );
     }
-    if (tables?.room_seat_signals === true) {
+    if (tables?.room_seat_signals_ready === true) {
       signalsDeleted = await deleteExpiredInBatches(
         runner,
         'room_seat_signals',
