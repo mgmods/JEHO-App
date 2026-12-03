@@ -265,18 +265,35 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
   /** When the user's last socket drops, free any voice-room mic seat they occupied. */
   private async autoLeaveSeatOnDisconnect(userId: string, roomId: string) {
-    const [seated, sessionAccess, room] = await Promise.all([
-      this.roomSeats.findOne({ where: { roomId, userId } }),
-      this.roomAccess.findOne({
-        where: { roomId, userId, grantType: RoomAccessGrant.SESSION },
-      }),
-      this.roomsRepo.findOne({ where: { id: roomId } }),
-    ]);
+    const room = await this.roomsRepo.findOne({ where: { id: roomId } });
     const leaveIdentity = room
       ? await this.buildJoinPayload(userId, roomId, room.hostId)
       : null;
-    if (seated) {
-      await this.roomSeats.update(
+
+    // Disconnect cleanup must serialize with every seat mutation. A reconnect
+    // can happen after the grace timer starts, so re-check sockets only after
+    // acquiring the same room-wide + per-user locks used by take/leave/mute/resize.
+    const cleanup = await this.roomSeats.manager.transaction(async (manager) => {
+      await manager.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`room-seat-map:${roomId}`],
+      );
+      await manager.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`room-seat:${roomId}:${userId}`],
+      );
+      const activeSockets = await this.server.in(`user:${userId}`).fetchSockets();
+      if (activeSockets.length > 0) return null;
+
+      const seated = await manager.findOne(RoomSeat, {
+        where: { roomId, userId },
+        order: { seatIndex: 'ASC' },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!seated) return { seatIndex: null as number | null, seats: null as RoomSeat[] | null };
+
+      await manager.update(
+        RoomSeat,
         { roomId, userId },
         {
           userId: null,
@@ -285,12 +302,30 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
           isModeratorMuted: false,
         },
       );
+      const seats = await manager.find(RoomSeat, {
+        where: { roomId },
+        relations: ['user', 'user.profile'],
+        order: { seatIndex: 'ASC' },
+      });
+      return { seatIndex: Number(seated.seatIndex), seats };
+    });
+
+    // A socket reconnected while cleanup was waiting for the seat lock.
+    if (!cleanup) return;
+
+    const sessionAccess = await this.roomAccess.findOne({
+      where: { roomId, userId, grantType: RoomAccessGrant.SESSION },
+    });
+    if (sessionAccess) await this.roomAccess.remove(sessionAccess);
+
+    if (cleanup.seatIndex != null) {
       this.server.to(`room:${roomId}`).emit('room:event', {
         roomId,
         event: 'room:seat_left',
         payload: {
           roomId,
           userId,
+          seatIndex: cleanup.seatIndex,
           displayName: leaveIdentity?.displayName || null,
           username: leaveIdentity?.username || null,
           avatarUrl: leaveIdentity?.avatarUrl || null,
@@ -298,8 +333,20 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
         },
         at: new Date().toISOString(),
       });
+      // Send a complete snapshot after the committed disconnect mutation so
+      // clients cannot retain an occupied seat after a missed partial event.
+      this.server.to(`room:${roomId}`).emit('room:event', {
+        roomId,
+        event: 'room:seat_map',
+        payload: {
+          roomId,
+          seatCount: room?.seatCount || cleanup.seats?.length || 0,
+          seats: cleanup.seats || [],
+        },
+        at: new Date().toISOString(),
+      });
     }
-    if (sessionAccess) await this.roomAccess.remove(sessionAccess);
+
     // Never auto-close the room on socket drop (network blip / background / reconnect).
     // HTTP leave() already keeps live sessions open; only POST /rooms/:id/close ends the stream.
     if (room?.activeHostId === userId) {
