@@ -41,6 +41,8 @@ const DEFAULT_CONFIG: any = {
 export class AdvertisementsService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger(AdvertisementsService.name);
   private timer: ReturnType<typeof setInterval> | null = null;
+  private initRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private initRunning = false;
   private busy = false;
   private leaderRunner: QueryRunner | null = null;
   private nextLeadershipCheckAt = 0;
@@ -54,15 +56,39 @@ export class AdvertisementsService implements OnModuleInit, OnModuleDestroy {
     private readonly realtime: RealtimeGateway,
   ) {}
 
-  async onModuleInit() {
-    // Production deployments may already have a populated JEHO schema, so the
-    // first-install seed is intentionally skipped. Provision this feature's
-    // table idempotently at runtime; otherwise POST /advertisements fails with
-    // PostgreSQL 42P01 on existing installations that predate the ads module.
-    await this.ensureSchema();
-    await this.ensureConfig();
-    this.timer = setInterval(() => void this.tick(), 500);
-    void this.tick();
+  onModuleInit(): void {
+    // Optional advertisement schema/config must never block Nest from opening
+    // the HTTP listener (and therefore the admin dashboard). Retry in the
+    // background if PostgreSQL is busy during the shared startup migrations.
+    void this.initializeWorker();
+  }
+
+  private async initializeWorker(): Promise<void> {
+    if (this.initRunning || this.timer) return;
+    this.initRunning = true;
+    try {
+      await this.ensureSchema();
+      await this.ensureConfig();
+      this.timer = setInterval(() => void this.tick(), 500);
+      this.timer.unref?.();
+      void this.tick();
+      if (this.initRetryTimer) clearTimeout(this.initRetryTimer);
+      this.initRetryTimer = null;
+      this.log.log('Room advertisement worker initialized.');
+    } catch (error) {
+      this.log.warn(
+        `Room advertisement initialization deferred; API remains available and will retry: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      if (!this.initRetryTimer) {
+        this.initRetryTimer = setTimeout(() => {
+          this.initRetryTimer = null;
+          void this.initializeWorker();
+        }, 30_000);
+        this.initRetryTimer.unref?.();
+      }
+    } finally {
+      this.initRunning = false;
+    }
   }
 
   private async ensureSchema() {
@@ -108,6 +134,9 @@ export class AdvertisementsService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleDestroy() {
     if (this.timer) clearInterval(this.timer);
+    if (this.initRetryTimer) clearTimeout(this.initRetryTimer);
+    this.timer = null;
+    this.initRetryTimer = null;
     if (this.leaderRunner) {
       try { await this.leaderRunner.query('SELECT pg_advisory_unlock(hashtextextended($1,0))', ['voice-room-ad-worker']); } catch {}
       try { await this.leaderRunner.release(); } catch {}
