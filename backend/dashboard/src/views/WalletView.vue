@@ -528,7 +528,7 @@
               <h5 class="modal-title mb-0">تفاصيل طلب السحب عبر وكيل الشحن</h5>
               <div class="small text-muted mt-1">متابعة إدارية فقط — القبول والرفض وتأكيد الدفع من صلاحية الوكيل</div>
             </div>
-            <button type="button" class="btn-close" :disabled="loadingAgentWithdraw" @click="closeAgentWithdrawDetails"></button>
+            <button type="button" class="btn-close" :disabled="loadingAgentWithdraw || agentWithdrawPdfBusy" @click="closeAgentWithdrawDetails"></button>
           </div>
           <div v-if="loadingAgentWithdraw" class="modal-body py-5 text-center">
             <LoadingSpinner />
@@ -575,7 +575,7 @@
               </section>
             </div>
             <div class="modal-footer">
-              <button class="btn btn-ghost" type="button" @click="closeAgentWithdrawDetails">إغلاق</button>
+              <button class="btn btn-ghost" type="button" :disabled="agentWithdrawPdfBusy" @click="closeAgentWithdrawDetails">إغلاق</button>
               <button class="btn btn-outline-info" type="button" :disabled="agentWithdrawPdfBusy" @click="previewAgentWithdrawPdf">
                 <span v-if="agentWithdrawPdfBusy" class="spinner-border spinner-border-sm me-1"></span>
                 <i v-else class="bi bi-eye me-1"></i> عرض ملف PDF
