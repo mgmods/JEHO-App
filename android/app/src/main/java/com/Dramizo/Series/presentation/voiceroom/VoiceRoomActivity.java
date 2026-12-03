@@ -18505,9 +18505,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                 handler.postDelayed(() -> activateSeatAudio(currentSeats), 400);
             }
             if ((canInviteMic || canManageSeats || isHost || isOwner) && roomId != null) viewModel.loadSeatRequests(roomId);
-            // Reconcile profile/metadata in the background; the visible seat already
-            // changed from the socket event and must not wait for this request.
-            requestRoomRefresh(false);
+            // Keep the socket patch as the instant UI path, then reconcile the
+            // complete committed roster. The ViewModel generation fence rejects any
+            // HTTP response that began before this seat event (or its seat_map event).
+            requestRoomRefresh(true);
         } else if ("room:seat_rejected".equals(event)) {
             String rejectedId = memberStr(payload, "userId");
             if (myUserId != null && sameUser(myUserId, rejectedId)) {
@@ -18589,9 +18590,10 @@ public class VoiceRoomActivity extends ThemedActivity implements GiftRecipientSo
                         forced ? leftName + " تم إنزاله من المايك" : leftName + " نزل من المايك",
                         0, 1);
             }
-            // Local seat removal above is immediate; reconcile secondary room metadata
-            // without delaying the already-applied seat transition.
-            requestRoomRefresh(false);
+            // Clear the visible seat immediately, then reconcile the full committed
+            // roster so every client converges after hops, forced removals and leaves.
+            // Realtime generation fencing prevents an older GET from resurrecting a seat.
+            requestRoomRefresh(true);
         } else if ("room:seats_resized".equals(event)) {
             // Capacity is included in the resize event. Resize the visible grid now,
             // preserving every surviving occupant and removing seats outside the new
