@@ -125,7 +125,11 @@ public class RealtimeClient {
             Log.w(TAG, "No access token — realtime skipped");
             return;
         }
-        if (socket != null && socket.connected() && accessToken.equals(token)) return;
+        // Reuse the existing Socket.IO manager for the same identity even while
+        // it is connecting or automatically reconnecting. Replacing a not-yet-
+        // connected socket on repeated Activity callbacks creates needless server
+        // connections and can interrupt room presence.
+        if (socket != null && accessToken.equals(token)) return;
         disconnect(false);
         token = accessToken;
         try {
@@ -490,7 +494,10 @@ public class RealtimeClient {
     };
 
     private final Emitter.Listener onDisconnect = args -> {
-        Log.i(TAG, "Disconnected");
+        String reason = args != null && args.length > 0 && args[0] != null
+                ? String.valueOf(args[0]) : "unknown";
+        Log.i(TAG, "Disconnected; reason=" + reason + "; automaticReconnect="
+                + (socket != null && socket.io() != null));
         // Server-side Socket.IO room membership is lost on disconnect. Clear the
         // local cache so VoiceRoomActivity can re-join before sending room events.
         joinedRooms.clear();
