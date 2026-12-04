@@ -1,0 +1,66 @@
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import { runStagingDatabaseCleanup } from './staging-database-cleanup';
+
+/**
+ * Runs the guarded staging-only cleanup once per UTC day.
+ * The cleanup function itself verifies current_database() === 'jeho-staging'
+ * and takes a PostgreSQL advisory lock before deleting any expired rows.
+ */
+@Injectable()
+export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(StagingDatabaseCleanupTask.name);
+  private timer: NodeJS.Timeout | null = null;
+  private running = false;
+
+  constructor(private readonly dataSource: DataSource) {}
+
+  onModuleInit(): void {
+    this.scheduleNextRun();
+    this.logger.log('Staging database cleanup scheduled daily at 03:20 UTC.');
+  }
+
+  onModuleDestroy(): void {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+  }
+
+  private scheduleNextRun(): void {
+    if (this.timer) clearTimeout(this.timer);
+
+    const now = new Date();
+    const next = new Date(now);
+    next.setUTCHours(3, 20, 0, 0);
+    if (next.getTime() <= now.getTime()) {
+      next.setUTCDate(next.getUTCDate() + 1);
+    }
+
+    this.timer = setTimeout(() => {
+      void this.runAndReschedule();
+    }, next.getTime() - now.getTime());
+    this.timer.unref?.();
+  }
+
+  private async runAndReschedule(): Promise<void> {
+    if (this.running) {
+      this.logger.warn('Previous cleanup pass is still running; skipping overlapping run.');
+      this.scheduleNextRun();
+      return;
+    }
+
+    this.running = true;
+    try {
+      await runStagingDatabaseCleanup(this.dataSource);
+    } catch (error) {
+      this.logger.error(
+        'Scheduled staging cleanup failed safely.',
+        error instanceof Error ? error.stack : String(error),
+      );
+    } finally {
+      this.running = false;
+      this.scheduleNextRun();
+    }
+  }
+}
