@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtModule, type JwtModuleOptions } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AdminController } from './admin.controller';
+import { DatabaseMaintenanceController } from './database-maintenance.controller';
 import { AdminService } from './admin.service';
 import { AdminConversationsController } from './admin-conversations.controller';
 import { ToastManagerController } from './toast-manager.controller';
@@ -102,7 +103,7 @@ import { GiftsModule } from '../gifts/gifts.module';
       }),
     }),
   ],
-  controllers: [AdminController, AdminConversationsController, ToastManagerController],
+  controllers: [AdminController, AdminConversationsController, ToastManagerController, DatabaseMaintenanceController],
   providers: [AdminService, AdminConversationsService],
   exports: [AdminService],
 })
