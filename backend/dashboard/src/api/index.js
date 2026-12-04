@@ -53,6 +53,11 @@ export const dashboardApi = {
   systemHealth: () => safeRequest(() => api.get('/admin/system/health', { timeout: 8000 })),
 }
 
+export const databaseMaintenanceApi = {
+  overview: () => safeRequest(() => api.get('/admin/database-maintenance/overview', { timeout: 15000 })),
+  cleanup: () => safeRequest(() => api.post('/admin/database-maintenance/cleanup', {}, { timeout: 60000 })),
+}
+
 export const logsApi = {
   list: (params) => safeRequest(() => api.get('/admin/logs', { params })),
   cleanup: (data = {}) => safeRequest(() => api.post('/admin/logs/cleanup', data)),
