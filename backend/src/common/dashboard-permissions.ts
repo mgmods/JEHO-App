@@ -109,6 +109,7 @@ const SEGMENT_MODULE: Record<string, DashboardModule | 'super-only' | 'self'> = 
   zego: 'settings',
   livekit: 'settings',
   logs: 'logs',
+  'database-maintenance': 'settings',
   system: 'dashboard',
   'gender-verifications': 'genderVerifications',
   bulk: 'super-only',
