@@ -219,6 +219,9 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     const remainingSockets = await this.server
       .in(`user:${client.userId}`)
       .fetchSockets();
+    this.logger.log(
+      `Disconnected ${client.username || client.userId} (${client.id}); remainingSockets=${remainingSockets.length}`,
+    );
     if (remainingSockets.length === 0) {
       // Give mobile clients time to reconnect after brief network changes or app backgrounding.
       // A successful room:join cancels this timer, so users are not removed during reconnect.
