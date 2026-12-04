@@ -76,27 +76,44 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
     }
 
     await runner.query("SET statement_timeout = '20s'");
-    // Compare the managed database's reported size with all JEHO schema
-    // relations. This exposes space outside the largest application tables
-    // without reading row contents or changing any data.
-    const [storageSummary] = await runner.query(`
-      SELECT
-        pg_database_size(current_database())::bigint AS database_bytes,
-        COALESCE(SUM(pg_total_relation_size(c.oid)), 0)::bigint AS schema_relation_bytes,
-        COALESCE(SUM(pg_relation_size(c.oid)), 0)::bigint AS schema_heap_bytes,
-        COALESCE(SUM(pg_indexes_size(c.oid)), 0)::bigint AS schema_index_bytes,
-        COUNT(*)::int AS relation_count
-      FROM pg_class c
-      JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = 'jeho_own'
-        AND c.relkind IN ('r', 'm')
+    // Read-only database-wide accounting. PostgreSQL's database size can include
+    // system catalogs, extension objects, TOAST, and other schemas; report each
+    // schema separately so the gap outside the JEHO application schema is visible.
+    // pg_total_relation_size includes table, indexes, and TOAST; do not add those
+    // components again when comparing against pg_database_size.
+    const [databaseSize] = await runner.query(`
+      SELECT pg_database_size(current_database())::bigint AS database_bytes
     `);
-    console.log('[JEHO DB cleanup] Read-only storage breakdown:', JSON.stringify({
-      databaseBytes: Number(storageSummary?.database_bytes || 0),
-      schemaRelationBytes: Number(storageSummary?.schema_relation_bytes || 0),
-      schemaHeapBytes: Number(storageSummary?.schema_heap_bytes || 0),
-      schemaIndexBytes: Number(storageSummary?.schema_index_bytes || 0),
-      relationCount: Number(storageSummary?.relation_count || 0),
+    const schemaSizes = await runner.query(`
+      SELECT
+        n.nspname AS schema_name,
+        COALESCE(SUM(pg_total_relation_size(c.oid)), 0)::bigint AS relation_bytes,
+        COALESCE(SUM(pg_relation_size(c.oid)), 0)::bigint AS heap_bytes,
+        COALESCE(SUM(pg_indexes_size(c.oid)), 0)::bigint AS index_bytes,
+        COUNT(*)::int AS relation_count
+      FROM pg_namespace n
+      LEFT JOIN pg_class c
+        ON c.relnamespace = n.oid
+       AND c.relkind IN ('r', 'm')
+      GROUP BY n.nspname
+      ORDER BY COALESCE(SUM(pg_total_relation_size(c.oid)), 0) DESC
+    `);
+    const databaseBytes = Number(databaseSize?.database_bytes || 0);
+    const schemaRelationBytes = (schemaSizes || []).reduce(
+      (sum: number, row: Record<string, unknown>) => sum + Number(row.relation_bytes || 0),
+      0,
+    );
+    console.log('[JEHO DB cleanup] Read-only database-wide storage breakdown:', JSON.stringify({
+      databaseBytes,
+      allSchemaRelationBytes: schemaRelationBytes,
+      unaccountedBytes: Math.max(0, databaseBytes - schemaRelationBytes),
+      schemas: (schemaSizes || []).map((row: Record<string, unknown>) => ({
+        schema: row.schema_name,
+        relationBytes: Number(row.relation_bytes || 0),
+        heapBytes: Number(row.heap_bytes || 0),
+        indexBytes: Number(row.index_bytes || 0),
+        relationCount: Number(row.relation_count || 0),
+      })),
     }));
 
     // Read-only size diagnostics identify the largest JEHO relations.
