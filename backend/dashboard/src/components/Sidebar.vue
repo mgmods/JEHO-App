@@ -202,6 +202,7 @@ const sections = computed(() => [
             module: 'settings',
           }]
         : []),
+      { name: 'database-maintenance', icon: 'bi-database-gear', label: 'صيانة قاعدة البيانات', module: 'settings', superOnly: true },
       { name: 'logs', icon: 'bi-journal-text', label: t('nav.logs') },
     ],
   },
