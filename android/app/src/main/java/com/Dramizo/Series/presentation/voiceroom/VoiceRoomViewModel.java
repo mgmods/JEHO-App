@@ -189,25 +189,48 @@ public class VoiceRoomViewModel extends ViewModel {
     }
 
     public void approveSeat(String roomId, String userId, Integer seatIndex) {
-        c.getIoExecutor().execute(() -> {
-            Result<RoomDtos.RoomDto> r = c.getRoomRepository().approveSeat(roomId, userId, seatIndex);
-            if (r.success) {
-                room.postValue(r.data);
-                loadSeatRequests(roomId);
-                info.postValue("تمت الموافقة على الطلب");
-            } else error.postValue(r.error);
+        final int mutation = roomMutationGeneration.incrementAndGet();
+        final int realtimeGeneration = realtimeRoomEventGeneration.get();
+        pendingRoomMutations.incrementAndGet();
+        refreshGeneration.incrementAndGet();
+        seatMutationExecutor.execute(() -> {
+            try {
+                Result<RoomDtos.RoomDto> r = c.getRoomRepository().approveSeat(roomId, userId, seatIndex);
+                if (r != null && r.success) {
+                    if (mutation == roomMutationGeneration.get()
+                            && realtimeGeneration == realtimeRoomEventGeneration.get()
+                            && r.data != null) room.postValue(r.data);
+                    loadSeatRequests(roomId);
+                    info.postValue("تمت الموافقة على الطلب");
+                } else if (mutation == roomMutationGeneration.get()) {
+                    error.postValue(r != null && r.error != null ? r.error : "تعذر الموافقة على طلب المايك");
+                }
+            } finally {
+                pendingRoomMutations.decrementAndGet();
+            }
         });
     }
 
     public void assignSeat(String roomId, String userId, Integer seatIndex) {
-        c.getIoExecutor().execute(() -> {
-            Result<RoomDtos.RoomDto> r = c.getRoomRepository().assignSeat(roomId, userId, seatIndex);
-            if (r.success) {
-                room.postValue(r.data);
-                loadSeatRequests(roomId);
-                info.postValue("تم رفع المستخدم إلى المايك مباشرة");
-            } else {
-                error.postValue(r.error != null ? r.error : "تعذر رفع المستخدم إلى المايك");
+        final int mutation = roomMutationGeneration.incrementAndGet();
+        final int realtimeGeneration = realtimeRoomEventGeneration.get();
+        pendingRoomMutations.incrementAndGet();
+        refreshGeneration.incrementAndGet();
+        seatMutationExecutor.execute(() -> {
+            try {
+                Result<RoomDtos.RoomDto> r = c.getRoomRepository().assignSeat(roomId, userId, seatIndex);
+                if (r != null && r.success) {
+                    if (mutation == roomMutationGeneration.get()
+                            && realtimeGeneration == realtimeRoomEventGeneration.get()
+                            && r.data != null) room.postValue(r.data);
+                    loadSeatRequests(roomId);
+                    info.postValue("تم رفع المستخدم إلى المايك مباشرة");
+                } else if (mutation == roomMutationGeneration.get()) {
+                    error.postValue(r != null && r.error != null
+                            ? r.error : "تعذر رفع المستخدم إلى المايك");
+                }
+            } finally {
+                pendingRoomMutations.decrementAndGet();
             }
         });
     }
@@ -248,10 +271,26 @@ public class VoiceRoomViewModel extends ViewModel {
     }
 
     public void respondSeatInvite(String roomId, boolean accept) {
-        c.getIoExecutor().execute(() -> {
-            Result<RoomDtos.RoomDto> r = c.getRoomRepository().respondSeatInvite(roomId, accept);
-            if (r.success && accept) room.postValue(r.data);
-            else if (!r.success) error.postValue(r.error);
+        final int mutation = roomMutationGeneration.incrementAndGet();
+        final int realtimeGeneration = realtimeRoomEventGeneration.get();
+        pendingRoomMutations.incrementAndGet();
+        refreshGeneration.incrementAndGet();
+        seatMutationExecutor.execute(() -> {
+            try {
+                Result<RoomDtos.RoomDto> r = c.getRoomRepository().respondSeatInvite(roomId, accept);
+                if (r != null && r.success && accept) {
+                    if (mutation == roomMutationGeneration.get()
+                            && realtimeGeneration == realtimeRoomEventGeneration.get()
+                            && r.data != null) room.postValue(r.data);
+                } else if (r == null || !r.success) {
+                    if (mutation == roomMutationGeneration.get()) {
+                        error.postValue(r != null && r.error != null
+                                ? r.error : "تعذر الرد على دعوة المايك");
+                    }
+                }
+            } finally {
+                pendingRoomMutations.decrementAndGet();
+            }
         });
     }
 
