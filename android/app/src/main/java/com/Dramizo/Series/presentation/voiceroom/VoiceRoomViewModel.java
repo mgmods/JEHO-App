@@ -314,16 +314,10 @@ public class VoiceRoomViewModel extends ViewModel {
                     }
                     return;
                 }
-                // Read back the authoritative seat + mute flags after the write.
-                Result<RoomDtos.RoomDto> snapshot = c.getRoomUseCase.execute(roomId);
-                if (mutation == roomMutationGeneration.get()
-                        && snapshot != null && snapshot.success && snapshot.data != null) {
-                    room.postValue(snapshot.data);
-                } else if (mutation == roomMutationGeneration.get()
-                        && (snapshot == null || !snapshot.success)) {
-                    error.postValue(snapshot != null && snapshot.error != null
-                            ? snapshot.error : "تم تغيير المايك لكن تعذر مزامنة حالة المقعد");
-                }
+                // Mic mute is a flag-only mutation. The server broadcasts room:mic_changed
+                // with the committed mute flags. Do not follow it with a full room GET:
+                // that second request can race a newer seat_taken/seat_left/seat_map event
+                // and post an obsolete roster over the live authoritative socket state.
             } catch (Exception e) {
                 if (mutation == roomMutationGeneration.get()) {
                     error.postValue(e.getMessage() != null ? e.getMessage()
