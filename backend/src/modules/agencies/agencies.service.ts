@@ -14,6 +14,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import { tryAcquireJehoSchemaLock, releaseJehoSchemaLock } from '../../database/schema-migration-lock';
+import { enqueueJehoSchemaMaintenance, waitForInitialJehoSchemaMaintenance } from '../../database/schema-maintenance-coordinator';
 import { v4 as uuidv4 } from 'uuid';
 import { Agency, AgencyStatus } from '../../database/entities/agency.entity';
 import {
@@ -130,12 +131,11 @@ export class AgenciesService implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleInit(): void {
-    // Schema maintenance must never hold Nest's HTTP startup behind a PostgreSQL
-    // relation lock. Run it in the background with a pinned connection, a
-    // non-blocking advisory lock, and strict per-statement timeouts.
-    void this.initializeAgencySchema();
+    // Wait until the central additive bootstrap releases its connection, then
+    // serialize this module's DDL with other feature-module schema work.
+    void waitForInitialJehoSchemaMaintenance().then(() => this.initializeAgencySchema());
     this.agencySchemaBootstrapTimer = setInterval(() => {
-      void this.initializeAgencySchema();
+      void waitForInitialJehoSchemaMaintenance().then(() => this.initializeAgencySchema());
     }, 30_000);
     this.agencySchemaBootstrapTimer.unref?.();
   }
@@ -145,7 +145,11 @@ export class AgenciesService implements OnModuleInit, OnModuleDestroy {
     this.agencySchemaBootstrapTimer = null;
   }
 
-  private async initializeAgencySchema(): Promise<void> {
+  private initializeAgencySchema(): Promise<void> {
+    return enqueueJehoSchemaMaintenance(() => this.initializeAgencySchemaUnlocked());
+  }
+
+  private async initializeAgencySchemaUnlocked(): Promise<void> {
     if (this.agencySchemaBootstrapRunning || this.agencySchemaBootstrapReady) return;
     this.agencySchemaBootstrapRunning = true;
 
