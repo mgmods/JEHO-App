@@ -343,14 +343,20 @@ public class VoiceRoomViewModel extends ViewModel {
 
     public void takeSeat(String roomId, int seatIndex) {
         final int mutation = roomMutationGeneration.incrementAndGet();
+        final int realtimeGeneration = realtimeRoomEventGeneration.get();
         pendingRoomMutations.incrementAndGet();
         refreshGeneration.incrementAndGet();
         seatMutationExecutor.execute(() -> {
             try {
                 Result<RoomDtos.RoomDto> r = c.getRoomRepository().takeSeat(roomId, seatIndex);
                 if (mutation == roomMutationGeneration.get()) {
-                    if (r != null && r.success && r.data != null) room.postValue(r.data);
-                    else error.postValue(r != null && r.error != null
+                    if (r != null && r.success && r.data != null) {
+                        // A socket seat mutation received while this request was in flight
+                        // is newer than its HTTP snapshot; never paint the older response.
+                        if (realtimeGeneration == realtimeRoomEventGeneration.get()) {
+                            room.postValue(r.data);
+                        }
+                    } else error.postValue(r != null && r.error != null
                             ? r.error : "تعذر الصعود على المايك");
                 }
             } catch (Exception e) {
@@ -366,14 +372,18 @@ public class VoiceRoomViewModel extends ViewModel {
 
     public void leaveSeat(String roomId) {
         final int mutation = roomMutationGeneration.incrementAndGet();
+        final int realtimeGeneration = realtimeRoomEventGeneration.get();
         pendingRoomMutations.incrementAndGet();
         refreshGeneration.incrementAndGet();
         seatMutationExecutor.execute(() -> {
             try {
                 Result<RoomDtos.RoomDto> r = c.getRoomRepository().leaveSeat(roomId);
                 if (mutation == roomMutationGeneration.get()) {
-                    if (r != null && r.success && r.data != null) room.postValue(r.data);
-                    else error.postValue(r != null && r.error != null
+                    if (r != null && r.success && r.data != null) {
+                        if (realtimeGeneration == realtimeRoomEventGeneration.get()) {
+                            room.postValue(r.data);
+                        }
+                    } else error.postValue(r != null && r.error != null
                             ? r.error : "تعذر مغادرة المقعد");
                 }
             } catch (Exception e) {
