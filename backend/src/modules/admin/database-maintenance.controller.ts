@@ -70,9 +70,26 @@ export class DatabaseMaintenanceController {
     if (db?.database_name !== 'jeho-staging') {
       throw new ForbiddenException('Database cleanup is restricted to jeho-staging.');
     }
+    const [before] = await this.dataSource.query(`
+      SELECT
+        (SELECT count(*) FROM "jeho_own"."otp_codes" WHERE "expiresAt" < now() - interval '7 days')::int AS expired_otp,
+        (SELECT count(*) FROM "jeho_own"."room_seat_signals" WHERE "expiresAt" < now() - interval '1 day')::int AS expired_seat_signals
+    `);
     try {
       await runStagingDatabaseCleanup(this.dataSource);
-      return { ok: true, database: db.database_name, message: 'تم تنفيذ دورة التنظيف الآمن. حدّث المعاينة لرؤية الأعداد المتبقية.' };
+      const [after] = await this.dataSource.query(`
+        SELECT
+          (SELECT count(*) FROM "jeho_own"."otp_codes" WHERE "expiresAt" < now() - interval '7 days')::int AS expired_otp,
+          (SELECT count(*) FROM "jeho_own"."room_seat_signals" WHERE "expiresAt" < now() - interval '1 day')::int AS expired_seat_signals
+      `);
+      const deletedOtp = Math.max(0, Number(before?.expired_otp || 0) - Number(after?.expired_otp || 0));
+      const deletedSeatSignals = Math.max(0, Number(before?.expired_seat_signals || 0) - Number(after?.expired_seat_signals || 0));
+      return {
+        ok: true,
+        database: db.database_name,
+        deleted: { otp: deletedOtp, roomSeatSignals: deletedSeatSignals, total: deletedOtp + deletedSeatSignals },
+        remaining: { otp: Number(after?.expired_otp || 0), roomSeatSignals: Number(after?.expired_seat_signals || 0) },
+      };
     } catch {
       throw new ServiceUnavailableException('تعذر تنفيذ التنظيف. لم يتم تنفيذ حذف خارج نطاق السياسة الآمنة.');
     }
