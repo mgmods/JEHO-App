@@ -16,8 +16,10 @@ export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy
   constructor(private readonly dataSource: DataSource) {}
 
   onModuleInit(): void {
-    this.scheduleNextRun();
-    this.logger.log('Staging database cleanup scheduled daily at 03:20 UTC.');
+    // Run one conservative pass shortly after startup, then continue daily.
+    this.timer = setTimeout(() => void this.runAndReschedule(), 60_000);
+    this.timer.unref?.();
+    this.logger.log('Initial staging cleanup scheduled 60 seconds after startup; daily runs follow at 03:20 UTC.');
   }
 
   onModuleDestroy(): void {
