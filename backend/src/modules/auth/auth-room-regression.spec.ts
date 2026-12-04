@@ -109,7 +109,19 @@ test('realtime room leave retains global advertisement membership while another 
   const events: any[] = [];
   const gateway: any = Object.create(RealtimeGateway.prototype);
   gateway.roomsRepo = { findOne: async () => ({ id: 'room-1', activeHostId: 'other-user' }) };
-  gateway.roomSeats = { findOne: async () => null, update: async () => undefined };
+  const seatManager = {
+    query: async () => undefined,
+    findOne: async () => null,
+    find: async () => [],
+    update: async () => undefined,
+  };
+  gateway.roomSeats = {
+    findOne: async () => null,
+    update: async () => undefined,
+    manager: {
+      transaction: async (callback: (manager: any) => Promise<any>) => callback(seatManager),
+    },
+  };
   gateway.roomAccess = { findOne: async () => null, remove: async () => undefined };
   gateway.ejectUserFromRoom = RealtimeGateway.prototype.ejectUserFromRoom.bind(gateway);
   gateway.emitRoomMembers = async () => ({ viewerCount: 1 });
@@ -148,7 +160,19 @@ test('realtime room leave removes the socket and broadcasts the updated count', 
   const events: any[] = [];
   const gateway: any = Object.create(RealtimeGateway.prototype);
   gateway.roomsRepo = { findOne: async () => ({ id: 'room-1', activeHostId: 'other-user' }) };
-  gateway.roomSeats = { findOne: async () => null, update: async () => undefined };
+  const seatManager = {
+    query: async () => undefined,
+    findOne: async () => null,
+    find: async () => [],
+    update: async () => undefined,
+  };
+  gateway.roomSeats = {
+    findOne: async () => null,
+    update: async () => undefined,
+    manager: {
+      transaction: async (callback: (manager: any) => Promise<any>) => callback(seatManager),
+    },
+  };
   gateway.roomAccess = { findOne: async () => null, remove: async () => undefined };
   gateway.ejectUserFromRoom = RealtimeGateway.prototype.ejectUserFromRoom.bind(gateway);
   gateway.emitRoomMembers = async () => ({ viewerCount: 2 });
