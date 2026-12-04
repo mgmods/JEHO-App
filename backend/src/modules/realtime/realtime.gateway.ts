@@ -757,50 +757,118 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     if (!data?.roomId || !client.userId) return;
     const roomId = data.roomId;
     const userId = client.userId;
+    const channel = `room:${roomId}`;
     const profile = client.data.roomProfiles?.[roomId] || {};
-    const [room, seated, sessionAccess] = await Promise.all([
+    const [room, sessionAccess] = await Promise.all([
       this.roomsRepo.findOne({ where: { id: roomId } }),
-      this.roomSeats.findOne({ where: { roomId, userId } }),
       this.roomAccess.findOne({ where: { roomId, userId, grantType: RoomAccessGrant.SESSION } }),
     ]);
 
-    // Explicit leave is final (unlike a transient socket disconnect): free the
-    // persisted mic and session grant immediately, then eject every socket for
-    // this account so all room members converge on the same presence state.
-    if (seated) {
-      await this.roomSeats.update(
-        { roomId, userId },
-        {
-          userId: null,
-          status: SeatStatus.EMPTY,
-          isMuted: false,
-          isModeratorMuted: false,
-        },
+    // A delayed room:leave from an old socket must not clear the seat owned by a
+    // newer socket/session for the same account. Serialize with the same locks as
+    // HTTP seat/mic mutations and re-check other room sockets while holding them.
+    const cleanup = await this.roomSeats.manager.transaction(async (manager) => {
+      await manager.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`room-seat-map:${roomId}`],
       );
+      await manager.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`room-seat:${roomId}:${userId}`],
+      );
+      const activeSockets = await this.server.in(`user:${userId}`).fetchSockets();
+      const otherRoomSockets = activeSockets.filter(
+        (socket) => socket.id !== client.id && socket.rooms.has(channel),
+      );
+      if (otherRoomSockets.length > 0) {
+        return { preservedSeat: true, seated: null as RoomSeat | null, seats: null as RoomSeat[] | null, seatCount: 0 };
+      }
+
+      const seated = await manager.findOne(RoomSeat, {
+        where: { roomId, userId },
+        order: { seatIndex: 'ASC' },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (seated) {
+        await manager.update(
+          RoomSeat,
+          { roomId, userId },
+          {
+            userId: null,
+            status: SeatStatus.EMPTY,
+            isMuted: false,
+            isModeratorMuted: false,
+          },
+        );
+      }
+      const [seats, capacity] = await Promise.all([
+        manager.find(RoomSeat, {
+          where: { roomId },
+          relations: ['user', 'user.profile'],
+          order: { seatIndex: 'ASC' },
+        }),
+        manager.findOne(Room, {
+          where: { id: roomId },
+          select: ['id', 'seatCount'],
+        }),
+      ]);
+      return {
+        preservedSeat: false,
+        seated,
+        seats,
+        seatCount: Number(capacity?.seatCount || seats.length),
+      };
+    });
+
+    if (cleanup.preservedSeat) {
+      // Only detach the stale socket. The active socket remains in the room and
+      // keeps the user's committed microphone seat intact.
+      if (client.data.roomProfiles) delete client.data.roomProfiles[roomId];
+      await client.leave(channel);
+      if (Object.keys(client.data.roomProfiles || {}).length === 0) {
+        await client.leave('rooms:all');
+      }
+      const membersPayload = await this.emitRoomMembers(roomId);
+      return {
+        left: roomId,
+        viewerCount: membersPayload?.viewerCount ?? 0,
+        seatFreed: false,
+        preservedSeat: true,
+      };
     }
+
+    // No other socket owns this room session: this is a final leave.
     if (sessionAccess) await this.roomAccess.remove(sessionAccess);
     await this.ejectUserFromRoom(roomId, userId);
 
     if (room?.activeHostId === userId) {
-      this.server.to(`room:${roomId}`).emit('room:event', {
+      this.server.to(channel).emit('room:event', {
         roomId,
         event: 'room:host_away',
         payload: { roomId, userId, activeHostId: room.activeHostId, reason: 'host_left_room' },
         at: new Date().toISOString(),
       });
     }
-    if (seated) {
-      this.server.to(`room:${roomId}`).emit('room:event', {
+    if (cleanup.seated) {
+      this.server.to(channel).emit('room:event', {
         roomId,
         event: 'room:seat_left',
         payload: {
           roomId,
           userId,
-          seatIndex: seated.seatIndex,
+          seatIndex: cleanup.seated.seatIndex,
           displayName: profile.displayName || profile.username || client.username || null,
           username: profile.username || client.username || null,
-          forced: false,
-          reason: 'left_room',
+        },
+        at: new Date().toISOString(),
+      });
+      this.server.to(channel).emit('room:event', {
+        roomId,
+        event: 'room:seat_map',
+        payload: {
+          roomId,
+          seatCount: cleanup.seatCount,
+          seats: cleanup.seats || [],
         },
         at: new Date().toISOString(),
       });
@@ -811,8 +879,8 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       displayName: profile.displayName || profile.username || client.username || null,
       username: profile.username || client.username || null,
     };
-    this.server.to(`room:${roomId}`).emit('room:user_left', leavePayload);
-    this.server.to(`room:${roomId}`).emit('room:event', {
+    this.server.to(channel).emit('room:user_left', leavePayload);
+    this.server.to(channel).emit('room:event', {
       roomId,
       event: 'room:user_left',
       payload: leavePayload,
@@ -821,14 +889,14 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
     const membersPayload = await this.emitRoomMembers(roomId);
     const viewerCount = membersPayload?.viewerCount ?? 0;
-    this.server.to(`room:${roomId}`).emit('room:event', {
+    this.server.to(channel).emit('room:event', {
       roomId,
       event: 'room:viewer_count',
       payload: { viewerCount },
       from: { userId, username: client.username },
       at: new Date().toISOString(),
     });
-    return { left: roomId, viewerCount, seatFreed: !!seated };
+    return { left: roomId, viewerCount, seatFreed: !!cleanup.seated };
   }
 
   private async emitRoomMembers(roomId: string) {
