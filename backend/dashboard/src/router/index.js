@@ -300,6 +300,12 @@ const routes = [
         meta: { titleKey: 'routes.settings' },
       },
       {
+        path: 'database-maintenance',
+        name: 'database-maintenance',
+        component: () => import('@/views/DatabaseMaintenanceView.vue'),
+        meta: { title: 'صيانة قاعدة البيانات', module: 'settings' },
+      },
+      {
         path: 'logs',
         name: 'logs',
         component: () => import('@/views/LogsView.vue'),
