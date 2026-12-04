@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, OnModuleInit, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
 import { ensureCpTables } from '../../database/cp-bootstrap';
 import { JEHO_SCHEMA_LOCK_ID, JEHO_SCHEMA_LOCK_NAMESPACE } from '../../database/schema-migration-lock';
+import { enqueueJehoSchemaMaintenance, waitForInitialJehoSchemaMaintenance } from '../../database/schema-maintenance-coordinator';
 import { DataSource } from 'typeorm';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { CpType } from '../../database/entities/cp-relationship.entity';
@@ -62,17 +63,20 @@ export class CpService implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleInit() {
-    // Never await PostgreSQL DDL during Nest initialization. A stale database
-    // lock must not prevent the main API/admin from starting. CP endpoints return
-    // 503 until both additive schema bootstrap and the data migration are ready.
+    // Keep Nest startup non-blocking, but do not compete with the central schema
+    // bootstrap or other feature migrations for the small PostgreSQL pool.
+    void waitForInitialJehoSchemaMaintenance().then(() => this.initializeCpSchema());
     this.cpBootstrapTimer = setInterval(() => {
-      void this.initializeCpSchema();
+      void waitForInitialJehoSchemaMaintenance().then(() => this.initializeCpSchema());
     }, 30_000);
     this.cpBootstrapTimer.unref?.();
-    void this.initializeCpSchema();
   }
 
-  private async initializeCpSchema(): Promise<void> {
+  private initializeCpSchema(): Promise<void> {
+    return enqueueJehoSchemaMaintenance(() => this.initializeCpSchemaUnlocked());
+  }
+
+  private async initializeCpSchemaUnlocked(): Promise<void> {
     if (this.cpBootstrapRunning || this.cpSchemaReady) return;
     this.cpBootstrapRunning = true;
     try {
