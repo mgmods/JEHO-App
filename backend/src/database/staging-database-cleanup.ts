@@ -76,7 +76,30 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
     }
 
     await runner.query("SET statement_timeout = '20s'");
-    // Read-only size diagnostics identify the real source of staging growth.
+    // Compare the managed database's reported size with all JEHO schema
+    // relations. This exposes space outside the largest application tables
+    // without reading row contents or changing any data.
+    const [storageSummary] = await runner.query(`
+      SELECT
+        pg_database_size(current_database())::bigint AS database_bytes,
+        COALESCE(SUM(pg_total_relation_size(c.oid)), 0)::bigint AS schema_relation_bytes,
+        COALESCE(SUM(pg_relation_size(c.oid)), 0)::bigint AS schema_heap_bytes,
+        COALESCE(SUM(pg_indexes_size(c.oid)), 0)::bigint AS schema_index_bytes,
+        COUNT(*)::int AS relation_count
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'jeho_own'
+        AND c.relkind IN ('r', 'm')
+    `);
+    console.log('[JEHO DB cleanup] Read-only storage breakdown:', JSON.stringify({
+      databaseBytes: Number(storageSummary?.database_bytes || 0),
+      schemaRelationBytes: Number(storageSummary?.schema_relation_bytes || 0),
+      schemaHeapBytes: Number(storageSummary?.schema_heap_bytes || 0),
+      schemaIndexBytes: Number(storageSummary?.schema_index_bytes || 0),
+      relationCount: Number(storageSummary?.relation_count || 0),
+    }));
+
+    // Read-only size diagnostics identify the largest JEHO relations.
     // No row contents, account identifiers, or message bodies are read or logged.
     const topTables = await runner.query(`
       SELECT
