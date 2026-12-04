@@ -354,7 +354,8 @@ public class VoiceRoomViewModel extends ViewModel {
                     return;
                 }
                 // Mic mute is a flag-only mutation. The server broadcasts room:mic_changed
-                // with the committed mute flags. Do not follow it with a full room GET:
+                // with the committed mute flags. This endpoint never changes seat occupancy,
+                // so do not follow it with a full room GET:
                 // that second request can race a newer seat_taken/seat_left/seat_map event
                 // and post an obsolete roster over the live authoritative socket state.
             } catch (Exception e) {
