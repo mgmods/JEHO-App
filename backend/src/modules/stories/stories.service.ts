@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { tryAcquireJehoSchemaLock, releaseJehoSchemaLock } from '../../database/schema-migration-lock';
+import { enqueueJehoSchemaMaintenance, waitForInitialJehoSchemaMaintenance } from '../../database/schema-maintenance-coordinator';
 
 export type StoriesConfig = {
   enabled: boolean; publishingEnabled: boolean; viewingEnabled: boolean;
@@ -23,10 +24,14 @@ export class StoriesService implements OnModuleInit {
   constructor(private readonly db: DataSource) {}
 
   onModuleInit(): void {
-    void this.initializeSchema();
+    void waitForInitialJehoSchemaMaintenance().then(() => this.initializeSchema());
   }
 
-  private async initializeSchema(): Promise<void> {
+  private initializeSchema(): Promise<void> {
+    return enqueueJehoSchemaMaintenance(() => this.initializeSchemaUnlocked());
+  }
+
+  private async initializeSchemaUnlocked(): Promise<void> {
     const runner = this.db.createQueryRunner();
     let lockAcquired = false;
     try {
