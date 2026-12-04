@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { DataSource } from 'typeorm';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { AdminGuard } from '../../common/guards/admin.guard';
+import { CurrentUser } from '../../common/decorators';
 import { runStagingDatabaseCleanup } from '../../database/staging-database-cleanup';
 
 @ApiTags('Admin database maintenance')
@@ -12,9 +13,16 @@ import { runStagingDatabaseCleanup } from '../../database/staging-database-clean
 export class DatabaseMaintenanceController {
   constructor(private readonly dataSource: DataSource) {}
 
+  private assertSuperAdmin(actor: any): void {
+    if (!actor?.isSuperAdmin && String(actor?.staffRole || '').toLowerCase() !== 'super') {
+      throw new ForbiddenException('Super Admin access is required for database maintenance.');
+    }
+  }
+
   @Get('overview')
   @ApiOperation({ summary: 'Read-only database size and safe cleanup candidates' })
-  async overview() {
+  async overview(@CurrentUser() actor: any) {
+    this.assertSuperAdmin(actor);
     const [db] = await this.dataSource.query(`
       SELECT current_database() AS database_name,
              pg_database_size(current_database())::bigint AS database_bytes
@@ -56,7 +64,8 @@ export class DatabaseMaintenanceController {
 
   @Post('cleanup')
   @ApiOperation({ summary: 'Delete only expired OTP and room-seat signal rows' })
-  async cleanup() {
+  async cleanup(@CurrentUser() actor: any) {
+    this.assertSuperAdmin(actor);
     const [db] = await this.dataSource.query('SELECT current_database() AS database_name');
     if (db?.database_name !== 'jeho-staging') {
       throw new ForbiddenException('Database cleanup is restricted to jeho-staging.');
