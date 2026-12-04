@@ -13,7 +13,6 @@ import { RedisIoAdapter } from './common/adapters/redis-io.adapter';
 import { MikooGatewayService } from './modules/games/mikoo-gateway/mikoo-gateway.service';
 import { UploadsService } from './modules/uploads/uploads.service';
 import { DataSource } from 'typeorm';
-import { runStagingDatabaseCleanup } from './database/staging-database-cleanup';
 
 async function bootstrap() {
   // Plain diagnostics survive even when Nest logging is not ready yet.
@@ -420,16 +419,6 @@ const baishunModuleMap: Record<string, string> = {
   console.log('[JEHO-OWN boot STEP] HTTP listener: complete');
   console.log('[JEHO-OWN boot] HTTP listener is accepting requests.');
 
-  // Staging-only bounded retention cleanup. The job verifies current_database()
-  // before deleting anything and repeats daily; production databases are skipped.
-  const databaseForMaintenance = app.get(DataSource);
-  const runStagingCleanup = () => {
-    void runStagingDatabaseCleanup(databaseForMaintenance);
-  };
-  const initialStagingCleanup = setTimeout(runStagingCleanup, 15_000);
-  initialStagingCleanup.unref?.();
-  const dailyStagingCleanup = setInterval(runStagingCleanup, 24 * 60 * 60 * 1000);
-  dailyStagingCleanup.unref?.();
   const gateway = app.get(MikooGatewayService);
   gateway.attach(app.getHttpServer());
   // eslint-disable-next-line no-console
