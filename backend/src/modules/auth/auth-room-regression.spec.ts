@@ -202,3 +202,50 @@ test('realtime room leave removes the socket and broadcasts the updated count', 
   assert.equal(events[1].event, 'room:event');
   assert.equal(events[2].event, 'room:event');
 });
+
+
+test('stale room leave from an old socket preserves the active socket microphone seat', async () => {
+  const gateway: any = Object.create(RealtimeGateway.prototype);
+  const oldSocket: any = {
+    id: 'old-socket',
+    userId: 'user-1',
+    username: 'member',
+    data: { userId: 'user-1', roomProfiles: { 'room-1': { userId: 'user-1' } } },
+    rooms: new Set(['room:room-1', 'user:user-1']),
+    leaveCalls: [],
+    leave(room: string) { this.leaveCalls.push(room); },
+  };
+  const activeSocket: any = {
+    id: 'new-socket',
+    data: { userId: 'user-1', roomProfiles: { 'room-1': { userId: 'user-1' } } },
+    rooms: new Set(['room:room-1', 'user:user-1']),
+  };
+  gateway.roomsRepo = { findOne: async () => ({ id: 'room-1', activeHostId: 'host-1' }) };
+  gateway.roomSeats = {
+    manager: {
+      transaction: async (callback: (manager: any) => Promise<any>) => callback({
+        query: async () => undefined,
+        findOne: async () => { throw new Error('must not inspect or clear a live seat'); },
+        find: async () => { throw new Error('must not rebuild a live seat map'); },
+        update: async () => { throw new Error('must not clear a live seat'); },
+      }),
+    },
+  };
+  gateway.roomAccess = { findOne: async () => null, remove: async () => undefined };
+  gateway.server = {
+    in: () => ({ fetchSockets: async () => [oldSocket, activeSocket] }),
+  };
+  gateway.emitRoomMembers = async () => ({ viewerCount: 1 });
+
+  const result = await gateway.onRoomLeave(oldSocket, { roomId: 'room-1' });
+
+  assert.deepEqual(result, {
+    left: 'room-1',
+    viewerCount: 1,
+    seatFreed: false,
+    preservedSeat: true,
+  });
+  assert.deepEqual(oldSocket.leaveCalls, ['room:room-1']);
+  assert.ok(activeSocket.rooms.has('room:room-1'));
+  assert.ok(activeSocket.data.roomProfiles['room-1']);
+});
