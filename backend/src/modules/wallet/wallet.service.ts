@@ -11,6 +11,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { tryAcquireJehoSchemaLock, releaseJehoSchemaLock } from '../../database/schema-migration-lock';
+import { enqueueJehoSchemaMaintenance, waitForInitialJehoSchemaMaintenance } from '../../database/schema-maintenance-coordinator';
 import { Wallet } from '../../database/entities/wallet.entity';
 import {
   WalletTransaction,
@@ -92,10 +93,14 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    void this.initializeSchemaAndCatalog();
+    void waitForInitialJehoSchemaMaintenance().then(() => this.initializeSchemaAndCatalog());
   }
 
-  private async initializeSchemaAndCatalog(): Promise<void> {
+  private initializeSchemaAndCatalog(): Promise<void> {
+    return enqueueJehoSchemaMaintenance(() => this.initializeSchemaAndCatalogUnlocked());
+  }
+
+  private async initializeSchemaAndCatalogUnlocked(): Promise<void> {
     const schemaRunner = this.dataSource.createQueryRunner();
     let schemaLockAcquired = false;
     try {
