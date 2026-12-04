@@ -76,13 +76,13 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
     }
 
     await runner.query("SET statement_timeout = '20s'");
-    // Read-only database-wide accounting. PostgreSQL's database size can include
-    // system catalogs, extension objects, TOAST, and other schemas; report each
-    // schema separately so the gap outside the JEHO application schema is visible.
-    // pg_total_relation_size includes table, indexes, and TOAST; do not add those
-    // components again when comparing against pg_database_size.
+    // Read-only database-wide accounting. Table totals include indexes and
+    // TOAST exactly once. Additional relation-kind and temp-file diagnostics help
+    // explain bytes not represented by ordinary table totals.
     const [databaseSize] = await runner.query(`
-      SELECT pg_database_size(current_database())::bigint AS database_bytes
+      SELECT
+        pg_database_size(current_database())::bigint AS database_bytes,
+        current_database() AS database_name
     `);
     const schemaSizes = await runner.query(`
       SELECT
@@ -99,12 +99,32 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
       GROUP BY n.nspname
       ORDER BY COALESCE(SUM(pg_total_relation_size(c.oid)), 0) DESC
     `);
+    const relkindSizes = await runner.query(`
+      SELECT
+        c.relkind,
+        COUNT(*)::int AS relation_count,
+        COALESCE(SUM(pg_relation_size(c.oid)), 0)::bigint AS main_fork_bytes
+      FROM pg_class c
+      WHERE c.relkind IN ('r', 'm', 't', 'i', 'I', 'S')
+        AND c.relfilenode <> 0
+      GROUP BY c.relkind
+      ORDER BY c.relkind
+    `);
+    const [tempActivity] = await runner.query(`
+      SELECT
+        COALESCE(temp_files, 0)::bigint AS temp_files,
+        COALESCE(temp_bytes, 0)::bigint AS temp_bytes_since_reset,
+        stats_reset
+      FROM pg_stat_database
+      WHERE datname = current_database()
+    `);
     const databaseBytes = Number(databaseSize?.database_bytes || 0);
     const schemaRelationBytes = (schemaSizes || []).reduce(
       (sum: number, row: Record<string, unknown>) => sum + Number(row.relation_bytes || 0),
       0,
     );
     console.log('[JEHO DB cleanup] Read-only database-wide storage breakdown:', JSON.stringify({
+      database: databaseSize?.database_name,
       databaseBytes,
       allSchemaRelationBytes: schemaRelationBytes,
       unaccountedBytes: Math.max(0, databaseBytes - schemaRelationBytes),
@@ -115,7 +135,34 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
         indexBytes: Number(row.index_bytes || 0),
         relationCount: Number(row.relation_count || 0),
       })),
+      relationKindsMainFork: (relkindSizes || []).map((row: Record<string, unknown>) => ({
+        kind: row.relkind,
+        count: Number(row.relation_count || 0),
+        bytes: Number(row.main_fork_bytes || 0),
+      })),
+      tempActivitySinceStatsReset: {
+        files: Number(tempActivity?.temp_files || 0),
+        bytes: Number(tempActivity?.temp_bytes_since_reset || 0),
+        statsReset: tempActivity?.stats_reset || null,
+      },
     }));
+
+    // Live temp-file listing may require pg_monitor/superuser privileges.
+    // It is strictly diagnostic and must never prevent cleanup from proceeding.
+    try {
+      const [liveTempFiles] = await runner.query(`
+        SELECT COUNT(*)::int AS file_count,
+               COALESCE(SUM(size), 0)::bigint AS file_bytes
+        FROM pg_ls_tmpdir()
+      `);
+      console.log('[JEHO DB cleanup] Read-only live temporary-file usage:', JSON.stringify({
+        files: Number(liveTempFiles?.file_count || 0),
+        bytes: Number(liveTempFiles?.file_bytes || 0),
+      }));
+    } catch (diagnosticError) {
+      console.log('[JEHO DB cleanup] Live temporary-file listing unavailable (diagnostic only):',
+        diagnosticError instanceof Error ? diagnosticError.message : String(diagnosticError));
+    }
 
     // Read-only size diagnostics identify the largest JEHO relations.
     // No row contents, account identifiers, or message bodies are read or logged.
