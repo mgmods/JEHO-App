@@ -45,6 +45,7 @@ export const ROUTE_MODULE = {
   'cp-settings': 'cpSettings',
   settings: 'settings',
   logs: 'logs',
+  'database-maintenance': 'settings',
   'policy-brochure': 'policyBrochure',
   'gender-verifications': 'genderVerifications',
   'staff-identity': 'settings',
