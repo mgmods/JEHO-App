@@ -84,31 +84,30 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
         pg_database_size(current_database())::bigint AS database_bytes,
         current_database() AS database_name
     `);
-    const schemaSizes = await runner.query(`
+    // Count each physical relation exactly once and include all PostgreSQL forks.
+    // Unlike pg_total_relation_size(table), this does not double-count indexes/toast
+    // when the query also enumerates those physical relations separately.
+    const relationStorage = await runner.query(`
       SELECT
         n.nspname AS schema_name,
-        COALESCE(SUM(pg_total_relation_size(c.oid)), 0)::bigint AS relation_bytes,
-        COALESCE(SUM(pg_relation_size(c.oid)), 0)::bigint AS heap_bytes,
-        COALESCE(SUM(pg_indexes_size(c.oid)), 0)::bigint AS index_bytes,
-        COUNT(*)::int AS relation_count
-      FROM pg_namespace n
-      LEFT JOIN pg_class c
-        ON c.relnamespace = n.oid
-       AND c.relkind IN ('r', 'm')
-      WHERE n.nspname NOT LIKE 'pg_toast%'
-      GROUP BY n.nspname
-      ORDER BY COALESCE(SUM(pg_total_relation_size(c.oid)), 0) DESC
-    `);
-    const relkindSizes = await runner.query(`
-      SELECT
-        c.relkind,
+        c.relkind AS relation_kind,
         COUNT(*)::int AS relation_count,
-        COALESCE(SUM(pg_relation_size(c.oid)), 0)::bigint AS main_fork_bytes
+        COALESCE(SUM(
+          pg_relation_size(c.oid, 'main')
+          + pg_relation_size(c.oid, 'fsm')
+          + pg_relation_size(c.oid, 'vm')
+          + pg_relation_size(c.oid, 'init')
+        ), 0)::bigint AS physical_bytes
       FROM pg_class c
-      WHERE c.relkind IN ('r', 'm', 't', 'i', 'I', 'S')
-        AND c.relfilenode <> 0
-      GROUP BY c.relkind
-      ORDER BY c.relkind
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE c.relkind IN ('r', 'm', 'i', 'I', 't', 'S')
+      GROUP BY n.nspname, c.relkind
+      ORDER BY SUM(
+        pg_relation_size(c.oid, 'main')
+        + pg_relation_size(c.oid, 'fsm')
+        + pg_relation_size(c.oid, 'vm')
+        + pg_relation_size(c.oid, 'init')
+      ) DESC
     `);
     const [tempActivity] = await runner.query(`
       SELECT
@@ -119,26 +118,20 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
       WHERE datname = current_database()
     `);
     const databaseBytes = Number(databaseSize?.database_bytes || 0);
-    const schemaRelationBytes = (schemaSizes || []).reduce(
-      (sum: number, row: Record<string, unknown>) => sum + Number(row.relation_bytes || 0),
+    const relationBytes = (relationStorage || []).reduce(
+      (sum: number, row: Record<string, unknown>) => sum + Number(row.physical_bytes || 0),
       0,
     );
-    console.log('[JEHO DB cleanup] Read-only database-wide storage breakdown:', JSON.stringify({
+    console.log('[JEHO DB cleanup] Read-only database-wide physical relation accounting:', JSON.stringify({
       database: databaseSize?.database_name,
       databaseBytes,
-      allSchemaRelationBytes: schemaRelationBytes,
-      unaccountedBytes: Math.max(0, databaseBytes - schemaRelationBytes),
-      schemas: (schemaSizes || []).map((row: Record<string, unknown>) => ({
+      allPhysicalRelationBytes: relationBytes,
+      databaseMinusPhysicalRelationsBytes: databaseBytes - relationBytes,
+      relationsBySchemaAndKind: (relationStorage || []).map((row: Record<string, unknown>) => ({
         schema: row.schema_name,
-        relationBytes: Number(row.relation_bytes || 0),
-        heapBytes: Number(row.heap_bytes || 0),
-        indexBytes: Number(row.index_bytes || 0),
-        relationCount: Number(row.relation_count || 0),
-      })),
-      relationKindsMainFork: (relkindSizes || []).map((row: Record<string, unknown>) => ({
-        kind: row.relkind,
+        kind: row.relation_kind,
         count: Number(row.relation_count || 0),
-        bytes: Number(row.main_fork_bytes || 0),
+        bytes: Number(row.physical_bytes || 0),
       })),
       tempActivitySinceStatsReset: {
         files: Number(tempActivity?.temp_files || 0),
