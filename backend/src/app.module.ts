@@ -62,6 +62,7 @@ import { ensureMomentsTables } from './database/moments-bootstrap';
 import { ensureUserProfileColumns } from './database/user-profile-bootstrap';
 import { PostgresLockMonitorService } from './database/postgres-lock-monitor.service';
 import { StagingDatabaseCleanupTask } from './database/staging-database-cleanup.task';
+import { markInitialJehoSchemaMaintenanceFinished } from './database/schema-maintenance-coordinator';
 
 const entityList = Object.values(entities).filter(
   (e) => typeof e === 'function',
@@ -505,6 +506,9 @@ const entityList = Object.values(entities).filter(
           } catch (error) {
             console.error('[JEHO-OWN DB] Background additive schema maintenance failed.', error instanceof Error ? error.message : String(error));
           } finally {
+            // Release feature-module schema bootstraps only after this first
+            // central pass has finished (successfully or with a bounded deferral).
+            markInitialJehoSchemaMaintenanceFinished();
             schemaMaintenanceRunning = false;
             if (!schemaMaintenanceComplete) {
               const retry = setTimeout(() => void runSchemaMaintenance(), 30_000);
