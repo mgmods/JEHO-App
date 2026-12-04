@@ -245,7 +245,7 @@ test('stale room leave from an old socket preserves the active socket microphone
     seatFreed: false,
     preservedSeat: true,
   });
-  assert.deepEqual(oldSocket.leaveCalls, ['room:room-1']);
+  assert.deepEqual(oldSocket.leaveCalls, ['room:room-1', 'rooms:all']);
   assert.ok(activeSocket.rooms.has('room:room-1'));
   assert.ok(activeSocket.data.roomProfiles['room-1']);
 });
