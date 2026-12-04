@@ -8,6 +8,9 @@ import { runStagingDatabaseCleanup } from './staging-database-cleanup';
  * and takes a PostgreSQL advisory lock before deleting any expired rows.
  */
 @Injectable()
+const CLEANUP_PROCESS_STARTED_AT = new Date().toISOString();
+let cleanupRunSequence = 0;
+
 export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(StagingDatabaseCleanupTask.name);
   private timer: NodeJS.Timeout | null = null;
@@ -46,6 +49,8 @@ export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy
   }
 
   private async runAndReschedule(): Promise<void> {
+    const runId = `${process.pid}-${++cleanupRunSequence}`;
+    this.logger.log(`Cleanup run starting: runId=${runId} pid=${process.pid} processStartedAt=${CLEANUP_PROCESS_STARTED_AT} uptimeSeconds=${Math.floor(process.uptime())}`);
     if (this.running) {
       this.logger.warn('Previous cleanup pass is still running; skipping overlapping run.');
       this.scheduleNextRun();
@@ -61,6 +66,7 @@ export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy
         error instanceof Error ? error.stack : String(error),
       );
     } finally {
+      this.logger.log(`Cleanup run finished: runId=${runId} pid=${process.pid}`);
       this.running = false;
       this.scheduleNextRun();
     }
