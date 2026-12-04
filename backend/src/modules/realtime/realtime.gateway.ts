@@ -767,7 +767,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     // A delayed room:leave from an old socket must not clear the seat owned by a
     // newer socket/session for the same account. A duplicate socket leave is not
     // a seat leave. Serialize with HTTP seat/mic mutations and re-check other room
-    // sockets while holding the same database locks.
+    // sockets while holding the same database locks, before any seat row is cleared.
     const cleanup = await this.roomSeats.manager.transaction(async (manager) => {
       await manager.query(
         'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
