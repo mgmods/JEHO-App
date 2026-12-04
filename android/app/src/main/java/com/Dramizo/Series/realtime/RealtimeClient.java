@@ -496,8 +496,7 @@ public class RealtimeClient {
     private final Emitter.Listener onDisconnect = args -> {
         String reason = args != null && args.length > 0 && args[0] != null
                 ? String.valueOf(args[0]) : "unknown";
-        Log.i(TAG, "Disconnected; reason=" + reason + "; automaticReconnect="
-                + (socket != null && socket.io() != null));
+        Log.i(TAG, "Disconnected; reason=" + reason);
         // Server-side Socket.IO room membership is lost on disconnect. Clear the
         // local cache so VoiceRoomActivity can re-join before sending room events.
         joinedRooms.clear();
