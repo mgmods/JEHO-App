@@ -95,6 +95,7 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
       LEFT JOIN pg_class c
         ON c.relnamespace = n.oid
        AND c.relkind IN ('r', 'm')
+      WHERE n.nspname NOT LIKE 'pg_toast%'
       GROUP BY n.nspname
       ORDER BY COALESCE(SUM(pg_total_relation_size(c.oid)), 0) DESC
     `);
