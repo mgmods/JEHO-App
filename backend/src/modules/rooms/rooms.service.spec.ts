@@ -445,3 +445,70 @@ test('room kick clears room access and sends a readable Arabic notice instead of
   assert.equal(events.find((event) => event.event === 'moderation:force_exit')?.payload.reason,
     'تم إخراجك من الغرفة بواسطة المشرف');
 });
+
+
+test('auto chat cleanup does not write or clear an empty room with a stale active host', async () => {
+  const room: any = {
+    id: 'empty-room',
+    chatAutoClearMinutes: 1,
+    chatClearedAt: new Date(Date.now() - 5 * 60_000),
+    activeHostId: 'former-host',
+    liveSessionStartedAt: new Date(Date.now() - 60 * 60_000),
+    status: 'open',
+  };
+  let updateCalls = 0;
+  let clearCalls = 0;
+  const service: any = Object.create(RoomsService.prototype);
+  service.roomsRepo = {
+    createQueryBuilder: () => {
+      const query: any = {
+        select: () => query,
+        where: () => query,
+        andWhere: () => query,
+        getMany: async () => [room],
+      };
+      return query;
+    },
+    update: async () => { updateCalls += 1; },
+  };
+  service.countLivePresence = async () => 0;
+  service.clearPublicChat = async () => { clearCalls += 1; };
+
+  await service.sweepAutoChatClearOnce();
+
+  assert.equal(updateCalls, 0);
+  assert.equal(clearCalls, 0);
+});
+
+test('auto chat cleanup still clears an occupied room after its configured interval', async () => {
+  const room: any = {
+    id: 'occupied-room',
+    chatAutoClearMinutes: 1,
+    chatClearedAt: new Date(Date.now() - 5 * 60_000),
+    activeHostId: 'host-1',
+    liveSessionStartedAt: new Date(Date.now() - 60 * 60_000),
+    status: 'open',
+  };
+  const clearCalls: any[] = [];
+  const service: any = Object.create(RoomsService.prototype);
+  service.roomsRepo = {
+    createQueryBuilder: () => {
+      const query: any = {
+        select: () => query,
+        where: () => query,
+        andWhere: () => query,
+        getMany: async () => [room],
+      };
+      return query;
+    },
+  };
+  service.countLivePresence = async () => 1;
+  service.clearPublicChat = async (...args: any[]) => { clearCalls.push(args); };
+
+  await service.sweepAutoChatClearOnce();
+
+  assert.equal(clearCalls.length, 1);
+  assert.equal(clearCalls[0][0], 'occupied-room');
+  assert.equal(clearCalls[0][1], 'host-1');
+  assert.equal(clearCalls[0][2]?.auto, true);
+});
