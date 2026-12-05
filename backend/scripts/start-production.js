@@ -138,6 +138,10 @@ async function provisionEmptyProductionSchemaIfRequested() {
         console.log('[JEHO-OWN startup] First-install provisioning already complete; no schema changes requested.');
         return false;
       }
+      if (schemaState.status == null && schemaState.hasUsersTable) {
+        console.warn('[JEHO-OWN startup] Provision marker row is missing, but the existing JEHO users table is present; preserving the database and skipping first-install seed.');
+        return false;
+      }
       if (schemaState.status !== 'running') {
         throw new Error('JEHO provisioning marker is invalid; refusing automatic schema changes.');
       }
@@ -262,9 +266,16 @@ async function databaseIsReady() {
     client = new Client({ ...connection, connectionTimeoutMillis: 8000, query_timeout: 10000 });
     await client.connect();
     const schemaState = await inspectJehoSchemaForProvisioning(client);
-    if (schemaState.markerExists && schemaState.status !== 'complete') {
+    if (
+      schemaState.markerExists &&
+      schemaState.status !== 'complete' &&
+      !(schemaState.status == null && schemaState.hasUsersTable)
+    ) {
       console.error('[JEHO-OWN startup] First-install provisioning is incomplete; refusing to start API.');
       return null;
+    }
+    if (schemaState.markerExists && schemaState.status == null && schemaState.hasUsersTable) {
+      console.warn('[JEHO-OWN startup] Ignoring an orphaned empty provision marker: established JEHO schema detected; no seed or data changes will run.');
     }
     const result = await client.query(
       "select exists (select 1 from information_schema.tables where table_schema='jeho_own' and table_name='users') as ready",
