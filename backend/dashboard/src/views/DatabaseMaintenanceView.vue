@@ -16,7 +16,7 @@
           <div class="fs-3 fw-bold mt-1">{{ overview?.safeCandidates?.expiredOtp ?? '—' }}</div>
         </div>
       </div>
-      <div class="col-6 col-md-4">
+      <div class="col-6 col-md-3">
         <div class="glass p-3 h-100">
           <div class="text-muted small">إشارات المقاعد المنتهية</div>
           <div class="fs-3 fw-bold mt-1">{{ overview?.safeCandidates?.expiredSeatSignals ?? '—' }}</div>
@@ -101,8 +101,10 @@
               <th class="text-start">الإجمالي</th>
               <th class="text-start">البيانات</th>
               <th class="text-start">الفهارس</th>
+              <th class="text-start">TOAST</th>
               <th class="text-start">الصفوف الحية / الميتة</th>
-              <th>آخر تنظيف تلقائي</th>
+              <th>آخر تنظيف / تحليل</th>
+              <th>إدخال / تحديث / حذف</th>
             </tr>
           </thead>
           <tbody>
@@ -111,11 +113,20 @@
               <td class="text-start">{{ formatBytes(row.bytes) }}</td>
               <td class="text-start">{{ formatBytes(row.tableBytes) }}</td>
               <td class="text-start">{{ formatBytes(row.indexBytes) }}</td>
+              <td class="text-start">{{ formatBytes(row.toastBytes) }}</td>
               <td class="text-start">
                 {{ Number(row.estimatedLiveRows || 0).toLocaleString('en-US') }}
                 <span class="text-muted">/ {{ Number(row.estimatedDeadRows || 0).toLocaleString('en-US') }}</span>
               </td>
-              <td>{{ row.lastAutovacuum ? new Date(row.lastAutovacuum).toLocaleString() : 'لم يسجل' }}</td>
+              <td>
+                <div>{{ row.lastAutovacuum ? new Date(row.lastAutovacuum).toLocaleString() : 'لم يسجل' }}</div>
+                <div class="small text-muted">تحليل: {{ row.lastAutoanalyze ? new Date(row.lastAutoanalyze).toLocaleString() : 'لم يسجل' }}</div>
+              </td>
+              <td class="small text-start">
+                {{ Number(row.insertedRows || 0).toLocaleString('en-US') }} /
+                {{ Number(row.updatedRows || 0).toLocaleString('en-US') }} /
+                {{ Number(row.deletedRows || 0).toLocaleString('en-US') }}
+              </td>
             </tr>
           </tbody>
         </table>
