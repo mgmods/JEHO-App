@@ -102,6 +102,17 @@
           <div class="small text-muted">{{ overview?.providerStorage?.note }}</div>
         </div></div>
       </div>
+      <div class="border rounded p-3 mt-3">
+        <h6 class="mb-2">جرد ملفات مجلد قاعدة البيانات</h6>
+        <div v-if="overview?.databaseFileInventory?.available" class="row g-2">
+          <div class="col-6 col-lg-3"><div class="small text-muted">إجمالي الملفات</div><div class="fw-bold">{{ Number(overview.databaseFileInventory.totalFiles || 0).toLocaleString('en-US') }}</div></div>
+          <div class="col-6 col-lg-3"><div class="small text-muted">ملفات بعناوين رقمية</div><div class="fw-bold">{{ Number(overview.databaseFileInventory.numericRelationFiles || 0).toLocaleString('en-US') }}</div></div>
+          <div class="col-6 col-lg-3"><div class="small text-muted">غير المطابق لفهارس العلاقات</div><div class="fw-bold">{{ Number(overview.databaseFileInventory.unmatchedNumericFiles || 0).toLocaleString('en-US') }}</div></div>
+          <div class="col-6 col-lg-3"><div class="small text-muted">حجم الملفات المرشحة</div><div class="fw-bold">{{ formatBytes(overview.databaseFileInventory.unmatchedNumericBytes) }}</div></div>
+        </div>
+        <div v-else class="small text-muted">مزود قاعدة البيانات لا يسمح حالياً بقراءة مجلد القاعدة من صلاحيات التطبيق. هذا لا يعني أن الملفات غير موجودة؛ نحتاج صلاحية قراءة من Ghaymah أو فحص دعمها.</div>
+        <div class="small text-muted mt-2">{{ overview?.databaseFileInventory?.note || overview?.databaseFileInventory?.reason }}</div>
+      </div>
     </section>
 
     <section class="glass p-3 mb-3">
