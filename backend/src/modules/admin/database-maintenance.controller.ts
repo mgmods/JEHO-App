@@ -108,6 +108,64 @@ export class DatabaseMaintenanceController {
       LIMIT 20
     `);
 
+    // Best-effort read-only scan of the current database's own directory.
+    // Numeric filenames that do not map to any catalog filenode are only
+    // reported as candidates; they are never deleted or treated as safe garbage.
+    let databaseFileInventory: any = {
+      available: false,
+      totalFiles: null,
+      numericRelationFiles: null,
+      unmatchedNumericFiles: null,
+      unmatchedNumericBytes: null,
+      reason: 'صلاحيات قراءة ملفات مجلد قاعدة البيانات غير متاحة من اتصال التطبيق.',
+    };
+    try {
+      const [inventory] = await this.dataSource.query(`
+        WITH db AS (
+          SELECT oid::text AS oid
+          FROM pg_database
+          WHERE datname = current_database()
+        ),
+        known_filenodes AS (
+          SELECT DISTINCT pg_relation_filenode(c.oid)::text AS filenode
+          FROM pg_class c
+          WHERE c.relkind IN ('r', 'm', 'i', 'S', 't')
+            AND pg_relation_filenode(c.oid) IS NOT NULL
+        ),
+        files AS (
+          SELECT f.filename,
+                 substring(f.filename from '^([0-9]+)') AS filenode,
+                 st.size::bigint AS bytes,
+                 st.isdir
+          FROM db
+          CROSS JOIN LATERAL pg_ls_dir('base/' || db.oid) AS f(filename)
+          CROSS JOIN LATERAL pg_stat_file('base/' || db.oid || '/' || f.filename, true) AS st
+        )
+        SELECT
+          COUNT(*) FILTER (WHERE NOT isdir)::bigint AS total_files,
+          COUNT(*) FILTER (WHERE NOT isdir AND filenode IS NOT NULL)::bigint AS numeric_relation_files,
+          COUNT(*) FILTER (
+            WHERE NOT isdir AND filenode IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM known_filenodes k WHERE k.filenode = files.filenode)
+          )::bigint AS unmatched_numeric_files,
+          COALESCE(SUM(bytes) FILTER (
+            WHERE NOT isdir AND filenode IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM known_filenodes k WHERE k.filenode = files.filenode)
+          ), 0)::bigint AS unmatched_numeric_bytes
+        FROM files
+      `);
+      databaseFileInventory = {
+        available: !!inventory,
+        totalFiles: Number(inventory?.total_files || 0),
+        numericRelationFiles: Number(inventory?.numeric_relation_files || 0),
+        unmatchedNumericFiles: Number(inventory?.unmatched_numeric_files || 0),
+        unmatchedNumericBytes: Number(inventory?.unmatched_numeric_bytes || 0),
+        note: 'الأسماء الرقمية غير المطابقة لفهارس العلاقات الحالية مرشّحات تحتاج مراجعة؛ لا تُحذف تلقائيًا.',
+      };
+    } catch {
+      // pg_ls_dir/pg_stat_file commonly require elevated managed-Postgres privileges.
+    }
+
     let walFiles: any = { available: false, fileCount: null, bytes: null, reason: 'صلاحية قراءة مجلد WAL غير متاحة من اتصال قاعدة البيانات.' };
     try {
       const [wal] = await this.dataSource.query(`
@@ -180,6 +238,7 @@ export class DatabaseMaintenanceController {
         heapBytes: Number(row.heap_bytes || 0),
         indexBytes: Number(row.index_bytes || 0),
       })),
+      databaseFileInventory,
       walDiagnostics: {
         files: walFiles,
         activity: walStats,
