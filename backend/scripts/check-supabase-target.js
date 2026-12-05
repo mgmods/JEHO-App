@@ -35,7 +35,7 @@ async function main() {
   }
 
   const directHostMatches = parsed.hostname === `db.${projectRef}.supabase.co`;
-  const poolerUserMatches = decodeURIComponent(parsed.username).startsWith(`postgres.${projectRef}`);
+  const poolerUserMatches = decodeURIComponent(parsed.username) === `postgres.${projectRef}`;
   if (!directHostMatches && !poolerUserMatches) {
     fail('Connection URL does not identify the expected project ref (direct host or project-scoped pooler username).');
     return;
