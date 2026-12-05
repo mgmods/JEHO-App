@@ -7,12 +7,12 @@ let cleanupRunSequence = 0;
 
 /**
  * Runs the guarded allow-listed JEHO database cleanup once per UTC day.
- * The cleanup function itself verifies current_database() === 'jeho-staging'
+ * The cleanup function itself verifies the configured database allow-list
  * and takes a PostgreSQL advisory lock before deleting any expired rows.
  */
 @Injectable()
 export class JehoDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(StagingDatabaseCleanupTask.name);
+  private readonly logger = new Logger(JehoDatabaseCleanupTask.name);
   private timer: NodeJS.Timeout | null = null;
   private running = false;
 
@@ -59,10 +59,10 @@ export class JehoDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy {
 
     this.running = true;
     try {
-      await runStagingDatabaseCleanup(this.dataSource);
+      await runJehoDatabaseCleanup(this.dataSource);
     } catch (error) {
       this.logger.error(
-        'Scheduled staging cleanup failed safely.',
+        'Scheduled JEHO database cleanup failed safely.',
         error instanceof Error ? error.stack : String(error),
       );
     } finally {
