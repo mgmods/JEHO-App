@@ -112,6 +112,7 @@ export class DatabaseMaintenanceController {
       LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
       WHERE n.nspname = 'jeho_own'
         AND c.relkind IN ('r', 'p')
+        AND NOT c.relispartition
         AND c.relname NOT IN ('admin_users', 'app_settings')
       ORDER BY pg_total_relation_size(c.oid) DESC
     `);
@@ -165,6 +166,32 @@ export class DatabaseMaintenanceController {
       `);
       if (!Array.isArray(tables) || tables.length === 0) {
         throw new BadRequestException('لم يتم العثور على جداول بيانات JEHO للحذف.');
+      }
+
+      // Never let TRUNCATE ... CASCADE reach preserved control tables or
+      // tables outside the application schema.
+      const [unsafeReference] = await runner.query(`
+        SELECT child_ns.nspname AS child_schema,
+               child.relname AS child_table,
+               parent.relname AS parent_table
+        FROM pg_constraint fk
+        JOIN pg_class child ON child.oid = fk.conrelid
+        JOIN pg_namespace child_ns ON child_ns.oid = child.relnamespace
+        JOIN pg_class parent ON parent.oid = fk.confrelid
+        JOIN pg_namespace parent_ns ON parent_ns.oid = parent.relnamespace
+        WHERE fk.contype = 'f'
+          AND parent_ns.nspname = 'jeho_own'
+          AND (
+            child_ns.nspname <> 'jeho_own'
+            OR parent.relname IN ('admin_users', 'app_settings')
+          )
+          AND child.relname NOT IN ('admin_users', 'app_settings')
+        LIMIT 1
+      `);
+      if (unsafeReference) {
+        throw new BadRequestException(
+          'أُوقف الحذف لحماية جدول مرتبط خارج نطاق التصفير أو جدول الإدارة والإعدادات. يلزم مراجعة العلاقة أولًا.',
+        );
       }
 
       const quotedTables = tables.map((row: any) =>
