@@ -1,16 +1,18 @@
 import { DataSource, QueryRunner } from 'typeorm';
 
 /**
- * Conservative retention cleanup for the JEHO staging database only.
+ * Conservative JEHO database maintenance. It works with any database name
+ * as long as the application schema is "jeho_own".
  *
- * Only rows whose own expiry timestamp has passed are eligible:
+ * Eligible cleanup only:
  * - OTP codes: expired for at least 7 days.
  * - Room seat requests/invites: expired for at least 1 day.
+ * - Daily task state keys: date-stamped keys older than 3 UTC days.
  *
  * Financial records, gifts, chat, notifications, users, rooms and moderation
- * history are intentionally never touched by this job.
+ * history are intentionally never touched by this job. VACUUM (not FULL) makes
+ * deleted space reusable inside PostgreSQL without taking an exclusive table lock.
  */
-const STAGING_DATABASE_NAME = 'jeho-staging';
 const CLEANUP_LOCK_NAMESPACE = 774211;
 const CLEANUP_LOCK_ID = 38;
 const BATCH_SIZE = 2000;
@@ -58,10 +60,8 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
       'SELECT current_database() AS database_name',
     );
 
-    if (database?.database_name !== STAGING_DATABASE_NAME) {
-      console.log(
-        `[JEHO DB cleanup] Skipped: connected database is "${database?.database_name || 'unknown'}", not "${STAGING_DATABASE_NAME}".`,
-      );
+    if (!database?.database_name) {
+      console.log('[JEHO DB maintenance] Skipped: PostgreSQL did not report a current database name.');
       return;
     }
 
@@ -71,7 +71,7 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
     );
     lockAcquired = lockRows?.[0]?.locked === true;
     if (!lockAcquired) {
-      console.log('[JEHO DB cleanup] Another instance owns the cleanup lock; skipping this pass.');
+      console.log('[JEHO DB maintenance] Another instance owns the cleanup lock; skipping this pass.');
       return;
     }
 
@@ -122,7 +122,7 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
       (sum: number, row: Record<string, unknown>) => sum + Number(row.physical_bytes || 0),
       0,
     );
-    console.log('[JEHO DB cleanup] Read-only database-wide physical relation accounting:', JSON.stringify({
+    console.log('[JEHO DB maintenance] Read-only database-wide physical relation accounting:', JSON.stringify({
       database: databaseSize?.database_name,
       databaseBytes,
       allPhysicalRelationBytes: relationBytes,
@@ -148,12 +148,12 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
                COALESCE(SUM(size), 0)::bigint AS file_bytes
         FROM pg_ls_tmpdir()
       `);
-      console.log('[JEHO DB cleanup] Read-only live temporary-file usage:', JSON.stringify({
+      console.log('[JEHO DB maintenance] Read-only live temporary-file usage:', JSON.stringify({
         files: Number(liveTempFiles?.file_count || 0),
         bytes: Number(liveTempFiles?.file_bytes || 0),
       }));
     } catch (diagnosticError) {
-      console.log('[JEHO DB cleanup] Live temporary-file listing unavailable (diagnostic only):',
+      console.log('[JEHO DB maintenance] Live temporary-file listing unavailable (diagnostic only):',
         diagnosticError instanceof Error ? diagnosticError.message : String(diagnosticError));
     }
 
@@ -174,7 +174,7 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
       ORDER BY pg_total_relation_size(c.oid) DESC
       LIMIT 10
     `);
-    console.log('[JEHO DB cleanup] Largest staging tables (read-only bytes/dead-row estimates):',
+    console.log('[JEHO DB maintenance] Largest JEHO tables (read-only bytes/dead-row estimates):',
       JSON.stringify((topTables || []).map((row: Record<string, unknown>) => ({
         table: row.table_name,
         totalBytes: Number(row.total_bytes || 0),
@@ -196,11 +196,18 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
           WHERE table_schema = 'jeho_own'
             AND table_name = 'room_seat_signals'
             AND column_name = 'expiresAt'
-        ) AS room_seat_signals_ready
+        ) AS room_seat_signals_ready,
+        EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'jeho_own'
+            AND table_name = 'app_settings'
+            AND column_name = 'key'
+        ) AS app_settings_ready
     `);
 
     let otpDeleted = 0;
     let signalsDeleted = 0;
+    let taskKeysDeleted = 0;
 
     if (tables?.otp_codes_ready === true) {
       otpDeleted = await deleteExpiredInBatches(
@@ -210,13 +217,99 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
         "INTERVAL '7 days'",
       );
     }
-    if (tables?.room_seat_signals_ready === true) {
+    if (tables?.room_seat_signals_ready === true || tables?.room_seat_signals_ready === 't') {
       signalsDeleted = await deleteExpiredInBatches(
         runner,
         'room_seat_signals',
         'expiresAt',
         "INTERVAL '1 day'",
       );
+    }
+
+    // Daily task state is stored as app_settings keys ending in YYYY-MM-DD.
+    // Keep a 3-day grace window for late UTC requests/retries, then delete only
+    // these exact known key families in bounded batches. Never match general
+    // app settings, task definitions, or non-date-scoped settings.
+    if (tables?.app_settings_ready === true || tables?.app_settings_ready === 't') {
+      for (let batch = 0; batch < MAX_BATCHES_PER_TABLE; batch += 1) {
+        const rows = await runner.query(
+          `WITH expired_keys AS (
+             SELECT ctid
+             FROM "jeho_own"."app_settings"
+             WHERE "key" ~ '^(task_claims|task_progress|chat_task_peers|chat_task_paid|chat_task_session|host_room_invite|host_room_invite_count|host_room_dwell)_.+_[0-9]{4}-[0-9]{2}-[0-9]{2}
+      await runner.query('VACUUM (ANALYZE) "jeho_own"."otp_codes"');
+    }
+    if (signalsDeleted > 0) {
+      await runner.query('VACUUM (ANALYZE) "jeho_own"."room_seat_signals"');
+    }
+    if (taskKeysDeleted > 0) {
+      await runner.query('VACUUM (ANALYZE) "jeho_own"."app_settings"');
+    }
+
+    console.log(
+      `[JEHO DB maintenance] Pass complete for database ${database.database_name}. Expired OTP rows removed: ${otpDeleted}; expired room-seat signals removed: ${signalsDeleted}; expired daily task keys removed: ${taskKeysDeleted}. VACUUM/ANALYZE runs only on tables changed in this pass; freed pages are reusable by PostgreSQL and are not guaranteed to shrink the provider's allocated volume.`,
+    );
+  } catch (error) {
+    console.error(
+      '[JEHO DB maintenance] Staging cleanup pass failed safely:',
+      error instanceof Error ? error.message : String(error),
+    );
+  } finally {
+    await runner.query('RESET statement_timeout').catch(() => undefined);
+    if (lockAcquired) {
+      await runner
+        .query('SELECT pg_advisory_unlock($1, $2)', [
+          CLEANUP_LOCK_NAMESPACE,
+          CLEANUP_LOCK_ID,
+        ])
+        .catch(() => undefined);
+    }
+    await runner.release().catch(() => undefined);
+  }
+}
+
+               AND substring("key" from '([0-9]{4}-[0-9]{2}-[0-9]{2})
+      await runner.query('VACUUM (ANALYZE) "jeho_own"."otp_codes"');
+    }
+    if (signalsDeleted > 0) {
+      await runner.query('VACUUM (ANALYZE) "jeho_own"."room_seat_signals"');
+    }
+
+    console.log(
+      `[JEHO DB maintenance] Staging pass complete. Expired OTP rows removed: ${otpDeleted}; expired room-seat signals removed: ${signalsDeleted}. VACUUM/ANALYZE runs only on tables changed in this pass.`,
+    );
+  } catch (error) {
+    console.error(
+      '[JEHO DB maintenance] Staging cleanup pass failed safely:',
+      error instanceof Error ? error.message : String(error),
+    );
+  } finally {
+    await runner.query('RESET statement_timeout').catch(() => undefined);
+    if (lockAcquired) {
+      await runner
+        .query('SELECT pg_advisory_unlock($1, $2)', [
+          CLEANUP_LOCK_NAMESPACE,
+          CLEANUP_LOCK_ID,
+        ])
+        .catch(() => undefined);
+    }
+    await runner.release().catch(() => undefined);
+  }
+}
+)::date
+                   < ((now() AT TIME ZONE 'UTC')::date - 3)
+             ORDER BY "updatedAt" ASC
+             LIMIT ${BATCH_SIZE}
+           )
+           DELETE FROM "jeho_own"."app_settings" AS target
+           USING expired_keys
+           WHERE target.ctid = expired_keys.ctid
+           RETURNING 1`,
+        );
+        const deleted = Array.isArray(rows) ? rows.length : 0;
+        taskKeysDeleted += deleted;
+        if (deleted < BATCH_SIZE) break;
+      }
     }
 
     if (otpDeleted > 0) {
@@ -227,11 +320,11 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
     }
 
     console.log(
-      `[JEHO DB cleanup] Staging pass complete. Expired OTP rows removed: ${otpDeleted}; expired room-seat signals removed: ${signalsDeleted}. VACUUM/ANALYZE runs only on tables changed in this pass.`,
+      `[JEHO DB maintenance] Staging pass complete. Expired OTP rows removed: ${otpDeleted}; expired room-seat signals removed: ${signalsDeleted}. VACUUM/ANALYZE runs only on tables changed in this pass.`,
     );
   } catch (error) {
     console.error(
-      '[JEHO DB cleanup] Staging cleanup pass failed safely:',
+      '[JEHO DB maintenance] Staging cleanup pass failed safely:',
       error instanceof Error ? error.message : String(error),
     );
   } finally {
