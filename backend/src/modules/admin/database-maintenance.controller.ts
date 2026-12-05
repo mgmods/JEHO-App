@@ -161,6 +161,7 @@ export class DatabaseMaintenanceController {
         JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname = 'jeho_own'
           AND c.relkind IN ('r', 'p')
+          AND NOT c.relispartition
           AND c.relname NOT IN ('admin_users', 'app_settings')
         ORDER BY c.relname
       `);
