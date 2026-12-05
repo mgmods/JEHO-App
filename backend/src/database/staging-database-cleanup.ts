@@ -113,7 +113,7 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
     // missing half of the accounting: pg_database_size can include relation
     // files that are no longer represented by a live pg_class entry. Read-only.
     try {
-      const databaseFiles = await runner.query(`
+      const databaseFiles = await runner.query(\`
         WITH db AS (
           SELECT oid::text AS database_oid
           FROM pg_database
@@ -663,7 +663,7 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
           pg_filenode_relation(0::oid, filenode::oid)::text AS relation_name
         FROM files
         ORDER BY file_bytes DESC
-      `);
+      \`);
       const fileBytes = (databaseFiles || []).reduce(
         (sum: number, row: Record<string, unknown>) => sum + Number(row.file_bytes || 0),
         0,
