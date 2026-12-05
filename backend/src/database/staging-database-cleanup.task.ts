@@ -6,7 +6,7 @@ const CLEANUP_PROCESS_STARTED_AT = new Date().toISOString();
 let cleanupRunSequence = 0;
 
 /**
- * Runs the guarded staging-only cleanup once per UTC day.
+ * Runs guarded JEHO database maintenance once per UTC day.
  * The cleanup function itself verifies current_database() === 'jeho-staging'
  * and takes a PostgreSQL advisory lock before deleting any expired rows.
  */
@@ -22,7 +22,7 @@ export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy
     // Run one conservative pass shortly after startup, then continue daily.
     this.timer = setTimeout(() => void this.runAndReschedule(), 60_000);
     this.timer.unref?.();
-    this.logger.log('Initial staging cleanup scheduled 60 seconds after startup; daily runs follow at 03:20 UTC.');
+    this.logger.log('Initial JEHO database maintenance scheduled 60 seconds after startup; daily runs follow at 03:20 UTC.');
   }
 
   onModuleDestroy(): void {
@@ -62,7 +62,7 @@ export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy
       await runStagingDatabaseCleanup(this.dataSource);
     } catch (error) {
       this.logger.error(
-        'Scheduled staging cleanup failed safely.',
+        'Scheduled JEHO database maintenance failed safely.',
         error instanceof Error ? error.stack : String(error),
       );
     } finally {
