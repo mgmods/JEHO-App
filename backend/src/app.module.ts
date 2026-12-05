@@ -61,7 +61,7 @@ import { ensureVanityIdStyleColumns } from './database/vanity-id-style-bootstrap
 import { ensureMomentsTables } from './database/moments-bootstrap';
 import { ensureUserProfileColumns } from './database/user-profile-bootstrap';
 import { PostgresLockMonitorService } from './database/postgres-lock-monitor.service';
-import { StagingDatabaseCleanupTask } from './database/staging-database-cleanup.task';
+import { JehoDatabaseCleanupTask } from './database/staging-database-cleanup.task';
 import { markInitialJehoSchemaMaintenanceFinished } from './database/schema-maintenance-coordinator';
 
 const entityList = Object.values(entities).filter(
