@@ -1,4 +1,4 @@
-import { Controller, Get, Post, UseGuards, ServiceUnavailableException, ForbiddenException } from '@nestjs/common';
+import { Body, Controller, Get, Post, UseGuards, ServiceUnavailableException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { DataSource } from 'typeorm';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -27,8 +27,8 @@ export class DatabaseMaintenanceController {
       SELECT current_database() AS database_name,
              pg_database_size(current_database())::bigint AS database_bytes
     `);
-    if (db?.database_name !== 'jeho-staging') {
-      throw new ForbiddenException('Database maintenance is restricted to jeho-staging.');
+    if (!['jeho-staging', 'jeho-mg'].includes(String(db?.database_name || ''))) {
+      throw new ForbiddenException('Database maintenance is restricted to approved JEHO databases.');
     }
     const tables = await this.dataSource.query(`
       SELECT c.relname AS table_name,
@@ -94,4 +94,138 @@ export class DatabaseMaintenanceController {
       throw new ServiceUnavailableException('تعذر تنفيذ التنظيف. لم يتم تنفيذ حذف خارج نطاق السياسة الآمنة.');
     }
   }
+
+  @Get('reset-preview')
+  @ApiOperation({ summary: 'Preview the full JEHO application-data reset scope' })
+  async resetPreview(@CurrentUser() actor: any) {
+    this.assertSuperAdmin(actor);
+    const [db] = await this.dataSource.query(`
+      SELECT current_database() AS database_name,
+             pg_database_size(current_database())::bigint AS database_bytes
+    `);
+    if (String(db?.database_name || '') !== 'jeho-mg') {
+      throw new ForbiddenException('Full reset preview is restricted to the approved jeho-mg database.');
+    }
+    const tables = await this.dataSource.query(`
+      SELECT c.relname AS table_name,
+             COALESCE(s.n_live_tup, 0)::bigint AS estimated_rows,
+             pg_total_relation_size(c.oid)::bigint AS total_bytes
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
+      WHERE n.nspname = 'jeho_own'
+        AND c.relkind IN ('r', 'p')
+        AND NOT c.relispartition
+        AND c.relname NOT IN ('admin_users', 'app_settings')
+      ORDER BY pg_total_relation_size(c.oid) DESC
+    `);
+    return {
+      database: db.database_name,
+      databaseBytes: Number(db.database_bytes || 0),
+      tableCount: tables.length,
+      estimatedRows: tables.reduce((sum: number, row: any) => sum + Number(row.estimated_rows || 0), 0),
+      tables: tables.map((row: any) => ({
+        name: String(row.table_name),
+        estimatedRows: Number(row.estimated_rows || 0),
+        bytes: Number(row.total_bytes || 0),
+      })),
+      preservedTables: ['admin_users (للحفاظ على دخول لوحة الإدارة)', 'app_settings (للحفاظ على إعدادات تشغيل التطبيق)'],
+      warning: 'سيتم حذف جميع الصفوف من جداول بيانات JEHO الأخرى مع إعادة تسلسل المعرفات. لا يمكن التراجع عن العملية.',
+    };
+  }
+
+  @Post('reset')
+  @ApiOperation({ summary: 'Destructively reset all JEHO application data while preserving admin access and app settings' })
+  async reset(@CurrentUser() actor: any, @Body() body: any) {
+    this.assertSuperAdmin(actor);
+    const expectedDatabase = String(body?.expectedDatabase || '').trim();
+    const confirmation = String(body?.confirmation || '').trim();
+    if (!expectedDatabase || confirmation !== 'امسح كل بيانات JEHO') {
+      throw new BadRequestException('اكتب اسم قاعدة البيانات وعبارة التأكيد المطلوبة حرفيًا.');
+    }
+
+    const runner = this.dataSource.createQueryRunner();
+    try {
+      await runner.connect();
+      await runner.startTransaction();
+      await runner.query("SET LOCAL lock_timeout = '5s'");
+      await runner.query("SET LOCAL statement_timeout = '120s'");
+      const [db] = await runner.query(`
+        SELECT current_database() AS database_name,
+               pg_database_size(current_database())::bigint AS database_bytes
+      `);
+      if (String(db?.database_name || '') !== 'jeho-mg') {
+        throw new ForbiddenException('Full reset is restricted to the approved jeho-mg database.');
+      }
+      if (String(db?.database_name || '') !== expectedDatabase) {
+        throw new BadRequestException('اسم قاعدة البيانات لا يطابق الاتصال الحالي؛ تم إلغاء الحذف.');
+      }
+
+      const tables = await runner.query(`
+        SELECT c.relname AS table_name
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'jeho_own'
+          AND c.relkind IN ('r', 'p')
+          AND NOT c.relispartition
+          AND c.relname NOT IN ('admin_users', 'app_settings')
+        ORDER BY c.relname
+      `);
+      if (!Array.isArray(tables) || tables.length === 0) {
+        throw new BadRequestException('لم يتم العثور على جداول بيانات JEHO للحذف.');
+      }
+
+      // Never let TRUNCATE ... CASCADE reach preserved control tables or
+      // tables outside the application schema.
+      const [unsafeReference] = await runner.query(`
+        SELECT child_ns.nspname AS child_schema,
+               child.relname AS child_table,
+               parent.relname AS parent_table
+        FROM pg_constraint fk
+        JOIN pg_class child ON child.oid = fk.conrelid
+        JOIN pg_namespace child_ns ON child_ns.oid = child.relnamespace
+        JOIN pg_class parent ON parent.oid = fk.confrelid
+        JOIN pg_namespace parent_ns ON parent_ns.oid = parent.relnamespace
+        WHERE fk.contype = 'f'
+          AND parent_ns.nspname = 'jeho_own'
+          AND (
+            child_ns.nspname <> 'jeho_own'
+            OR parent.relname IN ('admin_users', 'app_settings')
+          )
+          AND child.relname NOT IN ('admin_users', 'app_settings')
+        LIMIT 1
+      `);
+      if (unsafeReference) {
+        throw new BadRequestException(
+          'أُوقف الحذف لحماية جدول مرتبط خارج نطاق التصفير أو جدول الإدارة والإعدادات. يلزم مراجعة العلاقة أولًا.',
+        );
+      }
+
+      const quotedTables = tables.map((row: any) =>
+        '"jeho_own"."' + String(row.table_name).replace(/"/g, '""') + '"',
+      );
+      await runner.query(`TRUNCATE TABLE ${quotedTables.join(', ')} RESTART IDENTITY CASCADE`);
+      await runner.commitTransaction();
+
+      const [after] = await this.dataSource.query(`
+        SELECT pg_database_size(current_database())::bigint AS database_bytes
+      `);
+      return {
+        ok: true,
+        database: db.database_name,
+        truncatedTables: tables.length,
+        preservedTables: ['admin_users', 'app_settings'],
+        databaseBytesBefore: Number(db.database_bytes || 0),
+        databaseBytesAfter: Number(after?.database_bytes || 0),
+        note: 'تم تصفير صفوف جداول بيانات JEHO. قد لا ينخفض الحجم الفيزيائي فورًا؛ PostgreSQL قد يعيد استخدام المساحة المحررة بدل إرجاعها لنظام التخزين.',
+      };
+    } catch (error) {
+      if (runner.isTransactionActive) await runner.rollbackTransaction().catch(() => undefined);
+      if (error instanceof BadRequestException || error instanceof ForbiddenException) throw error;
+      throw new ServiceUnavailableException('فشل تصفير قاعدة البيانات وتم التراجع عن العملية.');
+    } finally {
+      await runner.release().catch(() => undefined);
+    }
+  }
+
 }

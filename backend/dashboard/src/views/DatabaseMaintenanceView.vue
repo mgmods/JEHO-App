@@ -41,6 +41,47 @@
       <div class="alert alert-info mb-0 small">لا يتم حذف الحسابات أو الأرصدة أو المعاملات أو الهدايا أو المحادثات أو الإشعارات. هذا الإجراء لا يوقف عمليات التطبيق عند بلوغ 500 ميغا.</div>
     </section>
 
+
+    <section class="glass p-3 mb-3 border border-danger">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <div>
+          <h5 class="mb-1 text-danger">تصفير بيانات قاعدة البيانات بالكامل</h5>
+          <p class="text-muted small mb-0">يمسح بيانات JEHO من الجداول مع إبقاء بنية الجداول ودخول الإدارة وإعدادات التطبيق.</p>
+        </div>
+        <button class="btn btn-outline-danger" type="button" :disabled="resetLoading || resetRunning" @click="loadResetPreview">
+          {{ resetLoading ? 'جارٍ فحص الجداول…' : 'فحص ما سيتم حذفه' }}
+        </button>
+      </div>
+      <div v-if="resetPreview" class="alert alert-warning small">
+        <div><strong>قاعدة البيانات:</strong> {{ resetPreview.database }}</div>
+        <div><strong>الجداول التي ستُصفّر:</strong> {{ resetPreview.tableCount }}</div>
+        <div><strong>عدد الصفوف التقديري:</strong> {{ Number(resetPreview.estimatedRows || 0).toLocaleString('en-US') }}</div>
+        <div><strong>الحجم الحالي:</strong> {{ formatBytes(resetPreview.databaseBytes) }}</div>
+        <div class="mt-1">المحفوظ: حسابات دخول الإدارة وإعدادات التطبيق فقط. بقية بيانات التطبيق ستُحذف نهائيًا.</div>
+      </div>
+      <div v-if="resetPreview" class="row g-2">
+        <div class="col-12">
+          <label class="form-label small">اكتب اسم قاعدة البيانات كما يظهر أعلاه</label>
+          <input v-model="expectedDatabase" class="form-control" autocomplete="off" :placeholder="resetPreview.database">
+        </div>
+        <div class="col-12">
+          <label class="form-label small">اكتب عبارة التأكيد حرفيًا: امسح كل بيانات JEHO</label>
+          <input v-model="resetConfirmation" class="form-control" autocomplete="off" placeholder="امسح كل بيانات JEHO">
+        </div>
+        <div class="col-12">
+          <button class="btn btn-danger w-100" type="button" :disabled="resetRunning || expectedDatabase.trim() !== resetPreview.database || resetConfirmation.trim() !== 'امسح كل بيانات JEHO'" @click="resetDatabase">
+            <span v-if="resetRunning" class="spinner-border spinner-border-sm ms-1"></span>
+            {{ resetRunning ? 'جارٍ تصفير البيانات…' : 'حذف جميع بيانات JEHO الآن' }}
+          </button>
+        </div>
+      </div>
+      <div v-if="resetResult" class="alert alert-success small mt-2 mb-0">
+        تم تصفير {{ resetResult.truncatedTables }} جدولًا. الحجم بعد العملية: {{ formatBytes(resetResult.databaseBytesAfter) }}.
+        <div>{{ resetResult.note }}</div>
+      </div>
+      <div class="small text-muted mt-2">ملاحظة: قد لا ينخفض حجم التخزين الفيزيائي مباشرة؛ PostgreSQL قد يعيد استخدام المساحة المحررة. لا يتم حذف إعدادات Ghaymah أو ملفات التخزين الخارجية.</div>
+    </section>
+
     <section class="glass p-3">
       <h5 class="mb-3">أكبر الجداول</h5>
       <div v-if="loading" class="text-muted small">جارٍ قراءة الأحجام…</div>
@@ -69,6 +110,12 @@ const overview = ref(null)
 const loading = ref(false)
 const cleaning = ref(false)
 const error = ref('')
+const resetPreview = ref(null)
+const resetLoading = ref(false)
+const resetRunning = ref(false)
+const expectedDatabase = ref('')
+const resetConfirmation = ref('')
+const resetResult = ref(null)
 const hasCandidates = computed(() =>
   Number(overview.value?.safeCandidates?.expiredOtp || 0) > 0 ||
   Number(overview.value?.safeCandidates?.expiredSeatSignals || 0) > 0,
@@ -94,6 +141,44 @@ async function load() {
     return
   }
   overview.value = data?.data ?? data
+}
+
+
+async function loadResetPreview() {
+  resetLoading.value = true
+  resetResult.value = null
+  const { data, error: err } = await databaseMaintenanceApi.resetPreview()
+  resetLoading.value = false
+  if (err) {
+    toast().danger(err.message || 'تعذر فحص جداول قاعدة البيانات')
+    return
+  }
+  resetPreview.value = data?.data ?? data
+  expectedDatabase.value = ''
+  resetConfirmation.value = ''
+}
+
+async function resetDatabase() {
+  if (!resetPreview.value || expectedDatabase.value.trim() !== resetPreview.value.database ||
+      resetConfirmation.value.trim() !== 'امسح كل بيانات JEHO') return
+  if (!window.confirm('تحذير نهائي: سيتم حذف بيانات المستخدمين والغرف والهدايا والأرصدة والمعاملات والمحادثات وكل بيانات JEHO، ولا يمكن التراجع. هل تؤكد؟')) return
+  resetRunning.value = true
+  resetResult.value = null
+  const { data, error: err } = await databaseMaintenanceApi.reset({
+    expectedDatabase: expectedDatabase.value.trim(),
+    confirmation: resetConfirmation.value.trim(),
+  })
+  resetRunning.value = false
+  if (err) {
+    toast().danger(err.message || 'فشل تصفير قاعدة البيانات')
+    return
+  }
+  resetResult.value = data?.data ?? data
+  toast().success('اكتمل تصفير بيانات قاعدة JEHO')
+  expectedDatabase.value = ''
+  resetConfirmation.value = ''
+  await load()
+  await loadResetPreview()
 }
 
 async function cleanup() {
