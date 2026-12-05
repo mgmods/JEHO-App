@@ -23,9 +23,17 @@ async function inspectJehoSchemaForProvisioning(client) {
       'SELECT status FROM "jeho_own"."__jeho_provision_state" WHERE id = 1',
     );
     const stateRows = resultRows(stateResult);
+    const usersResult = await client.query(
+      `SELECT to_regclass('"jeho_own"."users"') IS NOT NULL AS exists`,
+    );
+    const usersRows = resultRows(usersResult);
     return {
       markerExists: true,
       status: stateRows[0]?.status || null,
+      // A missing marker row is recoverable only when the established JEHO
+      // users table already exists. This prevents an accidental first-install
+      // seed against a live/partially provisioned schema.
+      hasUsersTable: Boolean(usersRows[0]?.exists),
       isEmpty: false,
       relations: null,
       customTypes: null,
