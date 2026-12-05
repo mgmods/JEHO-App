@@ -236,12 +236,14 @@ export class DatabaseMaintenanceController {
         JOIN pg_class parent ON parent.oid = fk.confrelid
         JOIN pg_namespace parent_ns ON parent_ns.oid = parent.relnamespace
         WHERE fk.contype = 'f'
+          -- The reset truncates every JEHO table except the two control tables.
+          -- Abort if a table outside that deletion set depends on a table being truncated.
           AND parent_ns.nspname = 'jeho_own'
+          AND parent.relname NOT IN ('admin_users', 'app_settings')
           AND (
             child_ns.nspname <> 'jeho_own'
-            OR parent.relname IN ('admin_users', 'app_settings')
+            OR child.relname IN ('admin_users', 'app_settings')
           )
-          AND child.relname NOT IN ('admin_users', 'app_settings')
         LIMIT 1
       `);
       if (unsafeReference) {
