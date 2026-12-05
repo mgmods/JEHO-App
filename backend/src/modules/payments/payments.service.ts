@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import Stripe from 'stripe';
 import * as crypto from 'crypto';
 import { GoogleAuth } from 'google-auth-library';
@@ -1347,7 +1347,7 @@ export class PaymentsService {
     await this.webhookEventsRepo.save(
       this.webhookEventsRepo.create({
         provider: 'fourthwall',
-        eventId: String(event?.id || `${type}-${Date.now()}`),
+        eventId: String(event?.id || `fallback-${type || 'unknown'}-${crypto.createHash('sha256').update(JSON.stringify(event)).digest('hex').slice(0, 48)}`),
         eventType: type || 'unknown',
         payload: event,
       } as any),
@@ -2066,14 +2066,26 @@ export class PaymentsService {
 
     const pendingOrders = await qb.orderBy('o.updatedAt', 'DESC').getMany();
     const now = Date.now();
-    for (const stale of pendingOrders) {
-      if (stale.expiresAt && stale.expiresAt.getTime() <= now) {
-        stale.status = RechargeStatus.CANCELLED;
-        await this.ordersRepo.save(stale);
+    const expiredOrders = pendingOrders.filter(
+      (order) => order.expiresAt && order.expiresAt.getTime() <= now,
+    );
+    if (expiredOrders.length) {
+      // Expire the selected pending orders in one guarded UPDATE instead of
+      // issuing one UPDATE per order during every reconciliation cycle.
+      await this.ordersRepo.update(
+        {
+          id: In(expiredOrders.map((order) => order.id)),
+          provider: PaymentProvider.BINANCE_WALLET,
+          status: RechargeStatus.PENDING,
+        },
+        { status: RechargeStatus.CANCELLED },
+      );
+      for (const expired of expiredOrders) {
+        expired.status = RechargeStatus.CANCELLED;
       }
     }
     const livePending = pendingOrders.filter(
-      (o) => o.status === RechargeStatus.PENDING,
+      (order) => order.status === RechargeStatus.PENDING,
     );
     const startTime = Date.now() - 48 * 60 * 60 * 1000;
     const history = await client.getDepositHistory(BINANCE_WALLET_COIN, startTime, 100);
@@ -2085,6 +2097,31 @@ export class PaymentsService {
     }
 
     const deposits = history.data || [];
+    // Resolve all previously credited transaction IDs in one query. The old
+    // per-deposit lookup multiplied database round-trips by the history size.
+    const candidateTxIds = [...new Set(
+      deposits
+        .filter((deposit) =>
+          Number(deposit.status ?? 0) === 1 &&
+          !!String(deposit.txId || '') &&
+          Number(deposit.amount || 0) > 0,
+        )
+        .map((deposit) => String(deposit.txId || '')),
+    )];
+    const alreadyCreditedRows = candidateTxIds.length
+      ? await this.ordersRepo.find({
+          where: {
+            provider: PaymentProvider.BINANCE_WALLET,
+            providerPaymentId: In(candidateTxIds),
+            status: RechargeStatus.COMPLETED,
+          },
+          select: ['providerPaymentId'],
+        })
+      : [];
+    const alreadyCreditedTxIds = new Set(
+      alreadyCreditedRows.map((order) => String(order.providerPaymentId || '')),
+    );
+
     let processed = 0;
     const matched: Array<Record<string, unknown>> = [];
     const orphans: Array<Record<string, unknown>> = [];
@@ -2098,14 +2135,7 @@ export class PaymentsService {
 
       if (status !== 1 || !txId || amount <= 0) continue;
 
-      const alreadyUsed = await this.ordersRepo.findOne({
-        where: {
-          provider: PaymentProvider.BINANCE_WALLET,
-          providerPaymentId: txId,
-          status: RechargeStatus.COMPLETED,
-        },
-      });
-      if (alreadyUsed) continue;
+      if (alreadyCreditedTxIds.has(txId)) continue;
 
       const candidates = remainingPending.filter((order) => {
         const payload = (order.providerPayload || {}) as Record<string, unknown>;
@@ -2148,6 +2178,9 @@ export class PaymentsService {
       try {
         await this.walletService.completeRecharge(order.id, txId);
         processed += 1;
+        // Prevent a repeated txId in the same Binance response from being
+        // matched to another pending order before the next reconciliation.
+        alreadyCreditedTxIds.add(txId);
         matched.push({
           orderId: order.id,
           userId: order.userId,

@@ -260,8 +260,10 @@ export class AdvertisementsService implements OnModuleInit, OnModuleDestroy {
 
     const existing = await this.ads.findOne({where:{idempotencyKey:key}});
     if (existing) {
-      await this.recordRejected(userId, text, 'duplicate', 'محاولة إرسال مكررة بنفس معرّف الطلب');
-      if (existing.senderId !== userId || existing.text !== text) throw new ConflictException('معرّف الطلب مستخدم مسبقاً مع بيانات مختلفة');
+      if (existing.senderId !== userId || existing.text !== text) {
+        await this.recordRejected(userId, text, 'duplicate', 'معرّف الطلب مستخدم مسبقاً مع بيانات مختلفة');
+        throw new ConflictException('معرّف الطلب مستخدم مسبقاً مع بيانات مختلفة');
+      }
       let remaining: any = null;
       try { remaining = await this.remainingForUser(userId); }
       catch (quotaError) { this.log.warn('Duplicate advertisement confirmed but quota refresh failed: ' + String((quotaError as any)?.message || quotaError)); }
@@ -286,8 +288,10 @@ export class AdvertisementsService implements OnModuleInit, OnModuleDestroy {
       const duplicate = await qr.manager.findOne(Advertisement,{where:{idempotencyKey:key}});
       if (duplicate) {
         await qr.commitTransaction();
-        await this.recordRejected(userId, text, 'duplicate', 'محاولة إرسال مكررة بنفس معرّف الطلب');
-        if (duplicate.senderId !== userId || duplicate.text !== text) throw new ConflictException('معرّف الطلب مستخدم مسبقاً مع بيانات مختلفة');
+        if (duplicate.senderId !== userId || duplicate.text !== text) {
+          await this.recordRejected(userId, text, 'duplicate', 'معرّف الطلب مستخدم مسبقاً مع بيانات مختلفة');
+          throw new ConflictException('معرّف الطلب مستخدم مسبقاً مع بيانات مختلفة');
+        }
         let remaining: any = null;
         try { remaining = await this.remainingForUser(userId); }
         catch (quotaError) { this.log.warn('Duplicate advertisement confirmed but quota refresh failed: ' + String((quotaError as any)?.message || quotaError)); }

@@ -2896,6 +2896,15 @@ export class RoomsService implements OnModuleInit, OnModuleDestroy {
     for (const room of rooms) {
       const minutes = this.normalizeChatAutoClearMinutes(room.chatAutoClearMinutes);
       if (minutes <= 0) continue;
+
+      // A room may remain marked OPEN with a stale activeHostId after everyone
+      // has left. Do not stamp chatClearedAt or save the room in that state:
+      // repeated idle writes create avoidable PostgreSQL dead tuples and WAL.
+      // Presence uses the same seats + live session grants + viewer count
+      // definition as the room empty-state lifecycle.
+      const livePresence = await this.countLivePresence(room.id);
+      if (livePresence <= 0) continue;
+
       const base = room.chatClearedAt
         ? room.chatClearedAt.getTime()
         : room.liveSessionStartedAt
