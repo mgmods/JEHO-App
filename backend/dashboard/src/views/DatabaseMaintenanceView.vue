@@ -3,14 +3,14 @@
     <PageHeader title="صيانة قاعدة البيانات" subtitle="مراجعة الحجم وتنظيف السجلات المؤقتة المنتهية فقط" />
     <div v-if="error" class="alert alert-warning">{{ error }}</div>
     <div class="row g-3 mb-3">
-      <div class="col-12 col-md-4">
+      <div class="col-12 col-md-3">
         <div class="glass p-3 h-100">
           <div class="text-muted small">حجم قاعدة البيانات الفعلي</div>
           <div class="fs-3 fw-bold mt-1">{{ formatBytes(overview?.databaseBytes || 0) }}</div>
           <div class="small text-muted">{{ overview?.database || '—' }}</div>
         </div>
       </div>
-      <div class="col-6 col-md-4">
+      <div class="col-6 col-md-3">
         <div class="glass p-3 h-100">
           <div class="text-muted small">رموز OTP المنتهية</div>
           <div class="fs-3 fw-bold mt-1">{{ overview?.safeCandidates?.expiredOtp ?? '—' }}</div>
@@ -20,6 +20,13 @@
         <div class="glass p-3 h-100">
           <div class="text-muted small">إشارات المقاعد المنتهية</div>
           <div class="fs-3 fw-bold mt-1">{{ overview?.safeCandidates?.expiredSeatSignals ?? '—' }}</div>
+        </div>
+      </div>
+      <div class="col-6 col-md-3">
+        <div class="glass p-3 h-100">
+          <div class="text-muted small">حجم مخطط JEHO / الصفوف الميتة</div>
+          <div class="fs-4 fw-bold mt-1">{{ formatBytes(overview?.storageDiagnostics?.schemaBytes || 0) }}</div>
+          <div class="small text-muted">ميتة تقديرياً: {{ Number(overview?.storageDiagnostics?.estimatedDeadRows || 0).toLocaleString('en-US') }}</div>
         </div>
       </div>
     </div>
@@ -88,13 +95,37 @@
       <div v-else-if="!overview?.largestTables?.length" class="text-muted small">لا توجد بيانات لعرضها.</div>
       <div v-else class="table-responsive">
         <table class="table table-sm align-middle mb-0">
-          <thead><tr><th>الجدول</th><th class="text-start">الحجم</th></tr></thead>
+          <thead>
+            <tr>
+              <th>الجدول</th>
+              <th class="text-start">الإجمالي</th>
+              <th class="text-start">البيانات</th>
+              <th class="text-start">الفهارس</th>
+              <th class="text-start">الصفوف الحية / الميتة</th>
+              <th>آخر تنظيف تلقائي</th>
+            </tr>
+          </thead>
           <tbody>
             <tr v-for="row in overview.largestTables" :key="row.name">
-              <td>{{ row.name }}</td><td class="text-start">{{ formatBytes(row.bytes) }}</td>
+              <td>{{ row.name }}</td>
+              <td class="text-start">{{ formatBytes(row.bytes) }}</td>
+              <td class="text-start">{{ formatBytes(row.tableBytes) }}</td>
+              <td class="text-start">{{ formatBytes(row.indexBytes) }}</td>
+              <td class="text-start">
+                {{ Number(row.estimatedLiveRows || 0).toLocaleString('en-US') }}
+                <span class="text-muted">/ {{ Number(row.estimatedDeadRows || 0).toLocaleString('en-US') }}</span>
+              </td>
+              <td>{{ row.lastAutovacuum ? new Date(row.lastAutovacuum).toLocaleString() : 'لم يسجل' }}</td>
             </tr>
           </tbody>
         </table>
+      </div>
+      <div v-if="overview?.storageDiagnostics" class="small text-muted mt-3">
+        مجموع أحجام مخطط JEHO: {{ formatBytes(overview.storageDiagnostics.schemaBytes) }}.
+        الفرق عن حجم القاعدة: {{ formatBytes(overview.storageDiagnostics.databaseMinusSchemaBytes) }}.
+        الملفات المؤقتة منذ آخر تصفير للإحصاءات: {{ Number(overview.storageDiagnostics.temporaryFilesSinceStatsReset || 0).toLocaleString('en-US') }}
+        ({{ formatBytes(overview.storageDiagnostics.temporaryBytesSinceStatsReset || 0) }}).
+        آخر إعادة ضبط للإحصاءات: {{ overview.storageDiagnostics.statisticsResetAt ? new Date(overview.storageDiagnostics.statisticsResetAt).toLocaleString() : 'غير متاح' }}.
       </div>
     </section>
   </div>
