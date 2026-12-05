@@ -103,8 +103,8 @@ export class DatabaseMaintenanceController {
       SELECT current_database() AS database_name,
              pg_database_size(current_database())::bigint AS database_bytes
     `);
-    if (String(db?.database_name || '') !== 'jeho-mg') {
-      throw new ForbiddenException('Full reset preview is restricted to the approved jeho-mg database.');
+    if (String(db?.database_name || '') !== 'jeho-staging') {
+      throw new ForbiddenException('Full reset preview is restricted to the approved legacy jeho-staging database.');
     }
     const tables = await this.dataSource.query(`
       SELECT c.relname AS table_name,
@@ -154,8 +154,8 @@ export class DatabaseMaintenanceController {
         SELECT current_database() AS database_name,
                pg_database_size(current_database())::bigint AS database_bytes
       `);
-      if (String(db?.database_name || '') !== 'jeho-mg') {
-        throw new ForbiddenException('Full reset is restricted to the approved jeho-mg database.');
+      if (String(db?.database_name || '') !== 'jeho-staging') {
+        throw new ForbiddenException('Full reset is restricted to the approved legacy jeho-staging database.');
       }
       if (String(db?.database_name || '') !== expectedDatabase) {
         throw new BadRequestException('اسم قاعدة البيانات لا يطابق الاتصال الحالي؛ تم إلغاء الحذف.');
