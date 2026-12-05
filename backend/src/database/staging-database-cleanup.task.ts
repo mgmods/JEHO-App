@@ -1,17 +1,17 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { runStagingDatabaseCleanup } from './staging-database-cleanup';
+import { runJehoDatabaseCleanup } from './staging-database-cleanup';
 
 const CLEANUP_PROCESS_STARTED_AT = new Date().toISOString();
 let cleanupRunSequence = 0;
 
 /**
- * Runs the guarded staging-only cleanup once per UTC day.
+ * Runs the guarded allow-listed JEHO database cleanup once per UTC day.
  * The cleanup function itself verifies current_database() === 'jeho-staging'
  * and takes a PostgreSQL advisory lock before deleting any expired rows.
  */
 @Injectable()
-export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy {
+export class JehoDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(StagingDatabaseCleanupTask.name);
   private timer: NodeJS.Timeout | null = null;
   private running = false;
@@ -22,7 +22,7 @@ export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy
     // Run one conservative pass shortly after startup, then continue daily.
     this.timer = setTimeout(() => void this.runAndReschedule(), 60_000);
     this.timer.unref?.();
-    this.logger.log('Initial staging cleanup scheduled 60 seconds after startup; daily runs follow at 03:20 UTC.');
+    this.logger.log('Initial JEHO database cleanup scheduled 60 seconds after startup; daily runs follow at 03:20 UTC.');
   }
 
   onModuleDestroy(): void {
