@@ -7,8 +7,7 @@ let cleanupRunSequence = 0;
 
 /**
  * Runs guarded JEHO database maintenance once per UTC day.
- * The cleanup function itself verifies current_database() === 'jeho-staging'
- * and takes a PostgreSQL advisory lock before deleting any expired rows.
+ * The maintenance function checks for the JEHO schema and takes a PostgreSQL advisory lock before deleting narrowly-scoped expired rows.
  */
 @Injectable()
 export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy {
