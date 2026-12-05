@@ -32,6 +32,79 @@
     </div>
 
     <section class="glass p-3 mb-3">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h5 class="mb-1">تشخيص المساحة على مستوى PostgreSQL</h5>
+          <p class="text-muted small mb-0">قراءة فقط — لا يحذف ملفات ولا يغيّر بيانات التطبيق.</p>
+        </div>
+        <span class="badge text-bg-info">فحص تفصيلي</span>
+      </div>
+      <div class="row g-2 mb-3">
+        <div class="col-6 col-lg-3"><div class="rounded p-3 bg-body-tertiary h-100">
+          <div class="small text-muted">حجم القاعدة</div><div class="fs-5 fw-bold">{{ formatBytes(overview?.physicalAccounting?.databaseBytes) }}</div>
+        </div></div>
+        <div class="col-6 col-lg-3"><div class="rounded p-3 bg-body-tertiary h-100">
+          <div class="small text-muted">العلاقات الفيزيائية</div><div class="fs-5 fw-bold">{{ formatBytes(overview?.physicalAccounting?.allRelationBytes) }}</div>
+        </div></div>
+        <div class="col-6 col-lg-3"><div class="rounded p-3 bg-body-tertiary h-100">
+          <div class="small text-muted">فرق المحاسبة</div><div class="fs-5 fw-bold">{{ formatBytes(overview?.physicalAccounting?.differenceBytes) }}</div>
+        </div></div>
+        <div class="col-6 col-lg-3"><div class="rounded p-3 bg-body-tertiary h-100">
+          <div class="small text-muted">WAL الحالي</div>
+          <div class="fs-5 fw-bold">{{ overview?.walDiagnostics?.files?.available ? formatBytes(overview.walDiagnostics.files.bytes) : 'غير متاح' }}</div>
+          <div class="small text-muted">{{ overview?.walDiagnostics?.files?.available ? overview.walDiagnostics.files.fileCount + ' ملف' : 'صلاحيات الاستضافة' }}</div>
+        </div></div>
+      </div>
+      <div class="alert alert-info small mb-3">
+        {{ overview?.physicalAccounting?.note }}
+        قياس حجم Volume الخاص بغيمة يحتاج بيانات من منصة الاستضافة، ولا يجوز اعتبار فرق المحاسبة مساحة قابلة للحذف.
+      </div>
+      <div class="row g-3">
+        <div class="col-12 col-xl-6">
+          <h6 class="mb-2">توزيع المساحة حسب المخطط</h6>
+          <div v-if="!overview?.schemaBreakdown?.length" class="text-muted small">لا توجد بيانات مخططات.</div>
+          <div v-else class="table-responsive"><table class="table table-sm align-middle">
+            <thead><tr><th>المخطط</th><th>العلاقات</th><th class="text-start">الحجم</th></tr></thead>
+            <tbody><tr v-for="row in overview.schemaBreakdown" :key="row.schema">
+              <td>{{ row.schema }}</td><td>{{ row.relationCount }}</td><td class="text-start">{{ formatBytes(row.bytes) }}</td>
+            </tr></tbody>
+          </table></div>
+        </div>
+        <div class="col-12 col-xl-6">
+          <h6 class="mb-2">أكبر العلاقات في قاعدة البيانات كاملة</h6>
+          <div v-if="!overview?.largestRelations?.length" class="text-muted small">لا توجد بيانات.</div>
+          <div v-else class="table-responsive"><table class="table table-sm align-middle">
+            <thead><tr><th>المخطط / العلاقة</th><th>النوع</th><th class="text-start">الإجمالي</th></tr></thead>
+            <tbody><tr v-for="row in overview.largestRelations" :key="row.schema + '.' + row.name">
+              <td><div>{{ row.schema }}</div><div class="small text-muted">{{ row.name }}</div></td>
+              <td>{{ relationKindLabel(row.kind) }}</td><td class="text-start">{{ formatBytes(row.bytes) }}</td>
+            </tr></tbody>
+          </table></div>
+        </div>
+      </div>
+      <div class="row g-3 mt-1">
+        <div class="col-12 col-md-4"><div class="border rounded p-3 h-100">
+          <h6>نشاط WAL</h6>
+          <div v-if="overview?.walDiagnostics?.activity?.available">
+            <div class="fw-bold">{{ formatBytes(overview.walDiagnostics.activity.generatedBytesSinceReset) }}</div>
+            <div class="small text-muted">إجمالي مُولّد منذ آخر تصفير للإحصاءات</div>
+          </div><div v-else class="small text-muted">إحصاءات WAL غير متاحة من صلاحيات الاتصال.</div>
+        </div></div>
+        <div class="col-12 col-md-4"><div class="border rounded p-3 h-100">
+          <h6>الملفات المؤقتة الحالية</h6>
+          <div v-if="overview?.liveTempDiagnostics?.available">
+            <div class="fw-bold">{{ formatBytes(overview.liveTempDiagnostics.bytes) }}</div>
+            <div class="small text-muted">{{ overview.liveTempDiagnostics.fileCount }} ملف حالي</div>
+          </div><div v-else class="small text-muted">قائمة الملفات غير متاحة؛ راجع عدادات الاستخدام أدناه.</div>
+        </div></div>
+        <div class="col-12 col-md-4"><div class="border rounded p-3 h-100">
+          <h6>مساحة Ghaymah Volume</h6><div class="fw-bold">تحتاج قياس المنصة</div>
+          <div class="small text-muted">{{ overview?.providerStorage?.note }}</div>
+        </div></div>
+      </div>
+    </section>
+
+    <section class="glass p-3 mb-3">
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
         <div>
           <h5 class="mb-1">التنظيف الآمن</h5>
@@ -48,46 +121,6 @@
       <div class="alert alert-info mb-0 small">لا يتم حذف الحسابات أو الأرصدة أو المعاملات أو الهدايا أو المحادثات أو الإشعارات. هذا الإجراء لا يوقف عمليات التطبيق عند بلوغ 500 ميغا.</div>
     </section>
 
-
-    <section class="glass p-3 mb-3 border border-danger">
-      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-        <div>
-          <h5 class="mb-1 text-danger">تصفير بيانات قاعدة البيانات بالكامل</h5>
-          <p class="text-muted small mb-0">يمسح بيانات JEHO من الجداول مع إبقاء بنية الجداول ودخول الإدارة وإعدادات التطبيق.</p>
-        </div>
-        <button class="btn btn-outline-danger" type="button" :disabled="resetLoading || resetRunning" @click="loadResetPreview">
-          {{ resetLoading ? 'جارٍ فحص الجداول…' : 'فحص ما سيتم حذفه' }}
-        </button>
-      </div>
-      <div v-if="resetPreview" class="alert alert-warning small">
-        <div><strong>قاعدة البيانات:</strong> {{ resetPreview.database }}</div>
-        <div><strong>الجداول التي ستُصفّر:</strong> {{ resetPreview.tableCount }}</div>
-        <div><strong>عدد الصفوف التقديري:</strong> {{ Number(resetPreview.estimatedRows || 0).toLocaleString('en-US') }}</div>
-        <div><strong>الحجم الحالي:</strong> {{ formatBytes(resetPreview.databaseBytes) }}</div>
-        <div class="mt-1">المحفوظ: حسابات دخول الإدارة وإعدادات التطبيق فقط. بقية بيانات التطبيق ستُحذف نهائيًا.</div>
-      </div>
-      <div v-if="resetPreview" class="row g-2">
-        <div class="col-12">
-          <label class="form-label small">اكتب اسم قاعدة البيانات كما يظهر أعلاه</label>
-          <input v-model="expectedDatabase" class="form-control" autocomplete="off" :placeholder="resetPreview.database">
-        </div>
-        <div class="col-12">
-          <label class="form-label small">اكتب عبارة التأكيد حرفيًا: امسح كل بيانات JEHO</label>
-          <input v-model="resetConfirmation" class="form-control" autocomplete="off" placeholder="امسح كل بيانات JEHO">
-        </div>
-        <div class="col-12">
-          <button class="btn btn-danger w-100" type="button" :disabled="resetRunning || expectedDatabase.trim() !== resetPreview.database || resetConfirmation.trim() !== 'امسح كل بيانات JEHO'" @click="resetDatabase">
-            <span v-if="resetRunning" class="spinner-border spinner-border-sm ms-1"></span>
-            {{ resetRunning ? 'جارٍ تصفير البيانات…' : 'حذف جميع بيانات JEHO الآن' }}
-          </button>
-        </div>
-      </div>
-      <div v-if="resetResult" class="alert alert-success small mt-2 mb-0">
-        تم تصفير {{ resetResult.truncatedTables }} جدولًا. الحجم بعد العملية: {{ formatBytes(resetResult.databaseBytesAfter) }}.
-        <div>{{ resetResult.note }}</div>
-      </div>
-      <div class="small text-muted mt-2">ملاحظة: قد لا ينخفض حجم التخزين الفيزيائي مباشرة؛ PostgreSQL قد يعيد استخدام المساحة المحررة. لا يتم حذف إعدادات Ghaymah أو ملفات التخزين الخارجية.</div>
-    </section>
 
     <section class="glass p-3">
       <h5 class="mb-3">أكبر الجداول</h5>
@@ -152,12 +185,6 @@ const overview = ref(null)
 const loading = ref(false)
 const cleaning = ref(false)
 const error = ref('')
-const resetPreview = ref(null)
-const resetLoading = ref(false)
-const resetRunning = ref(false)
-const expectedDatabase = ref('')
-const resetConfirmation = ref('')
-const resetResult = ref(null)
 const hasCandidates = computed(() =>
   Number(overview.value?.safeCandidates?.expiredOtp || 0) > 0 ||
   Number(overview.value?.safeCandidates?.expiredSeatSignals || 0) > 0,
@@ -173,6 +200,12 @@ function formatBytes(value) {
   return `${size.toFixed(2)} ${units[index]}`
 }
 
+function relationKindLabel(kind) {
+  if (kind === 'r') return 'جدول'
+  if (kind === 'm') return 'عرض مادي'
+  return kind || '—'
+}
+
 async function load() {
   loading.value = true
   error.value = ''
@@ -185,43 +218,6 @@ async function load() {
   overview.value = data?.data ?? data
 }
 
-
-async function loadResetPreview() {
-  resetLoading.value = true
-  resetResult.value = null
-  const { data, error: err } = await databaseMaintenanceApi.resetPreview()
-  resetLoading.value = false
-  if (err) {
-    toast().danger(err.message || 'تعذر فحص جداول قاعدة البيانات')
-    return
-  }
-  resetPreview.value = data?.data ?? data
-  expectedDatabase.value = ''
-  resetConfirmation.value = ''
-}
-
-async function resetDatabase() {
-  if (!resetPreview.value || expectedDatabase.value.trim() !== resetPreview.value.database ||
-      resetConfirmation.value.trim() !== 'امسح كل بيانات JEHO') return
-  if (!window.confirm('تحذير نهائي: سيتم حذف بيانات المستخدمين والغرف والهدايا والأرصدة والمعاملات والمحادثات وكل بيانات JEHO، ولا يمكن التراجع. هل تؤكد؟')) return
-  resetRunning.value = true
-  resetResult.value = null
-  const { data, error: err } = await databaseMaintenanceApi.reset({
-    expectedDatabase: expectedDatabase.value.trim(),
-    confirmation: resetConfirmation.value.trim(),
-  })
-  resetRunning.value = false
-  if (err) {
-    toast().danger(err.message || 'فشل تصفير قاعدة البيانات')
-    return
-  }
-  resetResult.value = data?.data ?? data
-  toast().success('اكتمل تصفير بيانات قاعدة JEHO')
-  expectedDatabase.value = ''
-  resetConfirmation.value = ''
-  await load()
-  await loadResetPreview()
-}
 
 async function cleanup() {
   if (!hasCandidates.value || !window.confirm('تأكيد حذف السجلات المؤقتة المنتهية فقط؟ لن يتم حذف بيانات الحسابات أو الأموال أو المحادثات.')) return
