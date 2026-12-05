@@ -10,8 +10,8 @@ import { DataSource, QueryRunner } from 'typeorm';
  * - Daily task state keys: date-stamped keys older than 3 UTC days.
  *
  * Financial records, gifts, chat, notifications, users, rooms and moderation
- * history are intentionally never touched by this job. VACUUM (not FULL) makes
- * deleted space reusable inside PostgreSQL without taking an exclusive table lock.
+ * history are intentionally never touched. VACUUM (not FULL) makes deleted
+ * space reusable inside PostgreSQL without an exclusive table lock.
  */
 const CLEANUP_LOCK_NAMESPACE = 774211;
 const CLEANUP_LOCK_ID = 38;
@@ -236,67 +236,8 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
           `WITH expired_keys AS (
              SELECT ctid
              FROM "jeho_own"."app_settings"
-             WHERE "key" ~ '^(task_claims|task_progress|chat_task_peers|chat_task_paid|chat_task_session|host_room_invite|host_room_invite_count|host_room_dwell)_.+_[0-9]{4}-[0-9]{2}-[0-9]{2}
-      await runner.query('VACUUM (ANALYZE) "jeho_own"."otp_codes"');
-    }
-    if (signalsDeleted > 0) {
-      await runner.query('VACUUM (ANALYZE) "jeho_own"."room_seat_signals"');
-    }
-    if (taskKeysDeleted > 0) {
-      await runner.query('VACUUM (ANALYZE) "jeho_own"."app_settings"');
-    }
-
-    console.log(
-      `[JEHO DB maintenance] Pass complete for database ${database.database_name}. Expired OTP rows removed: ${otpDeleted}; expired room-seat signals removed: ${signalsDeleted}; expired daily task keys removed: ${taskKeysDeleted}. VACUUM/ANALYZE runs only on tables changed in this pass; freed pages are reusable by PostgreSQL and are not guaranteed to shrink the provider's allocated volume.`,
-    );
-  } catch (error) {
-    console.error(
-      '[JEHO DB maintenance] Staging cleanup pass failed safely:',
-      error instanceof Error ? error.message : String(error),
-    );
-  } finally {
-    await runner.query('RESET statement_timeout').catch(() => undefined);
-    if (lockAcquired) {
-      await runner
-        .query('SELECT pg_advisory_unlock($1, $2)', [
-          CLEANUP_LOCK_NAMESPACE,
-          CLEANUP_LOCK_ID,
-        ])
-        .catch(() => undefined);
-    }
-    await runner.release().catch(() => undefined);
-  }
-}
-
-               AND substring("key" from '([0-9]{4}-[0-9]{2}-[0-9]{2})
-      await runner.query('VACUUM (ANALYZE) "jeho_own"."otp_codes"');
-    }
-    if (signalsDeleted > 0) {
-      await runner.query('VACUUM (ANALYZE) "jeho_own"."room_seat_signals"');
-    }
-
-    console.log(
-      `[JEHO DB maintenance] Staging pass complete. Expired OTP rows removed: ${otpDeleted}; expired room-seat signals removed: ${signalsDeleted}. VACUUM/ANALYZE runs only on tables changed in this pass.`,
-    );
-  } catch (error) {
-    console.error(
-      '[JEHO DB maintenance] Staging cleanup pass failed safely:',
-      error instanceof Error ? error.message : String(error),
-    );
-  } finally {
-    await runner.query('RESET statement_timeout').catch(() => undefined);
-    if (lockAcquired) {
-      await runner
-        .query('SELECT pg_advisory_unlock($1, $2)', [
-          CLEANUP_LOCK_NAMESPACE,
-          CLEANUP_LOCK_ID,
-        ])
-        .catch(() => undefined);
-    }
-    await runner.release().catch(() => undefined);
-  }
-}
-)::date
+             WHERE "key" ~ '^(task_claims|task_progress|chat_task_peers|chat_task_paid|chat_task_session|host_room_invite|host_room_invite_count|host_room_dwell)_.+_[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+               AND substring("key" from '([0-9]{4}-[0-9]{2}-[0-9]{2})$')::date
                    < ((now() AT TIME ZONE 'UTC')::date - 3)
              ORDER BY "updatedAt" ASC
              LIMIT ${BATCH_SIZE}
@@ -318,13 +259,16 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
     if (signalsDeleted > 0) {
       await runner.query('VACUUM (ANALYZE) "jeho_own"."room_seat_signals"');
     }
+    if (taskKeysDeleted > 0) {
+      await runner.query('VACUUM (ANALYZE) "jeho_own"."app_settings"');
+    }
 
     console.log(
-      `[JEHO DB maintenance] Staging pass complete. Expired OTP rows removed: ${otpDeleted}; expired room-seat signals removed: ${signalsDeleted}. VACUUM/ANALYZE runs only on tables changed in this pass.`,
+      `[JEHO DB maintenance] Pass complete for database ${database.database_name}. Expired OTP rows removed: ${otpDeleted}; expired room-seat signals removed: ${signalsDeleted}; expired daily task keys removed: ${taskKeysDeleted}. VACUUM/ANALYZE runs only on tables changed in this pass; freed pages are reusable by PostgreSQL and are not guaranteed to shrink the provider's allocated volume.`,
     );
   } catch (error) {
     console.error(
-      '[JEHO DB maintenance] Staging cleanup pass failed safely:',
+      '[JEHO DB maintenance] JEHO database maintenance pass failed safely:',
       error instanceof Error ? error.message : String(error),
     );
   } finally {
