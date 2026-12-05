@@ -451,9 +451,9 @@ test('auto chat cleanup does not write or clear an empty room with a stale activ
   const room: any = {
     id: 'empty-room',
     chatAutoClearMinutes: 1,
-    chatClearedAt: new Date(Date.now() - 5 * 60_000),
+    chatClearedAt: null,
     activeHostId: 'former-host',
-    liveSessionStartedAt: new Date(Date.now() - 60 * 60_000),
+    liveSessionStartedAt: null,
     status: 'open',
   };
   let updateCalls = 0;
