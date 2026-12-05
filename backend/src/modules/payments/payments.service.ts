@@ -1347,7 +1347,7 @@ export class PaymentsService {
     await this.webhookEventsRepo.save(
       this.webhookEventsRepo.create({
         provider: 'fourthwall',
-        eventId: String(event?.id || `${type}-${Date.now()}`),
+        eventId: String(event?.id || `fallback-${type || 'unknown'}-${crypto.createHash('sha256').update(JSON.stringify(event)).digest('hex').slice(0, 48)}`),
         eventType: type || 'unknown',
         payload: event,
       } as any),
