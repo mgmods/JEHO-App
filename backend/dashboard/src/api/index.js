@@ -56,8 +56,6 @@ export const dashboardApi = {
 export const databaseMaintenanceApi = {
   overview: () => safeRequest(() => api.get('/admin/database-maintenance/overview', { timeout: 15000 })),
   cleanup: () => safeRequest(() => api.post('/admin/database-maintenance/cleanup', {}, { timeout: 60000 })),
-  resetPreview: () => safeRequest(() => api.get('/admin/database-maintenance/reset-preview', { timeout: 20000 })),
-  reset: (payload) => safeRequest(() => api.post('/admin/database-maintenance/reset', payload, { timeout: 150000 })),
 }
 
 export const logsApi = {

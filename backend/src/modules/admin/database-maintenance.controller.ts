@@ -75,12 +75,179 @@ export class DatabaseMaintenanceController {
         CASE WHEN to_regclass('jeho_own.room_seat_signals') IS NULL THEN 0
           ELSE (SELECT count(*) FROM \"jeho_own\".\"room_seat_signals\" WHERE \"expiresAt\" < now() - interval '1 day') END AS expired_seat_signals
     `);
+
+    // Read-only physical accounting across every schema in the current database.
+    // pg_total_relation_size(table) includes its indexes and TOAST, so indexes
+    // and TOAST relations are intentionally not counted as separate rows.
+    const [allRelations] = await this.dataSource.query(`
+      SELECT COALESCE(SUM(pg_total_relation_size(c.oid)), 0)::bigint AS relation_bytes
+      FROM pg_class c
+      WHERE c.relkind IN ('r', 'm')
+    `);
+    const schemaRows = await this.dataSource.query(`
+      SELECT n.nspname AS schema_name,
+             COALESCE(SUM(pg_total_relation_size(c.oid)), 0)::bigint AS relation_bytes,
+             COUNT(c.oid)::bigint AS relation_count
+      FROM pg_namespace n
+      LEFT JOIN pg_class c ON c.relnamespace = n.oid AND c.relkind IN ('r', 'm')
+      GROUP BY n.nspname
+      HAVING COALESCE(SUM(pg_total_relation_size(c.oid)), 0) > 0
+      ORDER BY SUM(pg_total_relation_size(c.oid)) DESC
+      LIMIT 30
+    `);
+    const largestRelations = await this.dataSource.query(`
+      SELECT n.nspname AS schema_name, c.relname AS relation_name,
+             c.relkind AS relation_kind,
+             pg_total_relation_size(c.oid)::bigint AS total_bytes,
+             pg_relation_size(c.oid)::bigint AS heap_bytes,
+             pg_indexes_size(c.oid)::bigint AS index_bytes
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE c.relkind IN ('r', 'm')
+      ORDER BY pg_total_relation_size(c.oid) DESC
+      LIMIT 20
+    `);
+
+    // Best-effort read-only scan of the current database's own directory.
+    // Numeric filenames that do not map to any catalog filenode are only
+    // reported as candidates; they are never deleted or treated as safe garbage.
+    let databaseFileInventory: any = {
+      available: false,
+      totalFiles: null,
+      numericRelationFiles: null,
+      unmatchedNumericFiles: null,
+      unmatchedNumericBytes: null,
+      reason: 'صلاحيات قراءة ملفات مجلد قاعدة البيانات غير متاحة من اتصال التطبيق.',
+    };
+    try {
+      const [inventory] = await this.dataSource.query(`
+        WITH db AS (
+          SELECT oid::text AS oid
+          FROM pg_database
+          WHERE datname = current_database()
+        ),
+        known_filenodes AS (
+          SELECT DISTINCT pg_relation_filenode(c.oid)::text AS filenode
+          FROM pg_class c
+          WHERE c.relkind IN ('r', 'm', 'i', 'S', 't')
+            AND pg_relation_filenode(c.oid) IS NOT NULL
+        ),
+        files AS (
+          SELECT f.filename,
+                 substring(f.filename from '^([0-9]+)') AS filenode,
+                 st.size::bigint AS bytes,
+                 st.isdir
+          FROM db
+          CROSS JOIN LATERAL pg_ls_dir('base/' || db.oid) AS f(filename)
+          CROSS JOIN LATERAL pg_stat_file('base/' || db.oid || '/' || f.filename, true) AS st
+        )
+        SELECT
+          COUNT(*) FILTER (WHERE NOT isdir)::bigint AS total_files,
+          COUNT(*) FILTER (WHERE NOT isdir AND filenode IS NOT NULL)::bigint AS numeric_relation_files,
+          COUNT(*) FILTER (
+            WHERE NOT isdir AND filenode IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM known_filenodes k WHERE k.filenode = files.filenode)
+          )::bigint AS unmatched_numeric_files,
+          COALESCE(SUM(bytes) FILTER (
+            WHERE NOT isdir AND filenode IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM known_filenodes k WHERE k.filenode = files.filenode)
+          ), 0)::bigint AS unmatched_numeric_bytes
+        FROM files
+      `);
+      databaseFileInventory = {
+        available: !!inventory,
+        totalFiles: Number(inventory?.total_files || 0),
+        numericRelationFiles: Number(inventory?.numeric_relation_files || 0),
+        unmatchedNumericFiles: Number(inventory?.unmatched_numeric_files || 0),
+        unmatchedNumericBytes: Number(inventory?.unmatched_numeric_bytes || 0),
+        note: 'الأسماء الرقمية غير المطابقة لفهارس العلاقات الحالية مرشّحات تحتاج مراجعة؛ لا تُحذف تلقائيًا.',
+      };
+    } catch {
+      // pg_ls_dir/pg_stat_file commonly require elevated managed-Postgres privileges.
+    }
+
+    let walFiles: any = { available: false, fileCount: null, bytes: null, reason: 'صلاحية قراءة مجلد WAL غير متاحة من اتصال قاعدة البيانات.' };
+    try {
+      const [wal] = await this.dataSource.query(`
+        SELECT COUNT(*)::bigint AS file_count,
+               COALESCE(SUM(size), 0)::bigint AS file_bytes
+        FROM pg_ls_waldir()
+      `);
+      walFiles = {
+        available: true,
+        fileCount: Number(wal?.file_count || 0),
+        bytes: Number(wal?.file_bytes || 0),
+      };
+    } catch {
+      // Managed PostgreSQL providers may deny directory inspection to app roles.
+    }
+
+    let walStats: any = { available: false, generatedBytesSinceReset: null, statsResetAt: null };
+    try {
+      const [wal] = await this.dataSource.query(`
+        SELECT wal_bytes::numeric AS wal_bytes, stats_reset
+        FROM pg_stat_wal
+      `);
+      walStats = {
+        available: !!wal,
+        generatedBytesSinceReset: wal?.wal_bytes == null ? null : Number(wal.wal_bytes),
+        statsResetAt: wal?.stats_reset || null,
+      };
+    } catch {
+      // Keep the rest of the diagnostics available on restricted/older servers.
+    }
+
+    let liveTempFiles: any = { available: false, fileCount: null, bytes: null, reason: 'صلاحية قراءة مجلد الملفات المؤقتة غير متاحة.' };
+    try {
+      const [temp] = await this.dataSource.query(`
+        SELECT COUNT(*)::bigint AS file_count,
+               COALESCE(SUM(size), 0)::bigint AS file_bytes
+        FROM pg_ls_tmpdir()
+      `);
+      liveTempFiles = {
+        available: true,
+        fileCount: Number(temp?.file_count || 0),
+        bytes: Number(temp?.file_bytes || 0),
+      };
+    } catch {
+      // pg_stat_database counters below remain available when directory listing is denied.
+    }
     return {
       database: db.database_name,
       databaseBytes: Number(db.database_bytes || 0),
       safeCandidates: {
         expiredOtp: Number(candidates?.expired_otp || 0),
         expiredSeatSignals: Number(candidates?.expired_seat_signals || 0),
+      },
+      physicalAccounting: {
+        databaseBytes: Number(db.database_bytes || 0),
+        allRelationBytes: Number(allRelations?.relation_bytes || 0),
+        differenceBytes: Number(db.database_bytes || 0) - Number(allRelations?.relation_bytes || 0),
+        note: 'الفرق بين pg_database_size ومجموع أحجام العلاقات تقدير محاسبي داخل قاعدة البيانات، وليس قياسًا للمساحة الحرة على Volume أو دليلًا على ملفات يتيمة.',
+      },
+      schemaBreakdown: (schemaRows || []).map((row: Record<string, unknown>) => ({
+        schema: String(row.schema_name || ''),
+        bytes: Number(row.relation_bytes || 0),
+        relationCount: Number(row.relation_count || 0),
+      })),
+      largestRelations: (largestRelations || []).map((row: Record<string, unknown>) => ({
+        schema: String(row.schema_name || ''),
+        name: String(row.relation_name || ''),
+        kind: String(row.relation_kind || ''),
+        bytes: Number(row.total_bytes || 0),
+        heapBytes: Number(row.heap_bytes || 0),
+        indexBytes: Number(row.index_bytes || 0),
+      })),
+      databaseFileInventory,
+      walDiagnostics: {
+        files: walFiles,
+        activity: walStats,
+        note: 'حجم ملفات WAL الحالي يختلف عن إجمالي WAL المُولّد منذ آخر تصفير للإحصاءات.',
+      },
+      liveTempDiagnostics: liveTempFiles,
+      providerStorage: {
+        available: false,
+        note: 'استهلاك Volume لدى Ghaymah لا يمكن قراءته من SQL الخاص بقاعدة البيانات وحده؛ يلزم مصدر قياس من منصة الاستضافة.',
       },
       storageDiagnostics: {
         schemaBytes: Number(storage?.schema_bytes || 0),
