@@ -32,12 +32,41 @@ export class DatabaseMaintenanceController {
     }
     const tables = await this.dataSource.query(`
       SELECT c.relname AS table_name,
-             pg_total_relation_size(c.oid)::bigint AS total_bytes
+             pg_total_relation_size(c.oid)::bigint AS total_bytes,
+             pg_relation_size(c.oid)::bigint AS table_bytes,
+             pg_indexes_size(c.oid)::bigint AS index_bytes,
+             CASE WHEN c.reltoastrelid = 0 THEN 0
+               ELSE pg_total_relation_size(c.reltoastrelid) END::bigint AS toast_bytes,
+             COALESCE(s.n_live_tup, 0)::bigint AS estimated_live_rows,
+             COALESCE(s.n_dead_tup, 0)::bigint AS estimated_dead_rows,
+             s.last_autovacuum,
+             s.last_autoanalyze,
+             COALESCE(s.n_tup_ins, 0)::bigint AS inserted_rows,
+             COALESCE(s.n_tup_upd, 0)::bigint AS updated_rows,
+             COALESCE(s.n_tup_del, 0)::bigint AS deleted_rows
       FROM pg_class c
       JOIN pg_namespace n ON n.oid = c.relnamespace
+      LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
       WHERE n.nspname = 'jeho_own' AND c.relkind IN ('r', 'm')
       ORDER BY pg_total_relation_size(c.oid) DESC
-      LIMIT 12
+      LIMIT 20
+    `);
+    const [storage] = await this.dataSource.query(`
+      SELECT
+        COALESCE(SUM(pg_total_relation_size(c.oid)), 0)::bigint AS schema_bytes,
+        COALESCE(SUM(COALESCE(s.n_live_tup, 0)), 0)::bigint AS estimated_live_rows,
+        COALESCE(SUM(COALESCE(s.n_dead_tup, 0)), 0)::bigint AS estimated_dead_rows
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
+      WHERE n.nspname = 'jeho_own' AND c.relkind IN ('r', 'm')
+    `);
+    const [activity] = await this.dataSource.query(`
+      SELECT COALESCE(temp_files, 0)::bigint AS temp_files,
+             COALESCE(temp_bytes, 0)::bigint AS temp_bytes_since_reset,
+             stats_reset
+      FROM pg_stat_database
+      WHERE datname = current_database()
     `);
     const [candidates] = await this.dataSource.query(`
       SELECT
@@ -53,9 +82,29 @@ export class DatabaseMaintenanceController {
         expiredOtp: Number(candidates?.expired_otp || 0),
         expiredSeatSignals: Number(candidates?.expired_seat_signals || 0),
       },
+      storageDiagnostics: {
+        schemaBytes: Number(storage?.schema_bytes || 0),
+        databaseMinusSchemaBytes: Number(db.database_bytes || 0) - Number(storage?.schema_bytes || 0),
+        estimatedLiveRows: Number(storage?.estimated_live_rows || 0),
+        estimatedDeadRows: Number(storage?.estimated_dead_rows || 0),
+        temporaryFilesSinceStatsReset: Number(activity?.temp_files || 0),
+        temporaryBytesSinceStatsReset: Number(activity?.temp_bytes_since_reset || 0),
+        statisticsResetAt: activity?.stats_reset || null,
+        note: 'أحجام الصفوف والصفوف الميتة تقديرية من إحصاءات PostgreSQL؛ حجم القاعدة يشمل عناصر خارج مخطط JEHO أيضاً.',
+      },
       largestTables: (tables || []).map((row: Record<string, unknown>) => ({
         name: String(row.table_name || ''),
         bytes: Number(row.total_bytes || 0),
+        tableBytes: Number(row.table_bytes || 0),
+        indexBytes: Number(row.index_bytes || 0),
+        toastBytes: Number(row.toast_bytes || 0),
+        estimatedLiveRows: Number(row.estimated_live_rows || 0),
+        estimatedDeadRows: Number(row.estimated_dead_rows || 0),
+        lastAutovacuum: row.last_autovacuum || null,
+        lastAutoanalyze: row.last_autoanalyze || null,
+        insertedRows: Number(row.inserted_rows || 0),
+        updatedRows: Number(row.updated_rows || 0),
+        deletedRows: Number(row.deleted_rows || 0),
       })),
       deletionScope: ['OTP المنتهية منذ أكثر من 7 أيام', 'إشارات المقاعد المنتهية منذ أكثر من يوم'],
       protectedData: ['الحسابات', 'الأرصدة والمعاملات', 'الهدايا', 'المحادثات', 'الإشعارات'],
