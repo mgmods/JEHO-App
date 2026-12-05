@@ -27,8 +27,8 @@ export class DatabaseMaintenanceController {
       SELECT current_database() AS database_name,
              pg_database_size(current_database())::bigint AS database_bytes
     `);
-    if (db?.database_name !== 'jeho-staging') {
-      throw new ForbiddenException('Database maintenance is restricted to jeho-staging.');
+    if (!['jeho-staging', 'jeho-mg'].includes(String(db?.database_name || ''))) {
+      throw new ForbiddenException('Database maintenance is restricted to approved JEHO databases.');
     }
     const tables = await this.dataSource.query(`
       SELECT c.relname AS table_name,
@@ -103,6 +103,9 @@ export class DatabaseMaintenanceController {
       SELECT current_database() AS database_name,
              pg_database_size(current_database())::bigint AS database_bytes
     `);
+    if (String(db?.database_name || '') !== 'jeho-mg') {
+      throw new ForbiddenException('Full reset preview is restricted to the approved jeho-mg database.');
+    }
     const tables = await this.dataSource.query(`
       SELECT c.relname AS table_name,
              COALESCE(s.n_live_tup, 0)::bigint AS estimated_rows,
@@ -151,6 +154,9 @@ export class DatabaseMaintenanceController {
         SELECT current_database() AS database_name,
                pg_database_size(current_database())::bigint AS database_bytes
       `);
+      if (String(db?.database_name || '') !== 'jeho-mg') {
+        throw new ForbiddenException('Full reset is restricted to the approved jeho-mg database.');
+      }
       if (String(db?.database_name || '') !== expectedDatabase) {
         throw new BadRequestException('اسم قاعدة البيانات لا يطابق الاتصال الحالي؛ تم إلغاء الحذف.');
       }
