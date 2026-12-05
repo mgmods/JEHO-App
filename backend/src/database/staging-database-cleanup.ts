@@ -69,7 +69,7 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
       'SELECT pg_try_advisory_lock($1, $2) AS locked',
       [CLEANUP_LOCK_NAMESPACE, CLEANUP_LOCK_ID],
     );
-    lockAcquired = lockRows?.[0]?.locked === true;
+    lockAcquired = lockRows?.[0]?.locked === true || lockRows?.[0]?.locked === 't';
     if (!lockAcquired) {
       console.log('[JEHO DB maintenance] Another instance owns the cleanup lock; skipping this pass.');
       return;
@@ -209,7 +209,7 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
     let signalsDeleted = 0;
     let taskKeysDeleted = 0;
 
-    if (tables?.otp_codes_ready === true) {
+    if (tables?.otp_codes_ready === true || tables?.otp_codes_ready === 't') {
       otpDeleted = await deleteExpiredInBatches(
         runner,
         'otp_codes',
