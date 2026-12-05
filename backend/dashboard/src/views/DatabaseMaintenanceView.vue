@@ -1,6 +1,6 @@
 <template>
   <div class="container-fluid py-2" dir="rtl">
-    <PageHeader title="صيانة قاعدة البيانات" subtitle="مراجعة الحجم وتنظيف السجلات المؤقتة المنتهية فقط" />
+    <PageHeader title="صيانة قاعدة البيانات" subtitle="تشخيص المساحة الفعلية ومراجعة التنظيف الآمن" />
     <div v-if="error" class="alert alert-warning">{{ error }}</div>
     <div class="row g-3 mb-3">
       <div class="col-12 col-md-3">
