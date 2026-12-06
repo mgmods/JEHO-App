@@ -1,5 +1,15 @@
 -- JEHO isolated Supabase schema bootstrap.
 -- Safe to re-run. Does not touch public/auth/storage or create application tables.
+DO $extension_check$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+    WHERE e.extname='uuid-ossp' AND n.nspname='extensions'
+  ) THEN
+    RAISE EXCEPTION 'JEHO provisioning requires uuid-ossp to be installed in schema extensions';
+  END IF;
+END $extension_check$;
+
 DO $$
 DECLARE
   v_owner text;
