@@ -3127,13 +3127,6 @@ CREATE INDEX "IDX_95134b8034d894cea3accfcd2e" ON "jeho_own"."custom_gift_grants"
 
 
 --
--- Name: IDX_9519ebc45afbce61f299349a40; Type: INDEX; Schema: jeho_own; Owner: -
---
-
-CREATE UNIQUE INDEX "IDX_9519ebc45afbce61f299349a40" ON "jeho_own"."lucky_reward_grants" USING "btree" ("openId");
-
-
---
 -- Name: IDX_95389d5c14b7fb1ba4cd7f8405; Type: INDEX; Schema: jeho_own; Owner: -
 --
 
