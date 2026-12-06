@@ -40,8 +40,8 @@ USER node
 EXPOSE 3000
 
 # JEHO-OWN keeps its database isolated in the "jeho_own" schema.
-# Seed first so TypeORM creates/updates all tables and default settings
-# before Nest starts serving requests. The compiled seed is in dist/.
+# Production startup validates database readiness and never auto-seeds an
+# existing Supabase target. Explicit first-install provisioning is opt-in only.
 COPY --from=builder /app/scripts ./scripts
 
 # Fail the image build if the independent dashboard listener or startup launcher has a syntax error.
@@ -49,4 +49,3 @@ RUN node --check scripts/start-production.js && node --check scripts/start-dashb
 
 CMD ["node", "scripts/start-production.js"]
 
-# Rebuild trigger: publish a fresh immutable Ghaymah image from MG-JEHO with DB_* connection precedence fix.
