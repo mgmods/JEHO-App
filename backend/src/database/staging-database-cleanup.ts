@@ -11,6 +11,8 @@ import { DataSource, QueryRunner } from 'typeorm';
  * history are intentionally never touched by this job.
  */
 const STAGING_DATABASE_NAME = 'jeho-staging';
+const SAFE_CLEANUP_ENABLED = process.env.JEHO_SAFE_DB_CLEANUP === 'true';
+const SAFE_CLEANUP_DATABASE = process.env.JEHO_SAFE_DB_CLEANUP_DATABASE?.trim() || '';
 const CLEANUP_LOCK_NAMESPACE = 774211;
 const CLEANUP_LOCK_ID = 38;
 const BATCH_SIZE = 2000;
@@ -58,9 +60,15 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
       'SELECT current_database() AS database_name',
     );
 
-    if (database?.database_name !== STAGING_DATABASE_NAME) {
+    // Keep the historical staging target as the default. A separate fresh JEHO
+    // database (for example Supabase's "postgres") is eligible only when both
+    // explicit opt-in and an exact database-name allowlist are configured.
+    const expectedDatabase = SAFE_CLEANUP_ENABLED
+      ? SAFE_CLEANUP_DATABASE
+      : STAGING_DATABASE_NAME;
+    if (!expectedDatabase || database?.database_name !== expectedDatabase) {
       console.log(
-        `[JEHO DB cleanup] Skipped: connected database is "${database?.database_name || 'unknown'}", not "${STAGING_DATABASE_NAME}".`,
+        `[JEHO DB cleanup] Skipped: connected database is "${database?.database_name || 'unknown'}"; expected explicitly allowed target "${expectedDatabase || 'not configured'}".`,
       );
       return;
     }
