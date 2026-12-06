@@ -84,8 +84,9 @@ async function main() {
       WHERE n.nspname = 'public' AND c.relkind IN ('r','p')
     `);
     const extensions = await client.query(`
-      SELECT extname FROM pg_extension
-      WHERE extname IN ('uuid-ossp','pgcrypto') ORDER BY extname
+      SELECT e.extname, n.nspname AS schema_name
+      FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+      WHERE e.extname IN ('uuid-ossp','pgcrypto') ORDER BY e.extname
     `);
     await client.query('ROLLBACK');
 
@@ -103,7 +104,7 @@ async function main() {
     console.log(`jeho_own objects: ${target.object_count}`);
     console.log(`jeho_own USAGE/CREATE for current user: ${target.schema_usage}/${target.schema_create}`);
     console.log(`jeho_own exposed-role USAGE (anon/authenticated/service_role): ${target.anon_usage}/${target.authenticated_usage}/${target.service_role_usage}`);
-    console.log(`Required extensions present: ${extensions.rows.map(x => x.extname).join(', ') || 'none'}`);
+    console.log(`Required extensions present: ${extensions.rows.map(x => `${x.extname}@${x.schema_name}`).join(', ') || 'none'}`);
 
     if (versionMajor < 15) {
       fail('Target PostgreSQL version is below the supported JEHO target baseline (15).');
@@ -111,8 +112,8 @@ async function main() {
       fail('jeho_own already contains objects. Stop and inventory them before any migration or application startup.');
     } else if (target.schema_exists && (target.schema_owner !== db.database_user || !target.schema_usage || !target.schema_create || target.anon_usage || target.authenticated_usage || target.service_role_usage)) {
       fail('jeho_own owner/privileges do not match the isolated private-schema policy.');
-    } else if (!extensions.rows.some(x => x.extname === 'uuid-ossp')) {
-      console.warn('[JEHO Supabase preflight] uuid-ossp is not installed; a reviewed provisioning step is required.');
+    } else if (!extensions.rows.some(x => x.extname === 'uuid-ossp' && x.schema_name === 'extensions')) {
+      fail('uuid-ossp must be installed in the extensions schema; the reviewed JEHO DDL expects extensions.uuid_generate_v4().');
     } else {
       console.log('[JEHO Supabase preflight] PASS: connection and project identity verified. This is not a schema/data migration and does not authorize cutover.');
       if (!target.schema_exists) {
