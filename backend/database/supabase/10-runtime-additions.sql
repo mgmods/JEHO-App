@@ -137,6 +137,7 @@ END $$;
 
 -- Runtime indexes not represented by TypeORM decorators.
 CREATE UNIQUE INDEX IF NOT EXISTS "idx_users_public_id" ON jeho_own.users ("publicId");
+CREATE UNIQUE INDEX IF NOT EXISTS "IDX_rooms_publicId" ON jeho_own.rooms ("publicId") WHERE "publicId" IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS "IDX_agencies_publicId" ON jeho_own.agencies ("publicId") WHERE "publicId" IS NOT NULL;
 CREATE INDEX IF NOT EXISTS "IDX_gifts_brandAgencyId" ON jeho_own.gifts ("brandAgencyId") WHERE "brandAgencyId" IS NOT NULL;
 CREATE INDEX IF NOT EXISTS "idx_withdraw_requests_agent" ON jeho_own.withdraw_requests ("agentId");
