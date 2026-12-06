@@ -101,7 +101,7 @@ const entityList = Object.values(entities).filter(
               database: config.get<string>('app.database.database'),
             }),
         ssl: config.get<boolean>('app.database.ssl')
-          ? { rejectUnauthorized: false }
+          ? { rejectUnauthorized: config.get<boolean>('app.database.sslRejectUnauthorized') }
           : undefined,
         schema: 'jeho_own',
         // Keep the pool deliberately small for the 1 GB managed PostgreSQL

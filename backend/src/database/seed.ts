@@ -45,6 +45,13 @@ async function seed() {
     }
   }
   const dbHost = parsedDatabaseUrl?.hostname || process.env.DB_HOST?.trim();
+  const normalizedHost = String(dbHost || '').toLowerCase().replace(/^\[|\]$/g, '');
+  const isLoopbackDatabase = ['localhost', '127.0.0.1', '::1'].includes(normalizedHost);
+  if (!isLoopbackDatabase && process.env.JEHO_ALLOW_REMOTE_SEED !== 'true') {
+    throw new Error(
+      'Remote database seeding is blocked by default to preserve a fresh empty JEHO database. Set JEHO_ALLOW_REMOTE_SEED=true only for a separately reviewed, intentional bootstrap.',
+    );
+  }
   const dbUsername =
     (parsedDatabaseUrl ? decodeURIComponent(parsedDatabaseUrl.username) : '') ||
     process.env.DB_USERNAME?.trim();

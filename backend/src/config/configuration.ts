@@ -52,6 +52,8 @@ export default registerAs('app', () => {
     // Prefer complete DB_* fields so an obsolete staging DATABASE_URL cannot override Ghaymah's live DB host.
     url: useExplicitDbFields ? '' : (process.env.DATABASE_URL || ''),
     ssl: process.env.DB_SSL === 'true',
+    // Preserve legacy behavior by default; Supabase deployments should explicitly enable certificate verification.
+    sslRejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true',
     host: process.env.DB_HOST?.trim() || 'localhost',
     port: parseInt(process.env.DB_PORT || '5432', 10),
     username: process.env.DB_USERNAME || 'auralive',

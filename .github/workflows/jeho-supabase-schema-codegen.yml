@@ -1,0 +1,143 @@
+name: JEHO isolated schema codegen
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - experiment/supabase-migration
+    paths:
+      - 'backend/src/database/entities/**'
+      - 'backend/src/database/**'
+      - 'backend/database/supabase/00-private-schema.sql'
+      - 'backend/database/supabase/10-runtime-additions.sql'
+      - 'backend/scripts/generate-supabase-entity-schema.js'
+      - 'backend/package.json'
+      - 'backend/package-lock.json'
+      - '.github/workflows/jeho-supabase-schema-codegen.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  generate-entity-ddl:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: jeho_schema_codegen
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d jeho_schema_codegen"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install locked backend dependencies
+        run: npm ci
+      - name: Prepare disposable PostgreSQL schema
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d jeho_schema_codegen -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA public;
+          CREATE SCHEMA jeho_own;
+          SQL
+      - name: Generate TypeORM entity DDL on disposable database only
+        env:
+          JEHO_ALLOW_EPHEMERAL_SCHEMA_CODEGEN: '1'
+          JEHO_SCHEMA_CODEGEN_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/jeho_schema_codegen
+        run: npm run db:schema:generate:ephemeral
+      - name: Export generated schema-only SQL
+        env:
+          PGPASSWORD: postgres
+        run: |
+          mkdir -p database/supabase/generated
+          docker run --rm --network host -e PGPASSWORD=postgres postgres:17-alpine \
+            pg_dump -h 127.0.0.1 -p 5432 -U postgres -d jeho_schema_codegen \
+            --schema=jeho_own --schema-only --no-owner --no-privileges \
+            --quote-all-identifiers > database/supabase/generated/jeho_own.entities.sql
+          test -s database/supabase/generated/jeho_own.entities.sql
+          grep -q 'CREATE TABLE' database/supabase/generated/jeho_own.entities.sql
+      - name: Assemble isolated schema migration
+        run: |
+          sed -i '/^\\restrict /d; /^\\unrestrict /d; /^CREATE SCHEMA "jeho_own";$/d; s/"public"\."uuid_generate_v4"/"extensions"."uuid_generate_v4"/g' database/supabase/generated/jeho_own.entities.sql
+          cat database/supabase/00-private-schema.sql database/supabase/generated/jeho_own.entities.sql database/supabase/10-runtime-additions.sql > database/supabase/generated/jeho_own.full-schema.sql
+          test -s database/supabase/generated/jeho_own.full-schema.sql
+          if grep -Eiq '^[[:space:]]*(INSERT[[:space:]]+INTO|COPY[[:space:]]+)' database/supabase/generated/jeho_own.full-schema.sql; then
+            echo "Refusing data-bearing schema snapshot: INSERT/COPY statements are forbidden."
+            exit 1
+          fi
+      - name: Verify full schema on a second disposable PostgreSQL database
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          SELECT format('CREATE ROLE %I NOLOGIN', role_name)
+          FROM (VALUES ('anon'),('authenticated'),('service_role')) AS roles(role_name)
+          WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname=role_name);
+          \gexec
+          CREATE DATABASE jeho_schema_verify;
+          SQL
+          psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA extensions; CREATE EXTENSION "uuid-ossp" WITH SCHEMA extensions'
+          psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -v ON_ERROR_STOP=1 -f database/supabase/generated/jeho_own.full-schema.sql
+          psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -v ON_ERROR_STOP=1 -f database/supabase/10-runtime-additions.sql
+          TABLES=$(psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema='jeho_own' AND table_type='BASE TABLE'")
+          PUBLIC_TABLES=$(psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")
+          EXPOSED_ROLES=$(psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -Atc "SELECT count(*) FROM (VALUES ('anon'),('authenticated'),('service_role')) AS r(role_name) WHERE has_schema_privilege(role_name,'jeho_own','USAGE')")
+          echo "JEHO tables: $TABLES; public tables: $PUBLIC_TABLES; exposed roles: $EXPOSED_ROLES"
+          test "$TABLES" -ge 82
+          test "$PUBLIC_TABLES" -eq 0
+          test "$EXPOSED_ROLES" -eq 0
+          psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -v ON_ERROR_STOP=1 <<'SQL'
+          DO $
+          DECLARE
+            r record;
+            row_count bigint;
+          BEGIN
+            FOR r IN
+              SELECT schemaname, tablename
+              FROM pg_tables
+              WHERE schemaname = 'jeho_own'
+            LOOP
+              EXECUTE format('SELECT count(*) FROM %I.%I', r.schemaname, r.tablename)
+                INTO row_count;
+              IF row_count <> 0 THEN
+                RAISE EXCEPTION 'Fresh schema is not empty: %.% contains % rows',
+                  r.schemaname, r.tablename, row_count;
+              END IF;
+            END LOOP;
+          END $;
+          SQL
+      - name: Upload full reviewed schema artifact (not applied to Supabase)
+        uses: actions/upload-artifact@v4
+        with:
+          name: jeho-supabase-full-schema
+          path: backend/database/supabase/generated/jeho_own.full-schema.sql
+          if-no-files-found: error
+          retention-days: 14
+      - name: Commit verified full schema snapshot to migration branch
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add database/supabase/generated/jeho_own.full-schema.sql
+          if ! git diff --cached --quiet; then
+            git commit -m "build(db): refresh verified JEHO Supabase schema DDL"
+            git fetch origin "${BRANCH_NAME}"
+            git rebase "origin/${BRANCH_NAME}"
+            git push origin "HEAD:${BRANCH_NAME}"
+          fi
