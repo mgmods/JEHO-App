@@ -1,7 +1,7 @@
 # JEHO source schema audit for Supabase migration
 
 Date: 2026-12-06  
-Scope: static review of the current repository source on `main`, for the isolated `experiment/supabase-migration` branch. This is not a live Ghaymah schema export.
+Scope: static review of the current JEHO source on `experiment/supabase-migration`. This is not a live Ghaymah schema export, and no Ghaymah connection or export is part of this migration path.
 
 ## Confirmed application database contract
 
@@ -13,6 +13,7 @@ From `backend/src/app.module.ts` and `backend/src/config/configuration.ts`:
 - Runtime TypeORM synchronization is forcibly disabled (`synchronize: false`).
 - Application pool is capped at 5 connections; bootstrap pool is 1.
 - The application creates the schema and enables `uuid-ossp` if missing.
+- Supabase currently has `uuid-ossp` installed in schema `extensions`; the reviewed generated DDL rewrites UUID defaults to `extensions.uuid_generate_v4()` and preflight enforces this extension location.
 - Schema maintenance uses PostgreSQL session advisory locks and a pinned QueryRunner connection.
 - Startup maintenance is additive/idempotent and uses bounded lock/statement timeouts.
 
@@ -41,7 +42,7 @@ The canonical TypeORM registry is `backend/src/database/entities/index.ts`. It e
 - vanity IDs, promo progress, CP relationships/requests/audit/point events;
 - badges, user badges, custom gift grants and room advertisements.
 
-This registry is necessary but not sufficient by itself: runtime bootstraps add or extend database objects that are not fully represented by entity decorators.
+A guarded generator was added at `backend/scripts/generate-supabase-entity-schema.js`. GitHub Actions ran it only against a disposable loopback PostgreSQL 17 database and confirmed **71 entity registry entries → 71 tables**. `pg_dump` produced the entity-only DDL artifact; this generator refuses remote hosts and any database except `jeho_schema_codegen`.
 
 ## Runtime DDL that must be captured in the migration
 
@@ -57,24 +58,32 @@ The app module and dedicated bootstrap files contain additive DDL. Examples conf
 - profile cover, displayed medals and DM privacy columns;
 - additive enum value for moment reports where the matching enum exists.
 
-This is an illustrative confirmed list, not a complete migration manifest. Continue auditing the rest of `app.module.ts`, all database bootstrap modules, and all one-off migration scripts before producing executable DDL.
+The reviewed supplement `backend/database/supabase/10-runtime-additions.sql` captures the additional runtime-only tables and constraints, including agency membership/follows/moderation audit, CP memory/reward claims, moments/likes/comments, and Fruit Wheel rounds/bets. It also adds runtime-only indexes and nullable compatibility columns. The combined expected schema is **82 tables** (71 entity tables + 11 runtime tables). The isolated CI workflow applies the combined DDL to a second disposable PostgreSQL 17 database, reapplies the runtime supplement to test idempotency, and checks that no `public` tables are created and API roles cannot use `jeho_own`.
 
 ## Critical safety findings
 
 1. **Do not run `backend/src/database/seed.ts` against an existing or production-like target.** It creates the schema/extension and then initializes TypeORM with `synchronize: true`. It is a seed/bootstrap path, not a safe production migration tool.
 2. **Do not import `database/schema.sql` as the current source of truth.** It is an older PostgreSQL 16 dump using the legacy `public` layout and has not been reconciled with current `jeho_own` entities/runtime bootstraps.
-3. **Do not point the running Ghaymah backend at the current Supabase project yet.** The target currently has 40 `public` tables and no `jeho_own` schema. The existing public objects must remain untouched.
+3. **Do not point the running app at Supabase yet.** The target has 40 existing `public` tables, which remain untouched. A private empty `jeho_own` schema has been provisioned and locked down; application DDL has not yet been applied there.
 4. Financial and audit records (wallet transactions, recharge, withdrawal, agency ledgers, payment webhook events and audit history) must be copied and reconciled, never treated as disposable cleanup.
 5. The backend's existing TLS configuration uses `rejectUnauthorized: false` when `DB_SSL=true`. The Supabase environment must use verified TLS; this needs a reviewed configuration path rather than silently weakening certificate validation.
 6. The target's prior Supabase linter findings concern existing public views/functions. Review those separately; do not blindly revoke or alter them as part of this migration.
 
-## Required next inputs and verification
+## Current verified boundary
 
-- Obtain a read-only schema-only export from the actual current Ghaymah database/schema `jeho_own`. This is the missing authoritative source.
-- Complete the static review of all startup bootstraps and migration scripts against that export.
-- Generate a versioned, reviewed DDL migration; apply it only to an isolated Supabase target after verifying the destination.
-- Export/import data separately, preserving UUIDs and all financial/accounting history.
-- Compare row counts, balances, constraints, indexes, sequences, enum values, and representative records.
-- Run the backend regression suite and JEHO feature smoke tests before any connection switch.
+- Supabase project `JEHOO` (`nxptedmacsdqnehcatpi`) is PostgreSQL 17.11.
+- Private schema `jeho_own` exists, is owned by `postgres`, contains 0 application objects, and grants no `USAGE` to `anon`, `authenticated`, or `service_role`.
+- Existing `public` schema still has 40 tables; none were changed.
+- The 82-table combined DDL has not yet been applied to Supabase. It is being validated on disposable PostgreSQL 17 in CI.
+- No application data has been copied. User accounts, wallet balances, recharge/withdrawal history, agency ledgers, and audit history are not present in the new schema.
+- No backend/Android connection was switched, no Ghaymah service was changed, and no deployment or PR merge occurred.
 
-No database objects or rows were created, changed, or deleted by this source audit.
+## Remaining verification
+
+- Complete the combined schema CI run and inspect the resulting SQL artifact.
+- Apply the reviewed DDL to the empty private `jeho_own` schema only after the combined CI check passes.
+- Run TypeORM metadata/schema validation and backend regression tests against the newly provisioned schema.
+- Test the required JEHO feature set before any app connection change.
+- Any data import is a separate, explicit decision; this current path is a fresh database and does not source data from Ghaymah.
+
+The 20260726 retired-game cleanup SQL is intentionally excluded. Historical SQL migrations are not applied wholesale because some use unqualified names or explicitly target `public`; only current, scoped schema requirements are carried into the isolated DDL.
