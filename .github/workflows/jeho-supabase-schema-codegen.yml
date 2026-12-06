@@ -80,6 +80,14 @@ jobs:
             echo "Refusing data-bearing schema snapshot: INSERT/COPY statements are forbidden."
             exit 1
           fi
+          if grep -Eiq '^[[:space:]]*(DROP[[:space:]]+(TABLE|SCHEMA|TYPE|INDEX|SEQUENCE|FUNCTION)|TRUNCATE|DELETE[[:space:]]+FROM)' database/supabase/generated/jeho_own.full-schema.sql; then
+            echo "Refusing destructive schema snapshot."
+            exit 1
+          fi
+          if grep -Eiq '^[[:space:]]*(CREATE|ALTER|DROP)[[:space:]].*\\bpublic\\.' database/supabase/generated/jeho_own.full-schema.sql; then
+            echo "Refusing SQL that modifies objects outside the private JEHO schema."
+            exit 1
+          fi
       - name: Verify full schema on a second disposable PostgreSQL database
         env:
           PGPASSWORD: postgres
