@@ -28,7 +28,7 @@ This is a **fresh, empty JEHO database**, not a migration of historical data.
 - Runtime-only SQL: `backend/database/supabase/10-runtime-additions.sql`.
 - Private-schema guard: `backend/database/supabase/00-private-schema.sql`.
 - Combined schema snapshot: `backend/database/supabase/generated/jeho_own.full-schema.sql`.
-- Current generated snapshot contains 82 application tables and 162 index declarations (counted from the current SQL snapshot).
+- Current generated snapshot contains 82 application tables and 164 index declarations (counted from the current SQL snapshot).
 - The snapshot is generated and validated on disposable PostgreSQL 17 CI databases only. The successful codegen/second-database validation run is recorded in GitHub Actions.
 - Provisioning SQL is schema-only: it must contain no INSERT/COPY statements and all 82 application tables must contain zero rows immediately after provisioning. No app settings, catalog rows, demo users, wallets, or historical data are seeded.
 
