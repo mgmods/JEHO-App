@@ -1,0 +1,77 @@
+name: JEHO isolated schema codegen
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - experiment/supabase-migration
+    paths:
+      - 'backend/src/database/entities/**'
+      - 'backend/scripts/generate-supabase-entity-schema.js'
+      - 'backend/package.json'
+      - 'backend/package-lock.json'
+      - '.github/workflows/jeho-supabase-schema-codegen.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  generate-entity-ddl:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: jeho_schema_codegen
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d jeho_schema_codegen"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install locked backend dependencies
+        run: npm ci
+      - name: Prepare disposable PostgreSQL schema
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d jeho_schema_codegen -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA public;
+          CREATE SCHEMA jeho_own;
+          SQL
+      - name: Generate TypeORM entity DDL on disposable database only
+        env:
+          JEHO_ALLOW_EPHEMERAL_SCHEMA_CODEGEN: '1'
+          JEHO_SCHEMA_CODEGEN_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/jeho_schema_codegen
+        run: npm run db:schema:generate:ephemeral
+      - name: Export generated schema-only SQL
+        env:
+          PGPASSWORD: postgres
+        run: |
+          mkdir -p database/supabase/generated
+          docker run --rm --network host -e PGPASSWORD=postgres postgres:17-alpine \
+            pg_dump -h 127.0.0.1 -p 5432 -U postgres -d jeho_schema_codegen \
+            --schema=jeho_own --schema-only --no-owner --no-privileges \
+            --quote-all-identifiers > database/supabase/generated/jeho_own.entities.sql
+          test -s database/supabase/generated/jeho_own.entities.sql
+          grep -q 'CREATE TABLE' database/supabase/generated/jeho_own.entities.sql
+      - name: Upload review artifact (not applied to Supabase)
+        uses: actions/upload-artifact@v4
+        with:
+          name: jeho-supabase-entity-ddl
+          path: backend/database/supabase/generated/jeho_own.entities.sql
+          if-no-files-found: error
+          retention-days: 14
