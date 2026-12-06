@@ -132,8 +132,8 @@ async function main() {
       fail('Target PostgreSQL version is below the supported JEHO target baseline (15).');
     } else if (!target.schema_exists) {
       fail('The reviewed private jeho_own schema is missing.');
-    } else if (Number(inventory.rows[0].table_count) !== 82 || Number(inventory.rows[0].index_count) !== 275 || Number(inventory.rows[0].enum_count) !== 32) {
-      fail('jeho_own inventory does not match the reviewed 82-table / 275-index / 32-enum schema snapshot.');
+    } else if (Number(inventory.rows[0].table_count) !== 82 || Number(inventory.rows[0].index_count) !== 274 || Number(inventory.rows[0].enum_count) !== 32) {
+      fail('jeho_own inventory does not match the reviewed 82-table / 274-index / 32-enum schema snapshot.');
     } else if (nonEmptyTables.length > 0) {
       fail(`Fresh-start check failed: ${nonEmptyTables.length} JEHO tables contain rows. No row contents were read.`);
     } else if (target.schema_owner !== db.database_user || !target.schema_usage || !target.schema_create || target.anon_usage || target.authenticated_usage || target.service_role_usage) {
