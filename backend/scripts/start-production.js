@@ -5,13 +5,30 @@ const { startDashboardProxy } = require('./start-dashboard-proxy');
 
 function getDatabaseConnection() {
   const databaseUrl = process.env.DATABASE_URL?.trim();
+  const isSupabaseTarget = process.env.JEHO_DATABASE_TARGET?.trim().toLowerCase() === 'supabase';
+
+  // Supabase must use the explicitly validated URL and strict TLS in every
+  // startup path, including preflight, provisioning guards, and readiness.
+  // Ignore legacy DB_* values so they cannot redirect startup to an old host.
+  if (isSupabaseTarget) {
+    if (!databaseUrl) {
+      throw new Error('JEHO Supabase startup requires DATABASE_URL; legacy DB_* fields are not accepted.');
+    }
+    if (process.env.DB_SSL !== 'true' || process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'true') {
+      throw new Error('JEHO Supabase startup requires DB_SSL=true and DB_SSL_REJECT_UNAUTHORIZED=true.');
+    }
+    return {
+      connectionString: databaseUrl,
+      ssl: { rejectUnauthorized: true },
+    };
+  }
+
   const dbHost = process.env.DB_HOST?.trim();
   const dbUsername = process.env.DB_USERNAME?.trim();
   const dbPassword = process.env.DB_PASSWORD;
   const dbDatabase = process.env.DB_DATABASE?.trim();
-  // Ghaymah may retain a stale DATABASE_URL from an old staging service; keep DB_* precedence consistent across startup and NestJS.
-  // Prefer the complete, explicitly configured DB_* connection; use URL only
-  // when the individual connection fields are not all available.
+  // For legacy non-Supabase deployments, prefer complete explicit DB_* fields;
+  // otherwise use DATABASE_URL.
   if (dbHost && dbUsername && dbPassword && dbDatabase) {
     return {
       host: dbHost,
@@ -19,13 +36,17 @@ function getDatabaseConnection() {
       user: dbUsername,
       password: dbPassword,
       database: dbDatabase,
-      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+      ssl: process.env.DB_SSL === 'true'
+        ? { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true' }
+        : undefined,
     };
   }
   if (databaseUrl) {
     return {
       connectionString: databaseUrl,
-      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+      ssl: process.env.DB_SSL === 'true'
+        ? { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true' }
+        : undefined,
     };
   }
   throw new Error('JEHO startup requires DATABASE_URL or complete DB_HOST/DB_PORT/DB_USERNAME/DB_PASSWORD/DB_DATABASE settings.');
