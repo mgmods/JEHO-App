@@ -93,7 +93,7 @@ jobs:
           PUBLIC_TABLES=$(psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")
           EXPOSED_ROLES=$(psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -Atc "SELECT count(*) FROM (VALUES ('anon'),('authenticated'),('service_role')) AS r(role_name) WHERE has_schema_privilege(role_name,'jeho_own','USAGE')")
           echo "JEHO tables: $TABLES; public tables: $PUBLIC_TABLES; exposed roles: $EXPOSED_ROLES"
-          test "$TABLES" -ge 80
+          test "$TABLES" -ge 82
           test "$PUBLIC_TABLES" -eq 0
           test "$EXPOSED_ROLES" -eq 0
       - name: Upload full reviewed schema artifact (not applied to Supabase)
