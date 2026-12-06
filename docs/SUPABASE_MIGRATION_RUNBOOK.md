@@ -28,7 +28,7 @@ This is a **fresh, empty JEHO database**, not a migration of historical data.
 - Runtime-only SQL: `backend/database/supabase/10-runtime-additions.sql`.
 - Private-schema guard: `backend/database/supabase/00-private-schema.sql`.
 - Combined schema snapshot: `backend/database/supabase/generated/jeho_own.full-schema.sql`.
-- Current generated snapshot contains 82 application tables and 164 index declarations (counted from the current SQL snapshot).
+- The deployed private schema was independently verified at 82 tables and 274 indexes. Do not infer the live inventory from an older generated SQL declaration count.
 - The snapshot is generated and validated on disposable PostgreSQL 17 CI databases only. The successful codegen/second-database validation run is recorded in GitHub Actions.
 - Provisioning SQL is schema-only: it must contain no INSERT/COPY statements and all 82 application tables must contain zero rows immediately after provisioning. No app settings, catalog rows, demo users, wallets, or historical data are seeded.
 
@@ -45,10 +45,10 @@ This is a **fresh, empty JEHO database**, not a migration of historical data.
 
 ## Current status
 
-- Private schema `jeho_own` exists and is empty.
-- Full schema snapshot has been generated and passed disposable PostgreSQL 17 validation.
+- Private schema `jeho_own` is provisioned with 82 empty application tables, 274 indexes, and 32 enum types; zero application rows were verified.
+- Existing `public` schema remains untouched.
 - A seeded Fruit Wheel app-settings INSERT was found in the generated snapshot and removed; the workflow now rejects INSERT/COPY statements and checks every application table has zero rows on the disposable verification database.
 - Remote seed execution is blocked by default.
 - Automatic cleanup is now explicitly gated by an opt-in flag and exact database-name allowlist; only expired OTP and room-seat signal rows are eligible.
-- The previous CI schema-creation and second-database validation passed, but the latest guard/cleanup edits have not yet been rerun in CI. Do not apply the snapshot to Supabase until that fresh validation passes.
+- Latest branch head `ae066835b9556a9d71fa78cc530296ae7ecb55f9` passed all five GitHub Actions workflows: backend/dashboard build, games integrity, JEHO-OWN backend/dashboard checks, dependency security, and Android Universal APK build.
 - No historical data has been transferred; no live app cutover or deployment has happened.
