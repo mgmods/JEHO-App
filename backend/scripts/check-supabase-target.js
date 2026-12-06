@@ -64,6 +64,11 @@ async function main() {
     `);
     const schema = await client.query(`
       SELECT n.oid IS NOT NULL AS schema_exists,
+             CASE WHEN n.oid IS NULL THEN NULL ELSE pg_get_userbyid(n.nspowner) END AS schema_owner,
+             CASE WHEN n.oid IS NULL THEN false ELSE has_schema_privilege(current_user, n.oid, 'CREATE') END AS schema_create,
+             CASE WHEN n.oid IS NULL THEN false ELSE has_schema_privilege('anon', n.oid, 'USAGE') END AS anon_usage,
+             CASE WHEN n.oid IS NULL THEN false ELSE has_schema_privilege('authenticated', n.oid, 'USAGE') END AS authenticated_usage,
+             CASE WHEN n.oid IS NULL THEN false ELSE has_schema_privilege('service_role', n.oid, 'USAGE') END AS service_role_usage,
              CASE WHEN n.oid IS NULL THEN 0 ELSE
                (SELECT count(*)::int FROM pg_class c
                 WHERE c.relnamespace = n.oid AND c.relkind IN ('r','p','v','m','S','f'))
@@ -94,20 +99,26 @@ async function main() {
     console.log(`Connection host: ${parsed.hostname} (credentials hidden)`);
     console.log(`Existing public tables: ${publicTables.rows[0].table_count} (left untouched)`);
     console.log(`jeho_own schema exists: ${target.schema_exists}`);
+    console.log(`jeho_own owner: ${target.schema_owner || 'missing'}`);
     console.log(`jeho_own objects: ${target.object_count}`);
-    console.log(`jeho_own USAGE privilege: ${target.schema_usage}`);
+    console.log(`jeho_own USAGE/CREATE for current user: ${target.schema_usage}/${target.schema_create}`);
+    console.log(`jeho_own exposed-role USAGE (anon/authenticated/service_role): ${target.anon_usage}/${target.authenticated_usage}/${target.service_role_usage}`);
     console.log(`Required extensions present: ${extensions.rows.map(x => x.extname).join(', ') || 'none'}`);
 
     if (versionMajor < 15) {
       fail('Target PostgreSQL version is below the supported JEHO target baseline (15).');
     } else if (target.schema_exists && target.object_count > 0) {
       fail('jeho_own already contains objects. Stop and inventory them before any migration or application startup.');
+    } else if (target.schema_exists && (target.schema_owner !== db.database_user || !target.schema_usage || !target.schema_create || target.anon_usage || target.authenticated_usage || target.service_role_usage)) {
+      fail('jeho_own owner/privileges do not match the isolated private-schema policy.');
     } else if (!extensions.rows.some(x => x.extname === 'uuid-ossp')) {
       console.warn('[JEHO Supabase preflight] uuid-ossp is not installed; a reviewed provisioning step is required.');
     } else {
       console.log('[JEHO Supabase preflight] PASS: connection and project identity verified. This is not a schema/data migration and does not authorize cutover.');
       if (!target.schema_exists) {
-        console.log('[JEHO Supabase preflight] Next: review and provision the dedicated jeho_own schema from the current Ghaymah schema export.');
+        console.log('[JEHO Supabase preflight] Next: provision the dedicated private jeho_own schema before applying the reviewed entity DDL.');
+      } else {
+        console.log('[JEHO Supabase preflight] Dedicated schema is empty and isolated; entity DDL has not been applied yet.');
       }
     }
   } catch (error) {
