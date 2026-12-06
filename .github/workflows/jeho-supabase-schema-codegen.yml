@@ -84,7 +84,7 @@ jobs:
             echo "Refusing destructive schema snapshot."
             exit 1
           fi
-          if grep -Eiq '^[[:space:]]*(CREATE|ALTER|DROP)[[:space:]].*\\bpublic\\.' database/supabase/generated/jeho_own.full-schema.sql; then
+          if grep -Eiq '^[[:space:]]*(CREATE|ALTER|DROP)[[:space:]].*public[.]' database/supabase/generated/jeho_own.full-schema.sql; then
             echo "Refusing SQL that modifies objects outside the private JEHO schema."
             exit 1
           fi
