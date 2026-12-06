@@ -78,6 +78,26 @@ async function main() {
       FROM (SELECT 1) seed
       LEFT JOIN pg_namespace n ON n.nspname = 'jeho_own'
     `);
+    const inventory = await client.query(`
+      SELECT
+        (SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+         WHERE n.nspname='jeho_own' AND c.relkind IN ('r','p')) AS table_count,
+        (SELECT count(*)::int FROM pg_indexes WHERE schemaname='jeho_own') AS index_count,
+        (SELECT count(*)::int FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
+         WHERE n.nspname='jeho_own' AND t.typtype='e') AS enum_count
+    `);
+    const tableList = await client.query(`
+      SELECT c.relname AS table_name
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname='jeho_own' AND c.relkind IN ('r','p')
+      ORDER BY c.relname
+    `);
+    let nonEmptyTables = [];
+    for (const row of tableList.rows) {
+      const safeName = String(row.table_name).replace(/"/g, '""');
+      const count = await client.query(`SELECT count(*)::bigint AS row_count FROM "jeho_own"."${safeName}"`);
+      if (BigInt(count.rows[0].row_count) !== 0n) nonEmptyTables.push(row.table_name);
+    }
     const publicTables = await client.query(`
       SELECT count(*)::int AS table_count
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -102,25 +122,27 @@ async function main() {
     console.log(`jeho_own schema exists: ${target.schema_exists}`);
     console.log(`jeho_own owner: ${target.schema_owner || 'missing'}`);
     console.log(`jeho_own objects: ${target.object_count}`);
+    console.log(`jeho_own tables/indexes/enums: ${inventory.rows[0].table_count}/${inventory.rows[0].index_count}/${inventory.rows[0].enum_count}`);
+    console.log(`jeho_own non-empty tables: ${nonEmptyTables.length}`);
     console.log(`jeho_own USAGE/CREATE for current user: ${target.schema_usage}/${target.schema_create}`);
     console.log(`jeho_own exposed-role USAGE (anon/authenticated/service_role): ${target.anon_usage}/${target.authenticated_usage}/${target.service_role_usage}`);
     console.log(`Required extensions present: ${extensions.rows.map(x => `${x.extname}@${x.schema_name}`).join(', ') || 'none'}`);
 
     if (versionMajor < 15) {
       fail('Target PostgreSQL version is below the supported JEHO target baseline (15).');
-    } else if (target.schema_exists && target.object_count > 0) {
-      fail('jeho_own already contains objects. Stop and inventory them before any migration or application startup.');
-    } else if (target.schema_exists && (target.schema_owner !== db.database_user || !target.schema_usage || !target.schema_create || target.anon_usage || target.authenticated_usage || target.service_role_usage)) {
+    } else if (!target.schema_exists) {
+      fail('The reviewed private jeho_own schema is missing.');
+    } else if (Number(inventory.rows[0].table_count) !== 82 || Number(inventory.rows[0].index_count) !== 275 || Number(inventory.rows[0].enum_count) !== 32) {
+      fail('jeho_own inventory does not match the reviewed 82-table / 275-index / 32-enum schema snapshot.');
+    } else if (nonEmptyTables.length > 0) {
+      fail(`Fresh-start check failed: ${nonEmptyTables.length} JEHO tables contain rows. No row contents were read.`);
+    } else if (target.schema_owner !== db.database_user || !target.schema_usage || !target.schema_create || target.anon_usage || target.authenticated_usage || target.service_role_usage) {
       fail('jeho_own owner/privileges do not match the isolated private-schema policy.');
     } else if (!extensions.rows.some(x => x.extname === 'uuid-ossp' && x.schema_name === 'extensions')) {
       fail('uuid-ossp must be installed in the extensions schema; the reviewed JEHO DDL expects extensions.uuid_generate_v4().');
     } else {
       console.log('[JEHO Supabase preflight] PASS: connection and project identity verified. This is not a schema/data migration and does not authorize cutover.');
-      if (!target.schema_exists) {
-        console.log('[JEHO Supabase preflight] Next: provision the dedicated private jeho_own schema before applying the reviewed entity DDL.');
-      } else {
-        console.log('[JEHO Supabase preflight] Dedicated schema is empty and isolated; entity DDL has not been applied yet.');
-      }
+      console.log('[JEHO Supabase preflight] Reviewed JEHO schema is present, all application tables are empty, and public schema was not modified.');
     }
   } catch (error) {
     try { await client.query('ROLLBACK'); } catch {}
