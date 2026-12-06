@@ -73,7 +73,9 @@ const entityList = Object.values(entities).filter(
     ConfigModule.forRoot({
       isGlobal: true,
       load: [configuration],
-      envFilePath: ['.env', '.env.example'],
+      // .env.example is documentation only; loading it here injects DB_HOST=localhost
+      // and silently overrides a configured DATABASE_URL on hosted deployments.
+      envFilePath: ['.env'],
     }),
     ThrottlerModule.forRootAsync({
       inject: [ConfigService],
