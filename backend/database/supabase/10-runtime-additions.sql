@@ -226,15 +226,7 @@ CREATE INDEX IF NOT EXISTS idx_fruit_wheel_bets_round ON jeho_own.fruit_wheel_be
 CREATE INDEX IF NOT EXISTS idx_fruit_wheel_bets_room ON jeho_own.fruit_wheel_bets ("roomId");
 CREATE INDEX IF NOT EXISTS idx_fruit_wheel_bets_user ON jeho_own.fruit_wheel_bets ("userId");
 
-INSERT INTO jeho_own.app_settings (id,key,value,"createdAt","updatedAt")
-SELECT gen_random_uuid(), v.key, v.value, now(), now()
-FROM (VALUES
-  ('games.fruit_wheel.enabled','true'),
-  ('games.fruit_wheel.bet_seconds','20'),
-  ('games.fruit_wheel.min_bet','100'),
-  ('games.fruit_wheel.max_bet','100000')
-) AS v(key,value)
-WHERE NOT EXISTS (SELECT 1 FROM jeho_own.app_settings a WHERE a.key=v.key);
+-- Provisioning creates schema only. No app settings, users, wallets, or history are seeded.
 
 -- Do not run legacy backfills, public-schema fallback migrations, or catalog
 -- updates here. Those are data/application operations and are reviewed separately.
