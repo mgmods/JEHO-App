@@ -83,7 +83,7 @@ jobs:
           SELECT format('CREATE ROLE %I NOLOGIN', role_name)
           FROM (VALUES ('anon'),('authenticated'),('service_role')) AS roles(role_name)
           WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname=role_name);
-          \\gexec
+          \gexec
           CREATE DATABASE jeho_schema_verify;
           SQL
           psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA extensions; CREATE EXTENSION "uuid-ossp" WITH SCHEMA extensions'
