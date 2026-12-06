@@ -2,6 +2,7 @@
 'use strict';
 
 // Generate TypeORM entity DDL ONLY against a disposable loopback PostgreSQL database.
+// Never point this script at Supabase, Ghaymah, staging, or production.
 // This script intentionally refuses remote hosts and any database except jeho_schema_codegen.
 require('reflect-metadata');
 
