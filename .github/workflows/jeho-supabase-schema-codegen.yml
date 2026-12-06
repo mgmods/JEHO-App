@@ -72,7 +72,7 @@ jobs:
           grep -q 'CREATE TABLE' database/supabase/generated/jeho_own.entities.sql
       - name: Assemble isolated schema migration
         run: |
-          sed -i '/^\\restrict /d; /^\\unrestrict /d; /^CREATE SCHEMA "jeho_own";$/d' database/supabase/generated/jeho_own.entities.sql
+          sed -i '/^\\restrict /d; /^\\unrestrict /d; /^CREATE SCHEMA "jeho_own";$/d; s/"public"\."uuid_generate_v4"/"extensions"."uuid_generate_v4"/g' database/supabase/generated/jeho_own.entities.sql
           cat database/supabase/00-private-schema.sql database/supabase/generated/jeho_own.entities.sql database/supabase/10-runtime-additions.sql > database/supabase/generated/jeho_own.full-schema.sql
           test -s database/supabase/generated/jeho_own.full-schema.sql
       - name: Verify full schema on a second disposable PostgreSQL database
@@ -86,7 +86,7 @@ jobs:
           \\gexec
           CREATE DATABASE jeho_schema_verify;
           SQL
-          psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION "uuid-ossp" WITH SCHEMA public'
+          psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA extensions; CREATE EXTENSION "uuid-ossp" WITH SCHEMA extensions'
           psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -v ON_ERROR_STOP=1 -f database/supabase/generated/jeho_own.full-schema.sql
           psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -v ON_ERROR_STOP=1 -f database/supabase/10-runtime-additions.sql
           TABLES=$(psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema='jeho_own' AND table_type='BASE TABLE'")
