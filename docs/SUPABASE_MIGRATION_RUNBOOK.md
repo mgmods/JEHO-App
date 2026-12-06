@@ -19,8 +19,9 @@ Checked on 2026-12-06 using the connected Supabase project tools:
 - Project status: `ACTIVE_HEALTHY`
 - Schemas include `public`, `auth`, `storage`, `realtime`, `extensions`, and others.
 - `public` currently contains 40 tables.
-- The private `jeho_own` schema has now been created and verified empty.
+- The private `jeho_own` schema has been created and verified empty.
 - Schema owner is `postgres`; `anon`, `authenticated`, and `service_role` have no `USAGE` on it.
+- `uuid-ossp` is installed in Supabase's `extensions` schema; JEHO DDL is normalized to use `extensions.uuid_generate_v4()`.
 - `public` remains at 40 tables and was not modified.
 - `uuid-ossp` and `pgcrypto` extensions are installed.
 
@@ -51,9 +52,10 @@ Keep TLS enabled. Never commit a real connection string, database password, serv
 
 1. Run the read-only target preflight:
    `cd backend && SUPABASE_PROJECT_REF=nxptedmacsdqnehcatpi SUPABASE_DATABASE_URL='…' npm run check:supabase-target`
-2. Build the fresh schema from the current JEHO source code only: TypeORM entity registry, every additive bootstrap, and versioned SQL migration. Do not request or connect to Ghaymah.
-3. Generate and review an ordered, repeatable DDL migration. Preserve primary keys, foreign keys, unique constraints, indexes, sequences, defaults, triggers, functions, enum values, and required extensions.
-4. Apply the reviewed DDL only inside the empty private `jeho_own` schema. Do not touch the existing `public` tables.
+2. Generate entity DDL from the 71-entry TypeORM registry using the guarded disposable PostgreSQL 17 codegen workflow. This was successful and produced 71 entity tables.
+3. Add the reviewed runtime-only objects in `backend/database/supabase/10-runtime-additions.sql`: agency membership/follows/moderation audit, CP auxiliary tables, moments, and Fruit Wheel tables, plus runtime indexes/constraints. The combined expected schema is 82 tables.
+4. Run the combined full-schema validation workflow on a second disposable PostgreSQL 17 database. It applies the full DDL, re-applies the runtime supplement to test idempotency, checks the table count, verifies no public tables are created, and verifies API roles have no schema access.
+5. After that CI passes, apply the reviewed DDL only inside the empty private `jeho_own` schema. Do not touch existing `public` tables.
 6. Import a verified data export into the isolated target. Preserve wallet balances, wallet transaction history, recharge/withdrawal records, agency accounting, audit records, user IDs, and media references. Financial/audit history is not cleanup data.
 7. Compare source and target row counts, key aggregates, constraints, indexes, and representative records. Run backend regression tests.
 8. Test Google login, room creation/join, seats, chat, gifts, wallet, recharge, withdrawals, agencies, rankings, admin dashboard, uploads, push notifications, Redis realtime, and room audio.
@@ -62,8 +64,8 @@ Keep TLS enabled. Never commit a real connection string, database password, serv
 
 ## Current blockers
 
-- The private `jeho_own` namespace is provisioned, but its tables, constraints, and indexes have not yet been created.
-- The full source schema must be generated from the TypeORM entities plus all additive bootstraps and SQL migrations; the legacy SQL file alone is insufficient.
+- The private `jeho_own` namespace is provisioned and empty. The 71 entity tables and 11 runtime-only tables are prepared as source DDL but are not yet applied to Supabase.
+- The combined 82-table DDL must pass the isolated PostgreSQL 17 verification workflow before application.
 - No Ghaymah connection or export is part of this migration path. This is a fresh database and therefore will not contain historical user accounts, balances, or records unless separately imported from a source the user explicitly approves.
 - The Supabase project has previously reported security-linter findings in existing public views/functions. Review those separately; do not blindly revoke privileges or rewrite them as part of this migration.
 
