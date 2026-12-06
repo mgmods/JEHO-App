@@ -22,7 +22,8 @@
     "test:agent-withdraw": "TS_NODE_FILES=true node --test -r ts-node/register src/modules/recharge-agents/agent-withdraw-flow.spec.ts",
     "test:cp-bootstrap": "node scripts/test-cp-bootstrap-postgres.js",
     "test:auth-room": "TS_NODE_FILES=true node --test -r ts-node/register src/modules/auth/auth-room-regression.spec.ts src/modules/rooms/rooms.service.spec.ts",
-    "check:supabase-target": "node scripts/check-supabase-target.js"
+    "check:supabase-target": "node scripts/check-supabase-target.js",
+    "db:schema:generate:ephemeral": "node -r ts-node/register -r tsconfig-paths/register scripts/generate-supabase-entity-schema.js"
   },
   "dependencies": {
     "@nestjs/common": "11.2.11",
