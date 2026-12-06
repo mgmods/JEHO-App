@@ -4401,5 +4401,7 @@ CREATE INDEX IF NOT EXISTS idx_otp_codes_expiry_cleanup
 CREATE INDEX IF NOT EXISTS idx_room_seat_signals_expiry_cleanup
   ON jeho_own.room_seat_signals ("expiresAt");
 
+-- Provisioning creates schema only. No app settings, users, wallets, or history are seeded.
+
 -- Do not run legacy backfills, public-schema fallback migrations, or catalog
 -- updates here. Those are data/application operations and are reviewed separately.
