@@ -97,6 +97,13 @@ jobs:
           test "$TABLES" -ge 82
           test "$PUBLIC_TABLES" -eq 0
           test "$EXPOSED_ROLES" -eq 0
+      - name: Upload full reviewed schema artifact (not applied to Supabase)
+        uses: actions/upload-artifact@v4
+        with:
+          name: jeho-supabase-full-schema
+          path: backend/database/supabase/generated/jeho_own.full-schema.sql
+          if-no-files-found: error
+          retention-days: 14
       - name: Commit verified full schema snapshot to migration branch
         env:
           BRANCH_NAME: ${{ github.ref_name }}
@@ -106,12 +113,7 @@ jobs:
           git add database/supabase/generated/jeho_own.full-schema.sql
           if ! git diff --cached --quiet; then
             git commit -m "build(db): refresh verified JEHO Supabase schema DDL"
+            git fetch origin "${BRANCH_NAME}"
+            git rebase "origin/${BRANCH_NAME}"
             git push origin "HEAD:${BRANCH_NAME}"
           fi
-      - name: Upload full reviewed schema artifact (not applied to Supabase)
-        uses: actions/upload-artifact@v4
-        with:
-          name: jeho-supabase-full-schema
-          path: backend/database/supabase/generated/jeho_own.full-schema.sql
-          if-no-files-found: error
-          retention-days: 14
