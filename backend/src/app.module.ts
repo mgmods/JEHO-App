@@ -73,7 +73,9 @@ const entityList = Object.values(entities).filter(
     ConfigModule.forRoot({
       isGlobal: true,
       load: [configuration],
-      envFilePath: ['.env', '.env.example'],
+      // .env.example is documentation only; loading it here injects DB_HOST=localhost
+      // and silently overrides a configured DATABASE_URL on hosted deployments.
+      envFilePath: ['.env'],
     }),
     ThrottlerModule.forRootAsync({
       inject: [ConfigService],
@@ -101,7 +103,7 @@ const entityList = Object.values(entities).filter(
               database: config.get<string>('app.database.database'),
             }),
         ssl: config.get<boolean>('app.database.ssl')
-          ? { rejectUnauthorized: false }
+          ? { rejectUnauthorized: config.get<boolean>('app.database.sslRejectUnauthorized') }
           : undefined,
         schema: 'jeho_own',
         // Keep the pool deliberately small for the 1 GB managed PostgreSQL

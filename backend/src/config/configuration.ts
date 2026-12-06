@@ -1,10 +1,34 @@
 import { registerAs } from '@nestjs/config';
 
 export default registerAs('app', () => {
-  const useExplicitDbFields = Boolean(
+  // Supabase must always use the validated DATABASE_URL. Ignore any leftover
+  // DB_HOST/DB_USERNAME/DB_PASSWORD/DB_DATABASE values from an older host.
+  const isSupabaseTarget = process.env.JEHO_DATABASE_TARGET === 'supabase';
+  const useExplicitDbFields = !isSupabaseTarget && Boolean(
     process.env.DB_HOST?.trim() && process.env.DB_USERNAME?.trim() &&
     process.env.DB_PASSWORD && process.env.DB_DATABASE?.trim(),
   );
+  // A Supabase cutover is opt-in and fail-closed: never silently fall back to localhost,
+  // a stale DATABASE_URL, plaintext transport, or TypeORM schema synchronization.
+  if (isSupabaseTarget) {
+    const databaseUrl = process.env.DATABASE_URL?.trim();
+    if (!databaseUrl || !['postgres://', 'postgresql://'].some((prefix) => databaseUrl.toLowerCase().startsWith(prefix))) {
+      throw new Error('JEHO_DATABASE_TARGET=supabase requires a valid PostgreSQL DATABASE_URL');
+    }
+    if (process.env.DB_SSL !== 'true' || process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'true') {
+      throw new Error('Supabase target requires DB_SSL=true and DB_SSL_REJECT_UNAUTHORIZED=true');
+    }
+    if (process.env.DB_SYNCHRONIZE === 'true') {
+      throw new Error('DB_SYNCHRONIZE must remain false for the Supabase target');
+    }
+    if (process.env.JEHO_ALLOW_REMOTE_SEED === 'true') {
+      throw new Error('Remote seeding is blocked for the Supabase target');
+    }
+    if (process.env.JEHO_SAFE_DB_CLEANUP === 'true') {
+      throw new Error('Automatic cleanup must remain disabled until a separate post-cutover review');
+    }
+  }
+
   if (process.env.NODE_ENV === 'production') {
     const required = [
       ['JWT_SECRET', process.env.JWT_SECRET],
@@ -48,10 +72,11 @@ export default registerAs('app', () => {
     pipedInstances: process.env.PIPED_API_INSTANCES || '',
   },
   database: {
-    // Render provides a private DATABASE_URL. Individual DB_* values remain for local development.
-    // Prefer complete DB_* fields so an obsolete staging DATABASE_URL cannot override Ghaymah's live DB host.
+    // Supabase always uses DATABASE_URL; explicit DB_* fields are only a legacy/local override.
     url: useExplicitDbFields ? '' : (process.env.DATABASE_URL || ''),
     ssl: process.env.DB_SSL === 'true',
+    // Preserve legacy behavior by default; Supabase deployments should explicitly enable certificate verification.
+    sslRejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true',
     host: process.env.DB_HOST?.trim() || 'localhost',
     port: parseInt(process.env.DB_PORT || '5432', 10),
     username: process.env.DB_USERNAME || 'auralive',

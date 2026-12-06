@@ -88,10 +88,13 @@ jobs:
           GITHUB_HEAD_REF: ${{ github.head_ref }}
         run: |
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          cd ../android
+          cd dashboard
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          cd ../..
+          cd android
           gradle --no-daemon :app:dependencies --write-locks
           cd ..
-          git add backend/package-lock.json
+          git add backend/package-lock.json backend/dashboard/package-lock.json
           find android -type f \( -name 'gradle.lockfile' -o -name 'buildscript-gradle.lockfile' \) -print0 | xargs -0 -r git add --
           if ! git diff --cached --quiet; then
             git config user.name "github-actions[bot]"

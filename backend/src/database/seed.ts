@@ -44,7 +44,22 @@ async function seed() {
       throw new Error('DATABASE_URL must be a valid PostgreSQL connection URL.');
     }
   }
+  // The Supabase target is provisioned from the reviewed schema-only snapshot.
+  // Never run this legacy seed script against it: it uses synchronize=true and
+  // inserts catalog/admin data, which would violate the approved empty start.
+  if (process.env.JEHO_DATABASE_TARGET === 'supabase') {
+    throw new Error(
+      'JEHO Supabase target is schema-only. The legacy seed script is permanently blocked for this target.',
+    );
+  }
   const dbHost = parsedDatabaseUrl?.hostname || process.env.DB_HOST?.trim();
+  const normalizedHost = String(dbHost || '').toLowerCase().replace(/^\[|\]$/g, '');
+  const isLoopbackDatabase = ['localhost', '127.0.0.1', '::1'].includes(normalizedHost);
+  if (!isLoopbackDatabase && process.env.JEHO_ALLOW_REMOTE_SEED !== 'true') {
+    throw new Error(
+      'Remote database seeding is blocked by default to preserve a fresh empty JEHO database. Set JEHO_ALLOW_REMOTE_SEED=true only for a separately reviewed, intentional bootstrap.',
+    );
+  }
   const dbUsername =
     (parsedDatabaseUrl ? decodeURIComponent(parsedDatabaseUrl.username) : '') ||
     process.env.DB_USERNAME?.trim();
