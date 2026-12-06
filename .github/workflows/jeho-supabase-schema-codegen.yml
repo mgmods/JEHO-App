@@ -7,6 +7,7 @@ on:
       - experiment/supabase-migration
     paths:
       - 'backend/src/database/entities/**'
+      - 'backend/src/database/**'
       - 'backend/scripts/generate-supabase-entity-schema.js'
       - 'backend/package.json'
       - 'backend/package-lock.json'
@@ -68,10 +69,47 @@ jobs:
             --quote-all-identifiers > database/supabase/generated/jeho_own.entities.sql
           test -s database/supabase/generated/jeho_own.entities.sql
           grep -q 'CREATE TABLE' database/supabase/generated/jeho_own.entities.sql
-      - name: Upload review artifact (not applied to Supabase)
+      - name: Assemble isolated schema migration
+        run: |
+          sed -i '/^\\\\restrict /d; /^\\\\unrestrict /d; /^CREATE SCHEMA "jeho_own";$/d' database/supabase/generated/jeho_own.entities.sql
+          cat database/supabase/00-private-schema.sql database/supabase/generated/jeho_own.entities.sql database/supabase/10-runtime-additions.sql > database/supabase/generated/jeho_own.full-schema.sql
+          test -s database/supabase/generated/jeho_own.full-schema.sql
+      - name: Verify full schema on a second disposable PostgreSQL database
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          DO $
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
+          END $;
+          CREATE DATABASE jeho_schema_verify;
+          SQL
+          psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION "uuid-ossp" WITH SCHEMA public'
+          psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -v ON_ERROR_STOP=1 -f database/supabase/generated/jeho_own.full-schema.sql
+          psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -v ON_ERROR_STOP=1 -f database/supabase/10-runtime-additions.sql
+          psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -v ON_ERROR_STOP=1 <<'SQL'
+          DO $
+          DECLARE
+            v_tables integer;
+            v_public_tables integer;
+          BEGIN
+            SELECT count(*) INTO v_tables FROM information_schema.tables WHERE table_schema='jeho_own' AND table_type='BASE TABLE';
+            SELECT count(*) INTO v_public_tables FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';
+            IF v_tables < 80 THEN RAISE EXCEPTION 'Expected at least 80 JEHO tables; found %', v_tables; END IF;
+            IF v_public_tables <> 0 THEN RAISE EXCEPTION 'Unexpected public tables created: %', v_public_tables; END IF;
+            IF has_schema_privilege('anon','jeho_own','USAGE') OR has_schema_privilege('authenticated','jeho_own','USAGE') OR has_schema_privilege('service_role','jeho_own','USAGE') THEN
+              RAISE EXCEPTION 'Private schema unexpectedly exposed to API roles';
+            END IF;
+            RAISE NOTICE 'Verified % JEHO tables; public tables %; private schema grants locked down', v_tables, v_public_tables;
+          END $;
+          SQL
+      - name: Upload full reviewed schema artifact (not applied to Supabase)
         uses: actions/upload-artifact@v4
         with:
-          name: jeho-supabase-entity-ddl
-          path: backend/database/supabase/generated/jeho_own.entities.sql
+          name: jeho-supabase-full-schema
+          path: backend/database/supabase/generated/jeho_own.full-schema.sql
           if-no-files-found: error
           retention-days: 14
