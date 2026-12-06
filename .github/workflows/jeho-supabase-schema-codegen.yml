@@ -110,7 +110,7 @@ jobs:
           test "$PUBLIC_TABLES" -eq 0
           test "$EXPOSED_ROLES" -eq 0
           psql -h 127.0.0.1 -U postgres -d jeho_schema_verify -v ON_ERROR_STOP=1 <<'SQL'
-          DO $
+          DO $$
           DECLARE
             r record;
             row_count bigint;
@@ -127,7 +127,7 @@ jobs:
                   r.schemaname, r.tablename, row_count;
               END IF;
             END LOOP;
-          END $;
+          END $$;
           SQL
       - name: Upload full reviewed schema artifact (not applied to Supabase)
         uses: actions/upload-artifact@v4
