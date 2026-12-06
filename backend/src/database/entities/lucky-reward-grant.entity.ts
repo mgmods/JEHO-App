@@ -5,7 +5,6 @@ import {
   OneToOne,
   JoinColumn,
   CreateDateColumn,
-  Index,
 } from 'typeorm';
 import { LuckyBoxOpen } from './lucky-box-open.entity';
 
@@ -14,7 +13,6 @@ export class LuckyRewardGrant {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Index({ unique: true })
   @Column({ type: 'uuid' })
   openId: string;
 
