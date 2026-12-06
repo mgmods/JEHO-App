@@ -8,6 +8,7 @@ on:
     paths:
       - 'backend/src/database/entities/**'
       - 'backend/src/database/**'
+      - 'backend/database/supabase/**'
       - 'backend/scripts/generate-supabase-entity-schema.js'
       - 'backend/package.json'
       - 'backend/package-lock.json'
