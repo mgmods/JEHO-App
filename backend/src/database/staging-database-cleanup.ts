@@ -1,7 +1,8 @@
 import { DataSource, QueryRunner } from 'typeorm';
 
 /**
- * Conservative retention cleanup for the JEHO staging database only.
+ * Conservative JEHO retention cleanup. Defaults to the legacy staging database;
+ * any separate target requires an explicit enable flag and exact database-name allowlist.
  *
  * Only rows whose own expiry timestamp has passed are eligible:
  * - OTP codes: expired for at least 7 days.
@@ -182,7 +183,7 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
       ORDER BY pg_total_relation_size(c.oid) DESC
       LIMIT 10
     `);
-    console.log('[JEHO DB cleanup] Largest staging tables (read-only bytes/dead-row estimates):',
+    console.log('[JEHO DB cleanup] Largest JEHO tables (read-only bytes/dead-row estimates):',
       JSON.stringify((topTables || []).map((row: Record<string, unknown>) => ({
         table: row.table_name,
         totalBytes: Number(row.total_bytes || 0),
@@ -235,7 +236,7 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
     }
 
     console.log(
-      `[JEHO DB cleanup] Staging pass complete. Expired OTP rows removed: ${otpDeleted}; expired room-seat signals removed: ${signalsDeleted}. VACUUM/ANALYZE runs only on tables changed in this pass.`,
+      `[JEHO DB cleanup] Safe retention pass complete. Expired OTP rows removed: ${otpDeleted}; expired room-seat signals removed: ${signalsDeleted}. VACUUM/ANALYZE runs only on tables changed in this pass.`,
     );
   } catch (error) {
     console.error(
