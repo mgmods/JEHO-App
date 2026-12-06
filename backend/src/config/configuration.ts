@@ -5,6 +5,27 @@ export default registerAs('app', () => {
     process.env.DB_HOST?.trim() && process.env.DB_USERNAME?.trim() &&
     process.env.DB_PASSWORD && process.env.DB_DATABASE?.trim(),
   );
+  // A Supabase cutover is opt-in and fail-closed: never silently fall back to localhost,
+  // a stale DATABASE_URL, plaintext transport, or TypeORM schema synchronization.
+  if (process.env.JEHO_DATABASE_TARGET === 'supabase') {
+    const databaseUrl = process.env.DATABASE_URL?.trim();
+    if (!databaseUrl || !['postgres://', 'postgresql://'].some((prefix) => databaseUrl.toLowerCase().startsWith(prefix))) {
+      throw new Error('JEHO_DATABASE_TARGET=supabase requires a valid PostgreSQL DATABASE_URL');
+    }
+    if (process.env.DB_SSL !== 'true' || process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'true') {
+      throw new Error('Supabase target requires DB_SSL=true and DB_SSL_REJECT_UNAUTHORIZED=true');
+    }
+    if (process.env.DB_SYNCHRONIZE === 'true') {
+      throw new Error('DB_SYNCHRONIZE must remain false for the Supabase target');
+    }
+    if (process.env.JEHO_ALLOW_REMOTE_SEED === 'true') {
+      throw new Error('Remote seeding is blocked for the Supabase target');
+    }
+    if (process.env.JEHO_SAFE_DB_CLEANUP === 'true') {
+      throw new Error('Automatic cleanup must remain disabled until a separate post-cutover review');
+    }
+  }
+
   if (process.env.NODE_ENV === 'production') {
     const required = [
       ['JWT_SECRET', process.env.JWT_SECRET],
