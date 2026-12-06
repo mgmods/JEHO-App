@@ -4395,5 +4395,11 @@ CREATE INDEX IF NOT EXISTS idx_fruit_wheel_bets_round ON jeho_own.fruit_wheel_be
 CREATE INDEX IF NOT EXISTS idx_fruit_wheel_bets_room ON jeho_own.fruit_wheel_bets ("roomId");
 CREATE INDEX IF NOT EXISTS idx_fruit_wheel_bets_user ON jeho_own.fruit_wheel_bets ("userId");
 
+-- Support bounded retention cleanup without repeated full-table scans.
+CREATE INDEX IF NOT EXISTS idx_otp_codes_expiry_cleanup
+  ON jeho_own.otp_codes ("expiresAt");
+CREATE INDEX IF NOT EXISTS idx_room_seat_signals_expiry_cleanup
+  ON jeho_own.room_seat_signals ("expiresAt");
+
 -- Do not run legacy backfills, public-schema fallback migrations, or catalog
 -- updates here. Those are data/application operations and are reviewed separately.
