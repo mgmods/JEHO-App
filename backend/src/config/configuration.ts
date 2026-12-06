@@ -1,13 +1,16 @@
 import { registerAs } from '@nestjs/config';
 
 export default registerAs('app', () => {
-  const useExplicitDbFields = Boolean(
+  // Supabase must always use the validated DATABASE_URL. Ignore any leftover
+  // DB_HOST/DB_USERNAME/DB_PASSWORD/DB_DATABASE values from an older host.
+  const isSupabaseTarget = process.env.JEHO_DATABASE_TARGET === 'supabase';
+  const useExplicitDbFields = !isSupabaseTarget && Boolean(
     process.env.DB_HOST?.trim() && process.env.DB_USERNAME?.trim() &&
     process.env.DB_PASSWORD && process.env.DB_DATABASE?.trim(),
   );
   // A Supabase cutover is opt-in and fail-closed: never silently fall back to localhost,
   // a stale DATABASE_URL, plaintext transport, or TypeORM schema synchronization.
-  if (process.env.JEHO_DATABASE_TARGET === 'supabase') {
+  if (isSupabaseTarget) {
     const databaseUrl = process.env.DATABASE_URL?.trim();
     if (!databaseUrl || !['postgres://', 'postgresql://'].some((prefix) => databaseUrl.toLowerCase().startsWith(prefix))) {
       throw new Error('JEHO_DATABASE_TARGET=supabase requires a valid PostgreSQL DATABASE_URL');
@@ -69,8 +72,7 @@ export default registerAs('app', () => {
     pipedInstances: process.env.PIPED_API_INSTANCES || '',
   },
   database: {
-    // Render provides a private DATABASE_URL. Individual DB_* values remain for local development.
-    // Prefer complete DB_* fields so an obsolete staging DATABASE_URL cannot override Ghaymah's live DB host.
+    // Supabase always uses DATABASE_URL; explicit DB_* fields are only a legacy/local override.
     url: useExplicitDbFields ? '' : (process.env.DATABASE_URL || ''),
     ssl: process.env.DB_SSL === 'true',
     // Preserve legacy behavior by default; Supabase deployments should explicitly enable certificate verification.
