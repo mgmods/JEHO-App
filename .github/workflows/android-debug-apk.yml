@@ -3,6 +3,7 @@ name: Android Universal APK
 # Final validation marker 2026-11-24
 # 2026-11-29: validate premium Sham Cash checkout and in-app super-admin receipt review.
 # Compile and release both validate the same current MG-JEHO Android source.
+# CI validation marker: advertisement system completion pass.
 
 on:
   push:
