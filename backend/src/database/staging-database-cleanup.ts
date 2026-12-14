@@ -77,12 +77,6 @@ export async function runStagingDatabaseCleanup(
       'SELECT current_database() AS database_name',
     );
 
-    if (database?.database_name !== STAGING_DATABASE_NAME) {
-      const reason = `Connected database is "${database?.database_name || 'unknown'}", not "${STAGING_DATABASE_NAME}".`;
-      console.log(`[JEHO DB cleanup] Skipped: ${reason}`);
-      return { status: 'skipped', database: database?.database_name, deleted: { otp: 0, roomSeatSignals: 0 }, reason };
-    }
-
     const lockRows = await runner.query(
       'SELECT pg_try_advisory_lock($1, $2) AS locked',
       [CLEANUP_LOCK_NAMESPACE, CLEANUP_LOCK_ID],
@@ -196,7 +190,7 @@ export async function runStagingDatabaseCleanup(
       ORDER BY pg_total_relation_size(c.oid) DESC
       LIMIT 10
     `);
-    console.log('[JEHO DB cleanup] Largest staging tables (read-only bytes/dead-row estimates):',
+    console.log('[JEHO DB cleanup] Largest JEHO tables (read-only bytes/dead-row estimates):',
       JSON.stringify((topTables || []).map((row: Record<string, unknown>) => ({
         table: row.table_name,
         totalBytes: Number(row.total_bytes || 0),
@@ -204,6 +198,24 @@ export async function runStagingDatabaseCleanup(
         indexBytes: Number(row.index_bytes || 0),
         estimatedDeadTuples: Number(row.estimated_dead_tuples || 0),
       }))));
+
+    // Diagnostics are useful on production too; only row deletion is
+    // restricted to the exact staging database. Never return before collecting
+    // the read-only size report merely because the connected DB is production.
+    if (database?.database_name !== STAGING_DATABASE_NAME) {
+      const reason = `Read-only diagnostics completed; deletion is restricted to "${STAGING_DATABASE_NAME}" and was not attempted.`;
+      console.log(`[JEHO DB cleanup] ${reason}`);
+      return {
+        status: 'skipped',
+        database: database?.database_name,
+        deleted: { otp: 0, roomSeatSignals: 0 },
+        databaseBytes,
+        budgetBytes,
+        usagePercent,
+        alertLevel,
+        reason,
+      };
+    }
 
     // Deletion is opt-in and staging-only. The scheduled task still emits
     // read-only diagnostics while this flag is disabled.
