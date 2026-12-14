@@ -11,6 +11,7 @@
   - Room-seat signal rows whose expiry is older than 1 day.
 - Each table is limited to 5 batches of 2,000 rows per run (maximum 10,000 rows per table).
 - A PostgreSQL advisory lock prevents overlapping instances.
+- If an error occurs after one or more bounded batches have deleted rows, the result reports `partial` and includes the confirmed deleted counts; review logs before retrying.
 - `VACUUM (ANALYZE)` is run only on a table where rows were deleted. It makes free pages reusable inside PostgreSQL; it does not promise to shrink the provider volume.
 - Accounts, wallet balances, financial transactions, gifts, chat, notifications, rooms, moderation records, and general app settings are never cleanup targets.
 - Destructive full-database reset routes have been removed from the database-maintenance controller.
@@ -25,18 +26,21 @@ This is an application-level PostgreSQL database budget only. Do not describe it
 
 ### Cleanup opt-in
 
-Cleanup is disabled unless this exact setting is present on the staging backend service:
+Cleanup is disabled unless both explicit settings are present on the staging backend service:
 
 ```env
 JEHO_DB_CLEANUP_ENABLED=true
+JEHO_DB_CLEANUP_BACKUP_VERIFIED=true
 ```
 
-Before enabling it:
+Both flags are required. The second flag is an explicit operator attestation, not an automatic backup detector.
+
+Before enabling them:
 1. Confirm the service is connected to `jeho-staging` (the runtime checks `current_database()`).
-2. Confirm a restorable backup/checkpoint exists.
+2. Confirm a restorable backup/checkpoint exists and test its restore path.
 3. Review the dashboard's expired OTP and room-seat candidate counts.
-4. Enable the variable on staging only, then restart/redeploy the staging backend through the provider's normal process.
-5. Verify the maintenance logs show the staging database name, advisory lock acquisition, bounded delete counts, and the post-cleanup result.
+4. Set both variables on the staging backend only, then restart/redeploy the staging backend through the provider's normal process.
+5. Verify the maintenance logs show the staging database name, advisory lock acquisition, bounded delete counts, database-budget level, and the post-cleanup result.
 
 Do not set this variable on the production backend. Even if mistakenly set there, the code refuses to delete unless `current_database()` is exactly `jeho-staging`.
 
