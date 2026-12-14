@@ -260,11 +260,19 @@ export async function runStagingDatabaseCleanup(
             AND table_name = 'room_seat_signals'
             AND column_name = 'expiresAt'
         ) AS room_seat_signals_ready,
-        EXISTS (
-          SELECT 1 FROM information_schema.columns
-          WHERE table_schema = 'jeho_own'
-            AND table_name = 'app_settings'
-            AND column_name IN ('key', 'updatedAt')
+        (
+          EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'jeho_own'
+              AND table_name = 'app_settings'
+              AND column_name = 'key'
+          )
+          AND EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'jeho_own'
+              AND table_name = 'app_settings'
+              AND column_name = 'updatedAt'
+          )
         ) AS app_settings_ready
     `);
 
