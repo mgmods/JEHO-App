@@ -1,16 +1,17 @@
 import { DataSource, QueryRunner } from 'typeorm';
 
 /**
- * Conservative retention cleanup for the JEHO staging database only.
+ * Conservative retention cleanup for explicitly allowlisted JEHO databases.
  *
  * Only rows whose own expiry timestamp has passed are eligible:
  * - OTP codes: expired for at least 7 days.
  * - Room seat requests/invites: expired for at least 1 day.
  *
  * Financial records, gifts, chat, notifications, users, rooms and moderation
- * history are intentionally never touched by this job.
+ * history are intentionally never touched by this job. Staging is the default;
+ * production requires an exact allowlist entry plus both safety flags.
  */
-const STAGING_DATABASE_NAME = 'jeho-staging';
+const DEFAULT_CLEANUP_DATABASE = 'jeho-staging';
 const CLEANUP_LOCK_NAMESPACE = 774211;
 const CLEANUP_LOCK_ID = 38;
 const BATCH_SIZE = 2000;
@@ -200,10 +201,16 @@ export async function runStagingDatabaseCleanup(
       }))));
 
     // Diagnostics are useful on production too; only row deletion is
-    // restricted to the exact staging database. Never return before collecting
+    // restricted to the exact allowlisted database. Never return before collecting
     // the read-only size report merely because the connected DB is production.
-    if (database?.database_name !== STAGING_DATABASE_NAME) {
-      const reason = `Read-only diagnostics completed; deletion is restricted to "${STAGING_DATABASE_NAME}" and was not attempted.`;
+    const allowedCleanupDatabases = new Set(
+      String(process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES || DEFAULT_CLEANUP_DATABASE)
+        .split(',')
+        .map((name) => name.trim())
+        .filter(Boolean),
+    );
+    if (!database?.database_name || !allowedCleanupDatabases.has(database.database_name)) {
+      const reason = `Read-only diagnostics completed; deletion is not enabled for database "${database?.database_name || 'unknown'}" because it is not in JEHO_DB_CLEANUP_ALLOWED_DATABASES.`;
       console.log(`[JEHO DB cleanup] ${reason}`);
       return {
         status: 'skipped',
