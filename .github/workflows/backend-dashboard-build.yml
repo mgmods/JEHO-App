@@ -59,6 +59,17 @@ jobs:
         run: |
           node --check scripts/repair-ranking-snapshot-cache.js
           node --check scripts/ensure-storage-indexes.js
+      - name: Test resumable storage index setup against PostgreSQL
+        working-directory: backend
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_USERNAME: jeho_test
+          DB_PASSWORD: jeho_test_password
+          DB_DATABASE: jeho_test
+          DB_SSL: "false"
+          POSTGRES_DB: jeho_test
+        run: node scripts/test-storage-indexes-postgres.js
       - name: Smoke-test public dashboard proxy routes
         working-directory: backend
         run: node --test scripts/start-dashboard-proxy.test.js
