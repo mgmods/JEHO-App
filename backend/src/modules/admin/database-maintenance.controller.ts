@@ -260,8 +260,11 @@ export class DatabaseMaintenanceController {
         };
       })(),
       cleanupPolicy: {
-        enabled: String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() === 'true' && db.database_name === 'jeho-staging',
+        enabled: String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() === 'true'
+          && String(process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED || '').toLowerCase() === 'true'
+          && db.database_name === 'jeho-staging',
         configured: String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() === 'true',
+        backupVerified: String(process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED || '').toLowerCase() === 'true',
         allowedDatabase: 'jeho-staging',
         defaultMode: 'disabled',
         retention: { otpCodesDays: 7, roomSeatSignalsDays: 1 },
@@ -309,15 +312,21 @@ export class DatabaseMaintenanceController {
     if (db?.database_name !== 'jeho-staging') {
       throw new ForbiddenException('Database cleanup is restricted to jeho-staging.');
     }
-    if (String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() !== 'true') {
-      throw new ForbiddenException('التنظيف معطل افتراضياً. فعّل JEHO_DB_CLEANUP_ENABLED=true على خدمة staging فقط بعد مراجعة النسخة الاحتياطية.');
+    if (String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() !== 'true'
+      || String(process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED || '').toLowerCase() !== 'true') {
+      throw new ForbiddenException('التنظيف معطل. يلزم تفعيل JEHO_DB_CLEANUP_ENABLED=true وJEHO_DB_CLEANUP_BACKUP_VERIFIED=true على staging فقط بعد اختبار استعادة نسخة احتياطية.');
     }
 
     const result = await runStagingDatabaseCleanup(this.dataSource);
     if (result.status !== 'completed') {
-      throw new ServiceUnavailableException(
-        result.reason || 'تعذر إكمال التنظيف الآمن. لم يتم تأكيد نجاح الحذف.',
-      );
+      throw new ServiceUnavailableException({
+        status: result.status,
+        message: result.reason || 'لم تكتمل دورة التنظيف بالكامل.',
+        deleted: { ...result.deleted, total: result.deleted.otp + result.deleted.roomSeatSignals },
+        note: result.status === 'partial'
+          ? 'حدث حذف جزئي قبل ظهور الخطأ؛ راجع سجلات الصيانة قبل إعادة المحاولة.'
+          : 'لم يتم تأكيد حذف أي سجل.',
+      });
     }
     const total = result.deleted.otp + result.deleted.roomSeatSignals;
     return {
