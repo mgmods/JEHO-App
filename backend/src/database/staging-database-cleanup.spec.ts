@@ -62,3 +62,21 @@ test('cleanup refuses production even if the opt-in flag is enabled', async () =
     else process.env.JEHO_DB_CLEANUP_ENABLED = previous;
   }
 });
+
+test('cleanup stays disabled until backup verification is explicitly set', async () => {
+  const previousEnabled = process.env.JEHO_DB_CLEANUP_ENABLED;
+  const previousBackup = process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED;
+  process.env.JEHO_DB_CLEANUP_ENABLED = 'true';
+  delete process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED;
+  const { dataSource, statements } = fakeDataSource('jeho-staging');
+  try {
+    const result = await runStagingDatabaseCleanup(dataSource);
+    assert.equal(result.status, 'disabled');
+    assert.equal(statements.some((sql) => /\\bDELETE\\s+FROM\\b|\\bVACUUM\\b/i.test(sql)), false);
+  } finally {
+    if (previousEnabled === undefined) delete process.env.JEHO_DB_CLEANUP_ENABLED;
+    else process.env.JEHO_DB_CLEANUP_ENABLED = previousEnabled;
+    if (previousBackup === undefined) delete process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED;
+    else process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED = previousBackup;
+  }
+});
