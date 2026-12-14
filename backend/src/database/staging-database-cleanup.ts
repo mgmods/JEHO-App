@@ -228,21 +228,7 @@ export async function runStagingDatabaseCleanup(
           WHERE table_schema = 'jeho_own'
             AND table_name = 'room_seat_signals'
             AND column_name = 'expiresAt'
-        ) AS room_seat_signals_ready,
-        (
-          EXISTS (
-            SELECT 1 FROM information_schema.columns
-            WHERE table_schema = 'jeho_own'
-              AND table_name = 'app_settings'
-              AND column_name = 'key'
-          )
-          AND EXISTS (
-            SELECT 1 FROM information_schema.columns
-            WHERE table_schema = 'jeho_own'
-              AND table_name = 'app_settings'
-              AND column_name = 'updatedAt'
-          )
-        ) AS app_settings_ready
+        ) AS room_seat_signals_ready
     `);
 
     if (tables?.otp_codes_ready === true) {
@@ -261,9 +247,6 @@ export async function runStagingDatabaseCleanup(
         "INTERVAL '1 day'",
       );
     }
-    if (tables?.app_settings_ready === true) {
-    }
-
     if (otpDeleted > 0) {
       await runner.query('VACUUM (ANALYZE) "jeho_own"."otp_codes"');
     }
