@@ -22,7 +22,8 @@ export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy
     // Run one conservative pass shortly after startup, then continue daily.
     this.timer = setTimeout(() => void this.runAndReschedule(), 60_000);
     this.timer.unref?.();
-    this.logger.log('Initial staging cleanup scheduled 60 seconds after startup; daily runs follow at 03:20 UTC.');
+    const cleanupEnabled = String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() === 'true';
+    this.logger.log(`Initial staging storage diagnostics scheduled 60 seconds after startup; daily diagnostics follow at 03:20 UTC. Row deletion is ${cleanupEnabled ? 'explicitly enabled for staging only' : 'disabled (default)'}.`);
   }
 
   onModuleDestroy(): void {
