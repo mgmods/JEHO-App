@@ -77,6 +77,9 @@ jobs:
         env:
           CP_TEST_DATABASE_URL: postgresql://jeho_test:jeho_test_password@localhost:5432/jeho_test
         run: npm run test:cp-bootstrap
+      - name: Verify database cleanup is disabled by default and production-safe
+        working-directory: backend
+        run: npm run test:database-cleanup
 
   dashboard-build:
     name: Vue dashboard clean install and production build
