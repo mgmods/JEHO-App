@@ -48,6 +48,10 @@ Before enabling them:
 
 The allowlist does not override the two safety flags. Production remains read-only unless an operator deliberately adds its exact database name and confirms a restorable backup.
 
+## Index support for bounded cleanup and inbox queries
+
+The SQL file `backend/src/database/migrations/20261215_storage_and_inbox_indexes.sql` adds indexes for notification inbox pagination and the `expiresAt` scans used by OTP and room-seat cleanup. It uses `CREATE INDEX CONCURRENTLY`, so it must be applied outside a transaction by the reviewed database-migration process. Do not assume TypeORM `synchronize` or the application startup bootstrap executes this file automatically.
+
 ## Rebuildable ranking-cache retention
 
 `ranking_snapshots` is a rebuildable cache, not the wallet or reward ledger. Ranking refreshes use a unique `(period, category, periodKey, targetId)` key and update rows in place to avoid repeated delete/insert churn. Old cache rows are pruned in bounded batches:
