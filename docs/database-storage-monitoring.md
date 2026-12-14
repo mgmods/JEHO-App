@@ -9,11 +9,12 @@
 - The cleanup allowlist is intentionally narrow:
   - OTP rows whose expiry is older than 7 days.
   - Room-seat signal rows whose expiry is older than 1 day.
-- Each table is limited to 5 batches of 2,000 rows per run (maximum 10,000 rows per table).
+  - Per-user daily task progress/claim keys matching the exact generated UUID/date format, after a 14-day grace period.
+- Each cleanup target is limited to 5 batches of 2,000 rows per run (maximum 10,000 rows per target).
 - A PostgreSQL advisory lock prevents overlapping instances.
 - If an error occurs after one or more bounded batches have deleted rows, the result reports `partial` and includes the confirmed deleted counts; review logs before retrying.
 - `VACUUM (ANALYZE)` is run only on a table where rows were deleted. It makes free pages reusable inside PostgreSQL; it does not promise to shrink the provider volume.
-- Accounts, wallet balances, financial transactions, gifts, chat, notifications, rooms, moderation records, and general app settings are never cleanup targets.
+- Accounts, wallet balances, financial transactions, gifts, chat, notifications, rooms, moderation records, and general app settings are never cleanup targets. Only the exact generated `task_claims_<UUID>_<YYYY-MM-DD>` and `task_progress_<UUID>_<YYYY-MM-DD>` keys are eligible; current/recent task state is retained.
 - Destructive full-database reset routes have been removed from the database-maintenance controller.
 
 ## Environment configuration
