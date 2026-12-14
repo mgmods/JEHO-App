@@ -264,7 +264,7 @@ export async function runStagingDatabaseCleanup(
           SELECT 1 FROM information_schema.columns
           WHERE table_schema = 'jeho_own'
             AND table_name = 'app_settings'
-            AND column_name = 'key'
+            AND column_name IN ('key', 'updatedAt')
         ) AS app_settings_ready
     `);
 
