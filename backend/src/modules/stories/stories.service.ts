@@ -142,7 +142,7 @@ export class StoriesService implements OnModuleInit {
     // Keep expiry cleanup off the hot path for every feed request. Each API
     // instance performs at most one bounded cleanup every 15 minutes.
     const now = Date.now();
-    if (now - this.lastExpiryCleanupAt >= 15 * 60 * 1000) {
+    if (now - this.lastExpiryCleanupAt >= 5 * 60 * 1000) {
       this.lastExpiryCleanupAt = now;
       try {
         const cleanupRunner = this.db.createQueryRunner();
@@ -154,7 +154,7 @@ export class StoriesService implements OnModuleInit {
           cleanupLockAcquired = await tryAcquireJehoSchemaLock(cleanupRunner);
           if (cleanupLockAcquired) {
             await cleanupRunner.query(`DELETE FROM "jeho_own"."stories" WHERE id IN
-              (SELECT id FROM "jeho_own"."stories" WHERE "expiresAt" <= now() ORDER BY "expiresAt" LIMIT 250)`);
+              (SELECT id FROM "jeho_own"."stories" WHERE "expiresAt" <= now() ORDER BY "expiresAt" LIMIT 500)`);
           } else {
             // Another replica owns the shared maintenance lock; let the next
             // scheduled feed pass retry cleanup without delaying story reads.
