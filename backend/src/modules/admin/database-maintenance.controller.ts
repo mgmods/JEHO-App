@@ -302,7 +302,7 @@ export class DatabaseMaintenanceController {
   }
 
   @Post('cleanup')
-  @ApiOperation({ summary: 'Delete only expired OTP and room-seat signal rows' })
+  @ApiOperation({ summary: 'Delete only expired OTP and room-seat signal rows on staging when explicitly enabled' })
   async cleanup(@CurrentUser() actor: any) {
     this.assertSuperAdmin(actor);
     const [db] = await this.dataSource.query('SELECT current_database() AS database_name');
@@ -312,30 +312,20 @@ export class DatabaseMaintenanceController {
     if (String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() !== 'true') {
       throw new ForbiddenException('التنظيف معطل افتراضياً. فعّل JEHO_DB_CLEANUP_ENABLED=true على خدمة staging فقط بعد مراجعة النسخة الاحتياطية.');
     }
-    const [before] = await this.dataSource.query(`
-      SELECT
-        (SELECT count(*) FROM "jeho_own"."otp_codes" WHERE "expiresAt" < now() - interval '7 days')::int AS expired_otp,
-        (SELECT count(*) FROM "jeho_own"."room_seat_signals" WHERE "expiresAt" < now() - interval '1 day')::int AS expired_seat_signals
-    `);
-    try {
-      await runStagingDatabaseCleanup(this.dataSource);
-      const [after] = await this.dataSource.query(`
-        SELECT
-          (SELECT count(*) FROM "jeho_own"."otp_codes" WHERE "expiresAt" < now() - interval '7 days')::int AS expired_otp,
-          (SELECT count(*) FROM "jeho_own"."room_seat_signals" WHERE "expiresAt" < now() - interval '1 day')::int AS expired_seat_signals
-      `);
-      const deletedOtp = Math.max(0, Number(before?.expired_otp || 0) - Number(after?.expired_otp || 0));
-      const deletedSeatSignals = Math.max(0, Number(before?.expired_seat_signals || 0) - Number(after?.expired_seat_signals || 0));
-      return {
-        ok: true,
-        database: db.database_name,
-        deleted: { otp: deletedOtp, roomSeatSignals: deletedSeatSignals, total: deletedOtp + deletedSeatSignals },
-        remaining: { otp: Number(after?.expired_otp || 0), roomSeatSignals: Number(after?.expired_seat_signals || 0) },
-      };
-    } catch {
-      throw new ServiceUnavailableException('تعذر تنفيذ التنظيف. لم يتم تنفيذ حذف خارج نطاق السياسة الآمنة.');
-    }
-  }
 
+    const result = await runStagingDatabaseCleanup(this.dataSource);
+    if (result.status !== 'completed') {
+      throw new ServiceUnavailableException(
+        result.reason || 'تعذر إكمال التنظيف الآمن. لم يتم تأكيد نجاح الحذف.',
+      );
+    }
+    const total = result.deleted.otp + result.deleted.roomSeatSignals;
+    return {
+      ok: true,
+      database: result.database,
+      deleted: { ...result.deleted, total },
+      note: 'تم حذف السجلات المنتهية المحددة فقط. المساحة المحررة قابلة لإعادة الاستخدام داخل PostgreSQL ولا يعني ذلك تقلص Volume.',
+    };
+  }
 
 }
