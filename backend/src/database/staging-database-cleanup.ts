@@ -183,6 +183,13 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
         estimatedDeadTuples: Number(row.estimated_dead_tuples || 0),
       }))));
 
+    // Deletion is opt-in and staging-only. The scheduled task still emits
+    // read-only diagnostics while this flag is disabled.
+    if (String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() !== 'true') {
+      console.log('[JEHO DB cleanup] Diagnostics completed; deletion is disabled. Set JEHO_DB_CLEANUP_ENABLED=true only on the staging service after reviewing the backup and candidates.');
+      return;
+    }
+
     const [tables] = await runner.query(`
       SELECT
         EXISTS (
