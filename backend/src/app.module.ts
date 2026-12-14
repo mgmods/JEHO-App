@@ -59,6 +59,7 @@ import { AdminUser } from './database/entities/admin-user.entity';
 import { ensureBadgeTables } from './database/badges-bootstrap';
 import { ensureVanityIdStyleColumns } from './database/vanity-id-style-bootstrap';
 import { ensureMomentsTables } from './database/moments-bootstrap';
+import { ensureRankingSnapshotStorage } from './database/ranking-snapshot-bootstrap';
 import { ensureUserProfileColumns } from './database/user-profile-bootstrap';
 import { PostgresLockMonitorService } from './database/postgres-lock-monitor.service';
 import { StagingDatabaseCleanupTask } from './database/staging-database-cleanup.task';
@@ -462,6 +463,17 @@ const entityList = Object.values(entities).filter(
               );
             }
     
+            // Ranking snapshots are rebuildable cache rows. Enforce one row per logical
+            // board item so refreshes update in place rather than churning DELETE/INSERT.
+            console.log('[JEHO-OWN DB STEP] ranking snapshot storage bootstrap: start');
+            try {
+              await ensureRankingSnapshotStorage(schemaLockRunner);
+              console.log('[JEHO-OWN DB STEP] ranking snapshot storage bootstrap: complete');
+            } catch (error) {
+              schemaMaintenanceHadFailure = true;
+              console.error('[RankingSnapshotBootstrap] Could not initialize ranking cache keys.', error instanceof Error ? error.message : String(error));
+            }
+
             // Repair profile columns missing from older production schemas before serving requests.
             console.log('[JEHO-OWN DB STEP] user profile bootstrap: start');
             try {
