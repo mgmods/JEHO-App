@@ -21,6 +21,9 @@ function fakeDataSource(databaseName: string) {
       if (sql.includes('FROM pg_ls_tmpdir()')) {
         return [{ file_count: 0, file_bytes: '0' }];
       }
+      if (sql.includes('information_schema.columns')) {
+        return [{ otp_codes_ready: true, room_seat_signals_ready: true }];
+      }
       return [];
     },
     release: async () => undefined,
