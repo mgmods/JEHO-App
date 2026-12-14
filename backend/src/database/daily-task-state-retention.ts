@@ -1,14 +1,15 @@
 import { DataSource, QueryRunner } from 'typeorm';
 
-const STAGING_DATABASE_NAME = 'jeho-staging';
+const DEFAULT_CLEANUP_DATABASE = 'jeho-staging';
 const CLEANUP_LOCK_NAMESPACE = 774211;
 const CLEANUP_LOCK_ID = 39;
 const BATCH_SIZE = 2000;
 
 /**
  * Removes only expired per-user daily task progress/claim settings.
- * It is staging-only and requires the same explicit cleanup + verified-backup
- * flags as the other staging maintenance path. Production is never eligible.
+ * It requires both explicit cleanup + verified-backup flags and an exact
+ * database allowlist. Staging remains the default; production is eligible only
+ * when its exact database name is deliberately added to the allowlist.
  */
 export async function runDailyTaskStateRetention(dataSource: DataSource): Promise<number> {
   const cleanupEnabled = String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() === 'true';
@@ -23,7 +24,13 @@ export async function runDailyTaskStateRetention(dataSource: DataSource): Promis
     connected = true;
 
     const [database] = await runner.query('SELECT current_database() AS database_name');
-    if (database?.database_name !== STAGING_DATABASE_NAME) return 0;
+    const allowedDatabases = new Set(
+      String(process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES || DEFAULT_CLEANUP_DATABASE)
+        .split(',')
+        .map((name) => name.trim())
+        .filter(Boolean),
+    );
+    if (!database?.database_name || !allowedDatabases.has(database.database_name)) return 0;
 
     const lockRows = await runner.query(
       'SELECT pg_try_advisory_lock($1, $2) AS locked',
