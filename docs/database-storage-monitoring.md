@@ -52,6 +52,15 @@ The allowlist does not override the two safety flags. Production remains read-on
 
 The SQL file `backend/src/database/migrations/20261215_storage_and_inbox_indexes.sql` adds indexes for notification inbox pagination and the `expiresAt` scans used by OTP and room-seat cleanup. It uses `CREATE INDEX CONCURRENTLY`, so it must be applied outside a transaction by the reviewed database-migration process. Do not assume TypeORM `synchronize` or the application startup bootstrap executes this file automatically.
 
+## Explicit repair for legacy duplicate ranking keys
+
+Application startup no longer deletes ranking snapshots. If duplicate cache keys prevent the unique index from being installed, use the reviewed manual command `npm run migrate:ranking-cache-repair` from the backend directory only after:
+- A restorable backup has been tested and `JEHO_DB_CLEANUP_BACKUP_VERIFIED=true` is set.
+- `JEHO_RANKING_CACHE_REPAIR_ENABLED=true` is set.
+- The exact current database name is included in `JEHO_DB_CLEANUP_ALLOWED_DATABASES` (default: `jeho-staging`).
+
+The script takes a dedicated advisory lock, keeps the newest snapshot for each `(period, category, periodKey, targetId)` key, deletes at most 500 duplicate rows per batch and 10,000 per run, and stops without creating the unique index if duplicates remain. Once clean, it creates the unique index concurrently. It does not touch wallet, gift, user, chat, or other business records. Do not run it against the failed staging database until the provider has restored PostgreSQL access.
+
 ## Rebuildable ranking-cache retention
 
 `ranking_snapshots` is a rebuildable cache, not the wallet or reward ledger. Ranking refreshes use a unique `(period, category, periodKey, targetId)` key and update rows in place to avoid repeated delete/insert churn. Old cache rows are pruned in bounded batches:
