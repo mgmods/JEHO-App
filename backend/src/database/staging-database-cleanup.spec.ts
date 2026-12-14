@@ -51,7 +51,7 @@ test('cleanup is read-only on staging when the opt-in flag is absent', async () 
   }
 });
 
-test('cleanup refuses production even if the opt-in flag is enabled', async () => {
+test('production receives read-only size diagnostics but never cleanup', async () => {
   const previous = process.env.JEHO_DB_CLEANUP_ENABLED;
   const previousBackup = process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED;
   process.env.JEHO_DB_CLEANUP_ENABLED = 'true';
@@ -62,7 +62,9 @@ test('cleanup refuses production even if the opt-in flag is enabled', async () =
     assert.equal(result.status, 'skipped');
     assert.equal(result.database, 'jeho-prod');
     assert.equal(statements.some((sql) => /\bDELETE\s+FROM\b|\bVACUUM\b/i.test(sql)), false);
-    assert.equal(statements.some((sql) => sql.includes('pg_try_advisory_lock')), false);
+    assert.equal(result.databaseBytes, 1024);
+    assert.equal(statements.some((sql) => sql.includes('pg_database_size')), true);
+    assert.equal(statements.some((sql) => sql.includes('pg_try_advisory_lock')), true);
   } finally {
     if (previous === undefined) delete process.env.JEHO_DB_CLEANUP_ENABLED;
     else process.env.JEHO_DB_CLEANUP_ENABLED = previous;
