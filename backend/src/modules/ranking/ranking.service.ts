@@ -194,18 +194,18 @@ export class RankingService {
     }
 
     const items = await this.compute(period, category, limit);
-    const snapshotRows = items.map((item, idx) =>
-      this.snapshotsRepo.create({
-        period,
-        category,
-        periodKey: key,
-        targetId: item.targetId,
-        targetName: item.targetName,
-        rank: idx + 1,
-        score: item.score,
-        meta: item.meta || null,
-      }),
-    );
+    const snapshotRows = items.map((item, idx) => ({
+      period,
+      category,
+      periodKey: key,
+      targetId: item.targetId,
+      targetName: item.targetName,
+      rank: idx + 1,
+      score: item.score,
+      // simple-json values are plain JSON objects; keep the partial entity's
+      // value un-narrowed for TypeORM's QueryDeepPartialEntity upsert type.
+      meta: item.meta ? JSON.parse(JSON.stringify(item.meta)) : null,
+    }));
 
     if (snapshotRows.length) {
       // The bootstrap adds a unique cache key. PostgreSQL updates only changed
