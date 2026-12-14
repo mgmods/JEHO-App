@@ -224,7 +224,7 @@ export async function runStagingDatabaseCleanup(
       };
     }
 
-    // Deletion is opt-in and staging-only. The scheduled task still emits
+    // Deletion is opt-in and exact-database-allowlisted. The scheduled task still emits
     // read-only diagnostics while this flag is disabled.
     const cleanupEnabled = String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() === 'true';
     const backupVerified = String(process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED || '').toLowerCase() === 'true';
