@@ -177,7 +177,7 @@ export class RankingService {
     // snapshot rows, generating avoidable dead tuples and WAL churn.
     const cacheIsFresh =
       cached.length > 0 &&
-      Date.now() - new Date(cached[0].createdAt).getTime() < 60_000;
+      Date.now() - new Date(cached[0].updatedAt || cached[0].createdAt).getTime() < 60_000;
     if (cacheIsFresh) {
       const items = this.isUserCategory(category)
         ? await this.withUserNames(
@@ -194,25 +194,42 @@ export class RankingService {
     }
 
     const items = await this.compute(period, category, limit);
-    if (cached.length) {
-      await this.snapshotsRepo.delete({ period, category, periodKey: key });
+    const snapshotRows = items.map((item, idx) =>
+      this.snapshotsRepo.create({
+        period,
+        category,
+        periodKey: key,
+        targetId: item.targetId,
+        targetName: item.targetName,
+        rank: idx + 1,
+        score: item.score,
+        meta: item.meta || null,
+      }),
+    );
+
+    if (snapshotRows.length) {
+      // The bootstrap adds a unique cache key. PostgreSQL updates only changed
+      // rows, avoiding a full DELETE + INSERT cycle (dead tuples and WAL churn)
+      // every time a board cache expires.
+      await this.snapshotsRepo.upsert(snapshotRows, {
+        conflictPaths: ['period', 'category', 'periodKey', 'targetId'],
+        skipUpdateIfNoValuesChanged: true,
+      });
     }
+
+    // Remove only entries that fell out of the current top-N board. Keep all
+    // matching cache rows stable; financial source tables are never modified.
+    const staleRows = this.snapshotsRepo.createQueryBuilder()
+      .delete()
+      .where('"period" = :period', { period })
+      .andWhere('"category" = :category', { category })
+      .andWhere('"periodKey" = :periodKey', { periodKey: key });
     if (items.length) {
-      await this.snapshotsRepo.save(
-        items.map((item, idx) =>
-          this.snapshotsRepo.create({
-            period,
-            category,
-            periodKey: key,
-            targetId: item.targetId,
-            targetName: item.targetName,
-            rank: idx + 1,
-            score: item.score,
-            meta: item.meta || null,
-          }),
-        ),
-      );
+      staleRows.andWhere('"targetId" NOT IN (:...targetIds)', {
+        targetIds: items.map((item) => item.targetId),
+      });
     }
+    await staleRows.execute();
     return {
       period,
       category,
