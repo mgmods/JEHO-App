@@ -38,6 +38,7 @@ export class OtpCode {
   @Column({ type: 'boolean', default: false })
   used: boolean;
 
+  @Index()
   @Column({ type: 'timestamptz' })
   expiresAt: Date;
 
