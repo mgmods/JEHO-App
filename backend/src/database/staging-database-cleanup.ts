@@ -52,6 +52,10 @@ export interface StagingDatabaseCleanupResult {
   status: 'skipped' | 'disabled' | 'completed' | 'failed';
   database?: string;
   deleted: { otp: number; roomSeatSignals: number };
+  databaseBytes?: number;
+  budgetBytes?: number;
+  usagePercent?: number | null;
+  alertLevel?: 'unconfigured' | 'normal' | 'warning' | 'high' | 'critical';
   reason?: string;
 }
 
@@ -60,6 +64,12 @@ export async function runStagingDatabaseCleanup(
 ): Promise<StagingDatabaseCleanupResult> {
   const runner = dataSource.createQueryRunner();
   let lockAcquired = false;
+  let otpDeleted = 0;
+  let signalsDeleted = 0;
+  let databaseBytes = 0;
+  let budgetBytes = Math.max(0, Number(process.env.JEHO_DATABASE_SIZE_BUDGET_BYTES || 0));
+  let usagePercent: number | null = null;
+  let alertLevel: StagingDatabaseCleanupResult['alertLevel'] = 'unconfigured';
 
   try {
     await runner.connect();
@@ -126,7 +136,9 @@ export async function runStagingDatabaseCleanup(
       FROM pg_stat_database
       WHERE datname = current_database()
     `);
-    const databaseBytes = Number(databaseSize?.database_bytes || 0);
+    databaseBytes = Number(databaseSize?.database_bytes || 0);
+    usagePercent = budgetBytes > 0 ? (databaseBytes / budgetBytes) * 100 : null;
+    alertLevel = usagePercent === null ? 'unconfigured' : usagePercent >= 95 ? 'critical' : usagePercent >= 85 ? 'high' : usagePercent >= 70 ? 'warning' : 'normal';
     const relationBytes = (relationStorage || []).reduce(
       (sum: number, row: Record<string, unknown>) => sum + Number(row.physical_bytes || 0),
       0,
@@ -147,6 +159,7 @@ export async function runStagingDatabaseCleanup(
         bytes: Number(tempActivity?.temp_bytes_since_reset || 0),
         statsReset: tempActivity?.stats_reset || null,
       },
+      databaseBudget: { budgetBytes, usagePercent, alertLevel },
     }));
 
     // Live temp-file listing may require pg_monitor/superuser privileges.
@@ -194,10 +207,12 @@ export async function runStagingDatabaseCleanup(
 
     // Deletion is opt-in and staging-only. The scheduled task still emits
     // read-only diagnostics while this flag is disabled.
-    if (String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() !== 'true') {
-      const reason = 'Deletion is disabled by default; enable JEHO_DB_CLEANUP_ENABLED=true on staging only after backup verification.';
+    const cleanupEnabled = String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() === 'true';
+    const backupVerified = String(process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED || '').toLowerCase() === 'true';
+    if (!cleanupEnabled || !backupVerified) {
+      const reason = 'Deletion is disabled unless both JEHO_DB_CLEANUP_ENABLED=true and JEHO_DB_CLEANUP_BACKUP_VERIFIED=true are explicitly set on staging after a restorable backup has been verified.';
       console.log(`[JEHO DB cleanup] Diagnostics completed; ${reason}`);
-      return { status: 'disabled', database: database?.database_name, deleted: { otp: 0, roomSeatSignals: 0 }, reason };
+      return { status: 'disabled', database: database?.database_name, deleted: { otp: 0, roomSeatSignals: 0 }, databaseBytes, budgetBytes, usagePercent, alertLevel, reason };
     }
 
     const [tables] = await runner.query(`
@@ -215,9 +230,6 @@ export async function runStagingDatabaseCleanup(
             AND column_name = 'expiresAt'
         ) AS room_seat_signals_ready
     `);
-
-    let otpDeleted = 0;
-    let signalsDeleted = 0;
 
     if (tables?.otp_codes_ready === true) {
       otpDeleted = await deleteExpiredInBatches(
@@ -250,11 +262,15 @@ export async function runStagingDatabaseCleanup(
       status: 'completed',
       database: database.database_name,
       deleted: { otp: otpDeleted, roomSeatSignals: signalsDeleted },
+      databaseBytes, budgetBytes, usagePercent, alertLevel,
     };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    console.error('[JEHO DB cleanup] Staging cleanup pass failed safely:', reason);
-    return { status: 'failed', deleted: { otp: 0, roomSeatSignals: 0 }, reason };
+    const status = otpDeleted > 0 || signalsDeleted > 0 ? 'partial' : 'failed';
+    console.error('[JEHO DB cleanup] Staging cleanup pass failed safely:', JSON.stringify({
+      status, reason, deleted: { otp: otpDeleted, roomSeatSignals: signalsDeleted },
+    }));
+    return { status, deleted: { otp: otpDeleted, roomSeatSignals: signalsDeleted }, databaseBytes, budgetBytes, usagePercent, alertLevel, reason };
   } finally {
     await runner.query('RESET statement_timeout').catch(() => undefined);
     if (lockAcquired) {
