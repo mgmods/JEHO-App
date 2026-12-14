@@ -68,13 +68,34 @@ export class DatabaseMaintenanceController {
       FROM pg_stat_database
       WHERE datname = current_database()
     `);
-    const [candidates] = await this.dataSource.query(`
-      SELECT
-        CASE WHEN to_regclass('jeho_own.otp_codes') IS NULL THEN 0
-          ELSE (SELECT count(*) FROM \"jeho_own\".\"otp_codes\" WHERE \"expiresAt\" < now() - interval '7 days') END AS expired_otp,
-        CASE WHEN to_regclass('jeho_own.room_seat_signals') IS NULL THEN 0
-          ELSE (SELECT count(*) FROM \"jeho_own\".\"room_seat_signals\" WHERE \"expiresAt\" < now() - interval '1 day') END AS expired_seat_signals
+    const [otpExpiryColumn] = await this.dataSource.query(`
+      SELECT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'jeho_own' AND table_name = 'otp_codes' AND column_name = 'expiresAt'
+      ) AS available
     `);
+    const [seatExpiryColumn] = await this.dataSource.query(`
+      SELECT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'jeho_own' AND table_name = 'room_seat_signals' AND column_name = 'expiresAt'
+      ) AS available
+    `);
+    let expiredOtp = 0;
+    let expiredSeatSignals = 0;
+    if (otpExpiryColumn?.available === true) {
+      const [count] = await this.dataSource.query(`
+        SELECT count(*)::bigint AS total FROM "jeho_own"."otp_codes"
+        WHERE "expiresAt" < now() - interval '7 days'
+      `);
+      expiredOtp = Number(count?.total || 0);
+    }
+    if (seatExpiryColumn?.available === true) {
+      const [count] = await this.dataSource.query(`
+        SELECT count(*)::bigint AS total FROM "jeho_own"."room_seat_signals"
+        WHERE "expiresAt" < now() - interval '1 day'
+      `);
+      expiredSeatSignals = Number(count?.total || 0);
+    }
 
     // Read-only physical accounting across every schema in the current database.
     // pg_total_relation_size(table) includes its indexes and TOAST, so indexes
@@ -216,8 +237,8 @@ export class DatabaseMaintenanceController {
       database: db.database_name,
       databaseBytes: Number(db.database_bytes || 0),
       safeCandidates: {
-        expiredOtp: Number(candidates?.expired_otp || 0),
-        expiredSeatSignals: Number(candidates?.expired_seat_signals || 0),
+        expiredOtp,
+        expiredSeatSignals,
       },
       physicalAccounting: {
         databaseBytes: Number(db.database_bytes || 0),
