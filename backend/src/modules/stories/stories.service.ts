@@ -140,7 +140,7 @@ export class StoriesService implements OnModuleInit {
     const c = await this.getConfig();
     if (!c.enabled || !c.viewingEnabled) return [];
     // Keep expiry cleanup off the hot path for every feed request. Each API
-    // instance performs at most one bounded cleanup every 15 minutes.
+    // instance performs at most one bounded cleanup every 5 minutes.
     const now = Date.now();
     if (now - this.lastExpiryCleanupAt >= 5 * 60 * 1000) {
       this.lastExpiryCleanupAt = now;
