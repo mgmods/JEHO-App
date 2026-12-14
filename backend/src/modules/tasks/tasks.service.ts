@@ -949,10 +949,10 @@ export class TasksService {
     context: TaskProgressContext = {},
   ) {
     if (!userId || !event || amount <= 0) return;
-    if (!(await this.isEnabled())) return;
-    await this.pruneExpiredDailyTaskState();
     // Secret medal conditions run independently of the visible daily-tasks feature.
     await this.badges.recordHiddenTaskProgress(userId, event, amount);
+    if (!(await this.isEnabled())) return;
+    await this.pruneExpiredDailyTaskState();
     const family = this.familyOf(event);
     const tasks = await this.loadTasks();
     const matching = tasks.filter(
