@@ -25,19 +25,19 @@ Before production cutover, consolidate these into a versioned migration manifest
 
 Do not rely on TypeORM synchronize to create or alter production tables.
 
-## Financial data and database separation
+## Single-database architecture (approved direction)
 
-The current wallet implementation changes a wallet row and writes its corresponding `wallet_transactions` record inside the same PostgreSQL transaction. Recharge completion also updates the recharge order, wallet, and financial transaction together. Gifts, tasks, games, promotions, and payment flows call into wallet/economy services.
+JEHO will use one PostgreSQL database for operational and financial data. Do not provision or connect a separate finance database as part of this plan.
 
-Therefore, a database containing only the balance number is not a safe finance database. If finance is separated from operational data, the finance boundary must own at least:
-- Wallet balances and currency fields.
-- Immutable wallet transaction ledger.
-- Recharge orders and provider transaction/idempotency references.
-- Withdrawal requests and settlement state.
-- Unique idempotency keys and concurrency controls for every credit/debit.
-- An outbox/inbox protocol for operational events that must be reflected across databases.
+- Keep wallet balances, immutable wallet transactions, recharge orders, withdrawal requests, payment evidence and related idempotency records in the same PostgreSQL database.
+- Every balance-changing operation must update the wallet and its ledger entry in one PostgreSQL transaction.
+- Preserve unique idempotency references and concurrency controls so retries cannot credit or debit twice.
+- Keep module ownership clear in code (wallet/economy, chat, rooms, notifications, media metadata), even though all modules share one database.
+- Use bounded queries, pagination, appropriate indexes and measured retention policies to control growth.
+- Do not use database splitting, dual writes, or asynchronous cross-database synchronization to solve storage growth.
+- Do not delete, truncate, reset, or recreate production tables to make the database appear smaller.
 
-A cross-database transaction is not atomic by default. Implement a dedicated wallet service/API plus transactional outbox, retryable consumers, reconciliation, and idempotent commands before routing any production balance operation to another database. Do not dual-write balances from the APK or ordinary backend modules.
+A new database must be fully installed and validated before any application connection is changed. The single-database decision does not authorize creating a replacement database, moving live data, or switching production.
 
 ## Storage-growth policies
 
