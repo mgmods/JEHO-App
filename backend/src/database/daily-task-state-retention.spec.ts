@@ -49,8 +49,10 @@ test('daily task retention is disabled without both explicit staging cleanup fla
 test('daily task retention never deletes from production', async () => {
   const previousEnabled = process.env.JEHO_DB_CLEANUP_ENABLED;
   const previousBackup = process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED;
+  const previousAllowlist = process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES;
   process.env.JEHO_DB_CLEANUP_ENABLED = 'true';
   process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED = 'true';
+  delete process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES;
   const fake = fakeDataSource('jeho-prod', 3);
   try {
     const deleted = await runDailyTaskStateRetention(fake.dataSource);
@@ -62,6 +64,32 @@ test('daily task retention never deletes from production', async () => {
     else process.env.JEHO_DB_CLEANUP_ENABLED = previousEnabled;
     if (previousBackup === undefined) delete process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED;
     else process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED = previousBackup;
+    if (previousAllowlist === undefined) delete process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES;
+    else process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES = previousAllowlist;
+  }
+});
+
+test('daily task retention permits production only when its exact database is allowlisted', async () => {
+  const previousEnabled = process.env.JEHO_DB_CLEANUP_ENABLED;
+  const previousBackup = process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED;
+  const previousAllowlist = process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES;
+  process.env.JEHO_DB_CLEANUP_ENABLED = 'true';
+  process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED = 'true';
+  process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES = 'jeho-staging,jeho-prod';
+  const fake = fakeDataSource('jeho-prod', 3);
+  try {
+    const deleted = await runDailyTaskStateRetention(fake.dataSource);
+    assert.equal(deleted, 3);
+    assert.equal(fake.statements.some((sql) => sql.includes('DELETE FROM "jeho_own"."app_settings"')), true);
+    assert.equal(fake.statements.some((sql) => sql.includes('pg_advisory_unlock')), true);
+    assert.equal(fake.isReleased(), true);
+  } finally {
+    if (previousEnabled === undefined) delete process.env.JEHO_DB_CLEANUP_ENABLED;
+    else process.env.JEHO_DB_CLEANUP_ENABLED = previousEnabled;
+    if (previousBackup === undefined) delete process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED;
+    else process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED = previousBackup;
+    if (previousAllowlist === undefined) delete process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES;
+    else process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES = previousAllowlist;
   }
 });
 
