@@ -73,7 +73,13 @@ export async function runDailyTaskStateRetention(dataSource: DataSource): Promis
       WHERE target.ctid = expired_rows.ctid
       RETURNING 1
     `);
-    return Array.isArray(rows) ? rows.length : 0;
+    const deleted = Array.isArray(rows) ? rows.length : 0;
+    if (deleted > 0) {
+      // Reclaim dead tuples for reuse and refresh planner statistics. This does
+      // not shrink the provider volume or touch any other app_settings rows.
+      await runner.query('VACUUM (ANALYZE) "jeho_own"."app_settings"');
+    }
+    return deleted;
   } finally {
     if (connected) {
       await runner.query('RESET lock_timeout').catch(() => undefined);
