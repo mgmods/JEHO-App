@@ -297,8 +297,8 @@ export class NotificationsService {
     if (includeDirectMessages) {
       query.andWhere(`NOT (
         notification.type = :directMessageType
-        AND COALESCE(notification.data, '') ~ '"type"\\s*:\\s*"chat"'
-        AND COALESCE(notification.data, '') ~ '"conversationId"\\s*:\\s*"'
+        AND COALESCE(notification.data, '') ~ '"type"[[:space:]]*:[[:space:]]*"chat"'
+        AND COALESCE(notification.data, '') ~ '"conversationId"[[:space:]]*:[[:space:]]*"'
       )`, { directMessageType: NotificationType.CHAT });
     }
     query.andWhere(`NOT (
@@ -307,7 +307,7 @@ export class NotificationsService {
       OR COALESCE(notification.data, '') ~* :luckyPayoutPattern
     )`, {
       luckyEventPattern: '(lucky[_[:space:]-]*(gift|win|box)|lucky_hit_(normal|high|return|high_room)|luckygift|luckyMultiplier|luckyCoinsWon|is[_-]?lucky[_-]?win|حظ[[:space:]]*سعيد|صندوق[[:space:]]*الحظ|هدية[[:space:]]*المحظوظ)',
-      luckyPayoutPattern: '["'']?(luckyMultiplier|luckyCoinsWon|luckyReturn|luckyPayout)["'']?[[:space:]]*:[[:space:]]*["'']?([1-9][0-9]*([.][0-9]+)?|true)',
+      luckyPayoutPattern: '"(luckyMultiplier|luckyCoinsWon|luckyReturn|luckyPayout)"[[:space:]]*:[[:space:]]*"?([1-9][0-9]*([.][0-9]+)?|true)',
     });
     return query;
   }
