@@ -65,7 +65,7 @@ export async function ensureRankingSnapshotStorage(runner: QueryRunner): Promise
 
       if (duplicateState?.has_duplicates === true) {
         console.warn(
-          '[RankingSnapshotBootstrap] Duplicate cache keys detected; skipping unique-index creation without deleting rows. A separately reviewed ranking repair migration is required before installing the unique index.',
+          '[RankingSnapshotBootstrap] Duplicate cache keys detected; skipping unique-index creation without deleting rows. Run the separately gated manual ranking-cache repair command before installing the unique index.',
         );
       } else {
         await runner.query(`
