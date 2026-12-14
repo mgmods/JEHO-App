@@ -22,8 +22,11 @@ export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy
     // Run one conservative pass shortly after startup, then continue daily.
     this.timer = setTimeout(() => void this.runAndReschedule(), 60_000);
     this.timer.unref?.();
-    const cleanupEnabled = String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() === 'true';
-    this.logger.log(`Initial JEHO database storage diagnostics scheduled 60 seconds after startup; daily diagnostics follow at 03:20 UTC. Row deletion is ${cleanupEnabled ? 'explicitly enabled for allowlisted databases' : 'disabled (default)'}.`);
+    const cleanupEnabled =
+      String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() === 'true' &&
+      String(process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED || '').toLowerCase() === 'true';
+    const allowlist = String(process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES || 'jeho-staging');
+    this.logger.log(`Initial JEHO database storage diagnostics scheduled 60 seconds after startup; daily diagnostics follow at 03:20 UTC. Row deletion is ${cleanupEnabled ? `enabled only for explicitly allowlisted databases (${allowlist})` : 'disabled (default; both cleanup and verified-backup flags are required'}.`);
   }
 
   onModuleDestroy(): void {
