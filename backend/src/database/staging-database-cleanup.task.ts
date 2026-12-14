@@ -6,8 +6,8 @@ const CLEANUP_PROCESS_STARTED_AT = new Date().toISOString();
 let cleanupRunSequence = 0;
 
 /**
- * Runs the guarded staging-only cleanup once per UTC day.
- * The cleanup function itself verifies current_database() === 'jeho-staging'
+ * Runs database diagnostics daily; deletion is controlled by the exact database allowlist.
+ * The cleanup function itself verifies current_database() against the explicit allowlist
  * and takes a PostgreSQL advisory lock before deleting any expired rows.
  */
 @Injectable()
@@ -23,7 +23,7 @@ export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy
     this.timer = setTimeout(() => void this.runAndReschedule(), 60_000);
     this.timer.unref?.();
     const cleanupEnabled = String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() === 'true';
-    this.logger.log(`Initial JEHO database storage diagnostics scheduled 60 seconds after startup; daily diagnostics follow at 03:20 UTC. Row deletion is ${cleanupEnabled ? 'explicitly enabled for staging only' : 'disabled (default)'}.`);
+    this.logger.log(`Initial JEHO database storage diagnostics scheduled 60 seconds after startup; daily diagnostics follow at 03:20 UTC. Row deletion is ${cleanupEnabled ? 'explicitly enabled for allowlisted databases' : 'disabled (default)'}.`);
   }
 
   onModuleDestroy(): void {
