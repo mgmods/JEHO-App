@@ -229,7 +229,7 @@ export async function runStagingDatabaseCleanup(
     const cleanupEnabled = String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() === 'true';
     const backupVerified = String(process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED || '').toLowerCase() === 'true';
     if (!cleanupEnabled || !backupVerified) {
-      const reason = 'Deletion is disabled unless both JEHO_DB_CLEANUP_ENABLED=true and JEHO_DB_CLEANUP_BACKUP_VERIFIED=true are explicitly set on staging after a restorable backup has been verified.';
+      const reason = 'Deletion is disabled unless both JEHO_DB_CLEANUP_ENABLED=true and JEHO_DB_CLEANUP_BACKUP_VERIFIED=true are explicitly set for this exact allowlisted database after a restorable backup has been verified.';
       console.log(`[JEHO DB cleanup] Diagnostics completed; ${reason}`);
       return { status: 'disabled', database: database?.database_name, deleted: { otp: 0, roomSeatSignals: 0 }, databaseBytes, budgetBytes, usagePercent, alertLevel, reason };
     }
@@ -274,7 +274,7 @@ export async function runStagingDatabaseCleanup(
     }
 
     console.log(
-      `[JEHO DB cleanup] Staging pass complete. Expired OTP rows removed: ${otpDeleted}; expired room-seat signals removed: ${signalsDeleted}. VACUUM/ANALYZE runs only on tables changed in this pass.`,
+      `[JEHO DB cleanup] Allowlisted database maintenance pass complete. Expired OTP rows removed: ${otpDeleted}; expired room-seat signals removed: ${signalsDeleted}. VACUUM/ANALYZE runs only on tables changed in this pass.`,
     );
     return {
       status: 'completed',
