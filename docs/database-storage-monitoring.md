@@ -40,6 +40,17 @@ Before enabling it:
 
 Do not set this variable on the production backend. Even if mistakenly set there, the code refuses to delete unless `current_database()` is exactly `jeho-staging`.
 
+## Application media and data-growth review
+
+The current entity model mostly stores media references/metadata rather than raw media bytes:
+- User/profile/room/gift/drama entities keep image, cover, animation, or video URLs.
+- Chat message media is stored as JSON metadata containing URLs, MIME type, dimensions, and size; message text remains in PostgreSQL.
+- Notification payloads are JSON metadata and notification text remains in PostgreSQL.
+- Uploads are sent to the configured Supabase Storage bucket `jeho-own-uploads`; after a successful new upload, the temporary local file is removed.
+- On startup, legacy local uploads are copied to remote storage when absent, but the code deliberately retains those old local copies as a rollback safety net. That can consume the backend container's local disk; it is separate from the PostgreSQL database volume unless the provider explicitly shares storage between services. Do not delete these copies until remote objects and references are verified.
+
+Likely database growth candidates to measure (not automatic deletion targets) include chat messages, notifications, gift-send history, wallet transactions, payment webhook events, audit/event history, ranking snapshots, and task state. Their retention periods require business approval. Never infer that a table is disposable just because it is large.
+
 ## What the dashboard reports
 
 - `pg_database_size`: total PostgreSQL database size.
