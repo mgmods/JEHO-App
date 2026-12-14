@@ -315,7 +315,7 @@ export class DatabaseMaintenanceController {
         backupVerified: String(process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED || '').toLowerCase() === 'true',
         allowedDatabases: allowedCleanupDatabases,
         defaultMode: 'disabled',
-        retention: { otpCodesDays: 7, roomSeatSignalsDays: 1 },
+        retention: { otpCodesDays: 7, roomSeatSignalsDays: 1, dailyTaskStateDays: 14, dailyTaskStateMaxRowsPerPass: 2000 },
         maxRowsPerTablePerRun: 10000,
         protectedData: ['users', 'wallets', 'transactions', 'gifts', 'chat', 'notifications', 'rooms', 'moderation history'],
       },
@@ -347,7 +347,7 @@ export class DatabaseMaintenanceController {
         updatedRows: Number(row.updated_rows || 0),
         deletedRows: Number(row.deleted_rows || 0),
       })),
-      deletionScope: ['OTP المنتهية منذ أكثر من 7 أيام', 'إشارات المقاعد المنتهية منذ أكثر من يوم'],
+      deletionScope: ['OTP المنتهية منذ أكثر من 7 أيام', 'إشارات المقاعد المنتهية منذ أكثر من يوم', 'مفاتيح تقدم/مطالبات المهام اليومية المولدة فقط بعد 14 يوماً'],
       protectedData: ['الحسابات', 'الأرصدة والمعاملات', 'الهدايا', 'المحادثات', 'الإشعارات'],
     };
   }
