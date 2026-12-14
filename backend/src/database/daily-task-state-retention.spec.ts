@@ -108,6 +108,7 @@ test('daily task retention deletes only generated expired task keys in bounded b
     assert.match(sql, /CURRENT_DATE - 14/);
     assert.match(sql, /LIMIT 2000/);
     assert.match(sql, /"updatedAt" ASC/);
+    assert.equal(fake.statements.some((statement) => statement.includes('VACUUM (ANALYZE) "jeho_own"."app_settings"')), true);
     assert.equal(fake.statements.some((statement) => statement.includes('pg_advisory_unlock')), true);
     assert.equal(fake.isReleased(), true);
   } finally {
