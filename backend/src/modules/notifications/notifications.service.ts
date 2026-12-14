@@ -433,24 +433,38 @@ export class NotificationsService {
   }
 
   async markAllRead(userId: string) {
-    const unread = await this.notifRepo.find({ where: { userId, isRead: false } });
-    const ids = unread.filter((notification) =>
-      !isDirectMessageNotification(notification) &&
-      !isLuckyWinNotification(notification.data as any, notification.title, notification.body))
-      .map((notification) => notification.id);
-    if (ids.length) await this.notifRepo.update({ id: In(ids), userId }, { isRead: true });
-    return { success: true };
+    const visible = this.applyInboxVisibilityFilters(
+      this.notifRepo.createQueryBuilder('notification')
+        .select('notification.id')
+        .where('notification.userId = :userId', { userId })
+        .andWhere('notification.isRead = false'),
+      true,
+    );
+    const result = await this.notifRepo.createQueryBuilder()
+      .update(Notification)
+      .set({ isRead: true })
+      .where(`"id" IN (${visible.getQuery()})`)
+      .setParameters(visible.getParameters())
+      .execute();
+    return { success: true, updated: result.affected || 0 };
   }
 
   async markAllOfficialRead(userId: string) {
-    const unread = await this.notifRepo.find({
-      where: { userId, isRead: false, type: In(OFFICIAL_NEWS_TYPES) },
-    });
-    const ids = unread.filter((notification) =>
-      !isLuckyWinNotification(notification.data as any, notification.title, notification.body))
-      .map((notification) => notification.id);
-    if (ids.length) await this.notifRepo.update({ id: In(ids), userId }, { isRead: true });
-    return { success: true };
+    const visible = this.applyInboxVisibilityFilters(
+      this.notifRepo.createQueryBuilder('notification')
+        .select('notification.id')
+        .where('notification.userId = :userId', { userId })
+        .andWhere('notification.isRead = false')
+        .andWhere('notification.type IN (:...types)', { types: OFFICIAL_NEWS_TYPES }),
+      false,
+    );
+    const result = await this.notifRepo.createQueryBuilder()
+      .update(Notification)
+      .set({ isRead: true })
+      .where(`"id" IN (${visible.getQuery()})`)
+      .setParameters(visible.getParameters())
+      .execute();
+    return { success: true, updated: result.affected || 0 };
   }
 
   async unreadCount(userId: string) {
