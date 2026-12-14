@@ -1,0 +1,83 @@
+import { DataSource, QueryRunner } from 'typeorm';
+
+const STAGING_DATABASE_NAME = 'jeho-staging';
+const CLEANUP_LOCK_NAMESPACE = 774211;
+const CLEANUP_LOCK_ID = 39;
+const BATCH_SIZE = 2000;
+
+/**
+ * Removes only expired per-user daily task progress/claim settings.
+ * It is staging-only and requires the same explicit cleanup + verified-backup
+ * flags as the other staging maintenance path. Production is never eligible.
+ */
+export async function runDailyTaskStateRetention(dataSource: DataSource): Promise<number> {
+  const cleanupEnabled = String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() === 'true';
+  const backupVerified = String(process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED || '').toLowerCase() === 'true';
+  if (!cleanupEnabled || !backupVerified) return 0;
+
+  const runner: QueryRunner = dataSource.createQueryRunner();
+  let connected = false;
+  let lockAcquired = false;
+  try {
+    await runner.connect();
+    connected = true;
+
+    const [database] = await runner.query('SELECT current_database() AS database_name');
+    if (database?.database_name !== STAGING_DATABASE_NAME) return 0;
+
+    const lockRows = await runner.query(
+      'SELECT pg_try_advisory_lock($1, $2) AS locked',
+      [CLEANUP_LOCK_NAMESPACE, CLEANUP_LOCK_ID],
+    );
+    lockAcquired = lockRows?.[0]?.locked === true;
+    if (!lockAcquired) return 0;
+
+    await runner.query("SET lock_timeout = '250ms'");
+    await runner.query("SET statement_timeout = '8s'");
+
+    const [ready] = await runner.query(`
+      SELECT
+        EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'jeho_own'
+            AND table_name = 'app_settings'
+            AND column_name = 'key'
+        )
+        AND EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'jeho_own'
+            AND table_name = 'app_settings'
+            AND column_name = 'updatedAt'
+        ) AS ready
+    `);
+    if (ready?.ready !== true) return 0;
+
+    const rows = await runner.query(`
+      WITH expired_rows AS (
+        SELECT ctid
+        FROM "jeho_own"."app_settings"
+        WHERE "key" ~ '^task_(claims|progress)_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+          AND substring("key" FROM '([0-9]{4}-[0-9]{2}-[0-9]{2})$')::date < CURRENT_DATE - 14
+        ORDER BY "updatedAt" ASC
+        LIMIT ${BATCH_SIZE}
+      )
+      DELETE FROM "jeho_own"."app_settings" AS target
+      USING expired_rows
+      WHERE target.ctid = expired_rows.ctid
+      RETURNING 1
+    `);
+    return Array.isArray(rows) ? rows.length : 0;
+  } finally {
+    if (connected) {
+      await runner.query('RESET lock_timeout').catch(() => undefined);
+      await runner.query('RESET statement_timeout').catch(() => undefined);
+      if (lockAcquired) {
+        await runner.query('SELECT pg_advisory_unlock($1, $2)', [
+          CLEANUP_LOCK_NAMESPACE,
+          CLEANUP_LOCK_ID,
+        ]).catch(() => undefined);
+      }
+    }
+    await runner.release().catch(() => undefined);
+  }
+}
