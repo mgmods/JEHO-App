@@ -1,0 +1,69 @@
+# JEHO database storage monitoring and safe maintenance
+
+## Scope and safety
+
+- The dashboard's database overview is read-only.
+- PostgreSQL SQL metrics are not the same as the Ghaymah volume quota. SQL cannot account for the provider's loader SQLite files, container files, backups, or every volume-level artifact.
+- No automatic deletion is enabled by default.
+- Cleanup is hard-restricted to the exact database name `jeho-staging`. It must never be enabled on `jeho-prod`.
+- The cleanup allowlist is intentionally narrow:
+  - OTP rows whose expiry is older than 7 days.
+  - Room-seat signal rows whose expiry is older than 1 day.
+- Each table is limited to 5 batches of 2,000 rows per run (maximum 10,000 rows per table).
+- A PostgreSQL advisory lock prevents overlapping instances.
+- `VACUUM (ANALYZE)` is run only on a table where rows were deleted. It makes free pages reusable inside PostgreSQL; it does not promise to shrink the provider volume.
+- Accounts, wallet balances, financial transactions, gifts, chat, notifications, rooms, moderation records, and general app settings are never cleanup targets.
+- Destructive full-database reset routes have been removed from the database-maintenance controller.
+
+## Environment configuration
+
+### Dashboard database-size budget
+
+Set `JEHO_DATABASE_SIZE_BUDGET_BYTES` on the backend service to enable the dashboard's 70%, 85%, and 95% warning levels.
+
+This is an application-level PostgreSQL database budget only. Do not describe it as the Ghaymah volume size. Leave it unset until an appropriate database budget has been chosen. Provider-volume utilization must come from Ghaymah's own telemetry or support tooling.
+
+### Cleanup opt-in
+
+Cleanup is disabled unless this exact setting is present on the staging backend service:
+
+```env
+JEHO_DB_CLEANUP_ENABLED=true
+```
+
+Before enabling it:
+1. Confirm the service is connected to `jeho-staging` (the runtime checks `current_database()`).
+2. Confirm a restorable backup/checkpoint exists.
+3. Review the dashboard's expired OTP and room-seat candidate counts.
+4. Enable the variable on staging only, then restart/redeploy the staging backend through the provider's normal process.
+5. Verify the maintenance logs show the staging database name, advisory lock acquisition, bounded delete counts, and the post-cleanup result.
+
+Do not set this variable on the production backend. Even if mistakenly set there, the code refuses to delete unless `current_database()` is exactly `jeho-staging`.
+
+## What the dashboard reports
+
+- `pg_database_size`: total PostgreSQL database size.
+- Table/relation totals, indexes, TOAST, estimated live/dead tuples, autovacuum/analyze timestamps.
+- WAL directory size and WAL generated since PostgreSQL statistics were last reset, when permissions allow.
+- Current temporary files and cumulative temporary-file counters, when available.
+- Best-effort database-directory inventory. Unmatched numeric files are candidates for provider review only; they are never deleted.
+- A separate note that provider volume usage is unavailable from SQL-only metrics.
+
+## Recovery of a failed staging database
+
+If PostgreSQL cannot start because the Cumin S3 loader reports a malformed SQLite image:
+- Do not run this cleanup job against the failed database; it cannot connect to PostgreSQL until recovery.
+- Do not delete loader SQLite files, PGDATA, WAL, the database volume, or S3 objects manually.
+- Do not run VACUUM, REINDEX, or reset operations as a disk-recovery workaround.
+- Ask Ghaymah support to inspect the loader's SQLite state, bucket/checkpoint integrity, and volume usage, and to preserve the existing volume before any recovery action.
+- Keep `jeho-prod` outside the incident scope.
+
+## Validation checklist before release
+
+- Backend TypeScript build and regression checks pass.
+- Dashboard production build passes.
+- Verify the overview endpoint on staging and production is read-only.
+- Verify cleanup reports disabled when `JEHO_DB_CLEANUP_ENABLED` is absent.
+- Verify cleanup rejects every database name except `jeho-staging`.
+- Verify no reset/reset-preview endpoint remains.
+- Do not deploy to Ghaymah until the failed staging database has been recovered and reviewed.
