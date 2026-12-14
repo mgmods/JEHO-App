@@ -49,7 +49,7 @@ async function deleteExpiredInBatches(
 }
 
 export interface StagingDatabaseCleanupResult {
-  status: 'skipped' | 'disabled' | 'completed' | 'failed';
+  status: 'skipped' | 'disabled' | 'completed' | 'partial' | 'failed';
   database?: string;
   deleted: { otp: number; roomSeatSignals: number };
   databaseBytes?: number;
