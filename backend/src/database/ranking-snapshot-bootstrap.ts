@@ -40,5 +40,9 @@ export async function ensureRankingSnapshotStorage(runner: QueryRunner): Promise
     CREATE UNIQUE INDEX IF NOT EXISTS "uq_ranking_snapshot_scope_target"
     ON "jeho_own"."ranking_snapshots" (period, category, "periodKey", "targetId")
   `);
+  await runner.query(`
+    CREATE INDEX IF NOT EXISTS "idx_ranking_snapshots_created_at"
+    ON "jeho_own"."ranking_snapshots" ("createdAt")
+  `);
   console.log('[RankingSnapshotBootstrap] Unique ranking cache key and update timestamp are ready.');
 }
