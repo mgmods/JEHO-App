@@ -27,6 +27,10 @@ export class DatabaseMaintenanceController {
       SELECT current_database() AS database_name,
              pg_database_size(current_database())::bigint AS database_bytes
     `);
+    const allowedCleanupDatabases = String(process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES || 'jeho-staging')
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean);
     if (!['jeho-staging', 'jeho-mg', 'jeho-prod'].includes(String(db?.database_name || ''))) {
       throw new ForbiddenException('Database maintenance is restricted to approved JEHO databases.');
     }
@@ -306,10 +310,10 @@ export class DatabaseMaintenanceController {
       cleanupPolicy: {
         enabled: String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() === 'true'
           && String(process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED || '').toLowerCase() === 'true'
-          && db.database_name === 'jeho-staging',
+          && allowedCleanupDatabases.includes(db.database_name),
         configured: String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() === 'true',
         backupVerified: String(process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED || '').toLowerCase() === 'true',
-        allowedDatabase: 'jeho-staging',
+        allowedDatabases: allowedCleanupDatabases,
         defaultMode: 'disabled',
         retention: { otpCodesDays: 7, roomSeatSignalsDays: 1 },
         maxRowsPerTablePerRun: 10000,
@@ -349,16 +353,20 @@ export class DatabaseMaintenanceController {
   }
 
   @Post('cleanup')
-  @ApiOperation({ summary: 'Delete only expired OTP and room-seat signal rows on staging when explicitly enabled' })
+  @ApiOperation({ summary: 'Delete only expired temporary OTP and room-seat rows on an explicitly allowlisted database when enabled' })
   async cleanup(@CurrentUser() actor: any) {
     this.assertSuperAdmin(actor);
     const [db] = await this.dataSource.query('SELECT current_database() AS database_name');
-    if (db?.database_name !== 'jeho-staging') {
-      throw new ForbiddenException('Database cleanup is restricted to jeho-staging.');
+    const allowedCleanupDatabases = String(process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES || 'jeho-staging')
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean);
+    if (!db?.database_name || !allowedCleanupDatabases.includes(db.database_name)) {
+      throw new ForbiddenException('قاعدة البيانات الحالية غير موجودة ضمن قائمة قواعد البيانات المسموح تنظيفها صراحةً.');
     }
     if (String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() !== 'true'
       || String(process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED || '').toLowerCase() !== 'true') {
-      throw new ForbiddenException('التنظيف معطل. يلزم تفعيل JEHO_DB_CLEANUP_ENABLED=true وJEHO_DB_CLEANUP_BACKUP_VERIFIED=true على staging فقط بعد اختبار استعادة نسخة احتياطية.');
+      throw new ForbiddenException('التنظيف معطل. يلزم تفعيل JEHO_DB_CLEANUP_ENABLED=true وJEHO_DB_CLEANUP_BACKUP_VERIFIED=true وإضافة اسم قاعدة البيانات الحالي حرفياً إلى JEHO_DB_CLEANUP_ALLOWED_DATABASES بعد اختبار استعادة نسخة احتياطية.');
     }
 
     const result = await runStagingDatabaseCleanup(this.dataSource);
