@@ -113,7 +113,8 @@ async function main() {
       }
 
       const state = await client.query(`
-        SELECT i.indisvalid AS is_valid,
+        SELECT idx.relkind AS relation_kind,
+               i.indisvalid AS is_valid,
                i.indisready AS is_ready,
                pg_get_indexdef(i.indexrelid) AS definition
         FROM pg_class idx
@@ -124,6 +125,9 @@ async function main() {
       `, [index.name]);
 
       const currentIndex = state.rows[0];
+      if (currentIndex && currentIndex.relation_kind !== 'i') {
+        throw new Error(`The reserved index name ${index.name} is occupied by a non-index relation; refusing to alter it.`);
+      }
       if (currentIndex?.is_valid === true && currentIndex?.is_ready === true &&
           normalizeDefinition(currentIndex.definition) === index.expected) {
         console.log(`[JEHO storage indexes] ${index.name} is already valid.`);
