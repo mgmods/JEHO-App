@@ -171,8 +171,11 @@ export class RankingService {
       order: { rank: 'ASC' },
       take: limit,
     });
+    // User ranking rows can use the same short cache: names and profile
+    // decorations are refreshed by withUserNames() below. Excluding user
+    // categories forced every board request to DELETE + INSERT the same
+    // snapshot rows, generating avoidable dead tuples and WAL churn.
     const cacheIsFresh =
-      !this.isUserCategory(category) &&
       cached.length > 0 &&
       Date.now() - new Date(cached[0].createdAt).getTime() < 60_000;
     if (cacheIsFresh) {
