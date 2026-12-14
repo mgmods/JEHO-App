@@ -23,7 +23,7 @@ export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy
     this.timer = setTimeout(() => void this.runAndReschedule(), 60_000);
     this.timer.unref?.();
     const cleanupEnabled = String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() === 'true';
-    this.logger.log(`Initial staging storage diagnostics scheduled 60 seconds after startup; daily diagnostics follow at 03:20 UTC. Row deletion is ${cleanupEnabled ? 'explicitly enabled for staging only' : 'disabled (default)'}.`);
+    this.logger.log(`Initial JEHO database storage diagnostics scheduled 60 seconds after startup; daily diagnostics follow at 03:20 UTC. Row deletion is ${cleanupEnabled ? 'explicitly enabled for staging only' : 'disabled (default)'}.`);
   }
 
   onModuleDestroy(): void {
@@ -67,7 +67,7 @@ export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy
       else if (result.alertLevel === 'warning') this.logger.warn('WARNING: PostgreSQL database size reached or exceeded 70% of its configured internal budget.');
     } catch (error) {
       this.logger.error(
-        'Scheduled staging cleanup failed safely.',
+        'Scheduled JEHO storage diagnostics/maintenance pass failed safely.',
         error instanceof Error ? error.stack : String(error),
       );
     } finally {
