@@ -329,32 +329,37 @@ export class NotificationsService {
 
   /** Super-admin messages are stored separately from dashboard Official News. */
   async listAdminMessages(userId: string, query: PaginationDto) {
-    const rows = await this.notifRepo.find({
-      where: { userId, type: NotificationType.CHAT },
-      order: { createdAt: 'DESC' },
-    });
-    const messages = rows.filter((n) => {
-      const data = (n.data || {}) as any;
-      return data.adminMessage === true || data.source === 'admin';
-    });
     const page = Math.max(1, query.page || 1);
     const limit = Math.min(200, Math.max(1, query.limit || 80));
-    const chronological = messages.slice((page - 1) * limit, page * limit).reverse();
-    return paginate(chronological, messages.length, page, limit);
+    const builder = this.notifRepo.createQueryBuilder('notification')
+      .where('notification.userId = :userId', { userId })
+      .andWhere('notification.type = :chatType', { chatType: NotificationType.CHAT })
+      .andWhere(`(
+        COALESCE(notification.data, '') ~ '"adminMessage"[[:space:]]*:[[:space:]]*true'
+        OR COALESCE(notification.data, '') ~ '"source"[[:space:]]*:[[:space:]]*"admin"'
+      )`);
+    const [messages, total] = await builder
+      .orderBy('notification.createdAt', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+    return paginate(messages.reverse(), total, page, limit);
   }
 
   async adminMessagesPreview(userId: string) {
-    const rows = await this.notifRepo.find({
-      where: { userId, type: NotificationType.CHAT },
-      order: { createdAt: 'DESC' },
-    });
-    const messages = rows.filter((n) => {
-      const data = (n.data || {}) as any;
-      return data.adminMessage === true || data.source === 'admin';
-    });
-    const latest = messages[0];
+    const base = this.notifRepo.createQueryBuilder('notification')
+      .where('notification.userId = :userId', { userId })
+      .andWhere('notification.type = :chatType', { chatType: NotificationType.CHAT })
+      .andWhere(`(
+        COALESCE(notification.data, '') ~ '"adminMessage"[[:space:]]*:[[:space:]]*true'
+        OR COALESCE(notification.data, '') ~ '"source"[[:space:]]*:[[:space:]]*"admin"'
+      )`);
+    const [unread, latest] = await Promise.all([
+      base.clone().andWhere('notification.isRead = false').getCount(),
+      base.clone().orderBy('notification.createdAt', 'DESC').getOne(),
+    ]);
     return {
-      unread: messages.filter((n) => !n.isRead).length,
+      unread,
       lastTitle: latest?.title || null,
       lastBody: latest?.body || null,
       lastAt: latest?.createdAt || null,
@@ -362,15 +367,18 @@ export class NotificationsService {
   }
 
   async markAllAdminMessagesRead(userId: string) {
-    const rows = await this.notifRepo.find({
-      where: { userId, type: NotificationType.CHAT, isRead: false },
-    });
-    const ids = rows.filter((n) => {
-      const data = (n.data || {}) as any;
-      return data.adminMessage === true || data.source === 'admin';
-    }).map((n) => n.id);
-    if (ids.length) await this.notifRepo.update({ id: In(ids), userId }, { isRead: true });
-    return { success: true, updated: ids.length };
+    const result = await this.notifRepo.createQueryBuilder()
+      .update(Notification)
+      .set({ isRead: true })
+      .where('"userId" = :userId', { userId })
+      .andWhere('"type" = :chatType', { chatType: NotificationType.CHAT })
+      .andWhere('"isRead" = false')
+      .andWhere(`(
+        COALESCE("data", '') ~ '"adminMessage"[[:space:]]*:[[:space:]]*true'
+        OR COALESCE("data", '') ~ '"source"[[:space:]]*:[[:space:]]*"admin"'
+      )`)
+      .execute();
+    return { success: true, updated: result.affected || 0 };
   }
 
   /** Official News feed (system / agency / wallet / vip) — chat-style inbox. */
@@ -393,14 +401,16 @@ export class NotificationsService {
   }
 
   async officialPreview(userId: string) {
-    const rows = await this.notifRepo.find({
-      where: { userId, type: In(OFFICIAL_NEWS_TYPES) },
-      order: { createdAt: 'DESC' },
-    });
-    const visible = rows.filter((notification) =>
-      !isLuckyWinNotification(notification.data as any, notification.title, notification.body));
-    const latest = visible[0] || null;
-    const unread = visible.filter((notification) => !notification.isRead).length;
+    const base = this.applyInboxVisibilityFilters(
+      this.notifRepo.createQueryBuilder('notification')
+        .where('notification.userId = :userId', { userId })
+        .andWhere('notification.type IN (:...types)', { types: OFFICIAL_NEWS_TYPES }),
+      false,
+    );
+    const [unread, latest] = await Promise.all([
+      base.clone().andWhere('notification.isRead = false').getCount(),
+      base.clone().orderBy('notification.createdAt', 'DESC').getOne(),
+    ]);
     return {
       unread,
       lastTitle: latest?.title || null,
@@ -444,20 +454,24 @@ export class NotificationsService {
   }
 
   async unreadCount(userId: string) {
-    const unread = await this.notifRepo.find({ where: { userId, isRead: false } });
-    const count = unread.filter((notification) =>
-      !isDirectMessageNotification(notification) &&
-      !isLuckyWinNotification(notification.data as any, notification.title, notification.body)).length;
-    return { count };
+    const builder = this.applyInboxVisibilityFilters(
+      this.notifRepo.createQueryBuilder('notification')
+        .where('notification.userId = :userId', { userId })
+        .andWhere('notification.isRead = false'),
+      true,
+    );
+    return { count: await builder.getCount() };
   }
 
   async officialUnreadCount(userId: string) {
-    const unread = await this.notifRepo.find({
-      where: { userId, type: In(OFFICIAL_NEWS_TYPES), isRead: false },
-    });
-    const count = unread.filter((notification) =>
-      !isLuckyWinNotification(notification.data as any, notification.title, notification.body)).length;
-    return { count };
+    const builder = this.applyInboxVisibilityFilters(
+      this.notifRepo.createQueryBuilder('notification')
+        .where('notification.userId = :userId', { userId })
+        .andWhere('notification.isRead = false')
+        .andWhere('notification.type IN (:...types)', { types: OFFICIAL_NEWS_TYPES }),
+      false,
+    );
+    return { count: await builder.getCount() };
   }
 
   /** Send a data-only direct-message push without adding it to Official News. */
