@@ -50,7 +50,7 @@ The allowlist does not override the two safety flags. Production remains read-on
 
 ## Index support for bounded cleanup and inbox queries
 
-The SQL file `backend/src/database/migrations/20261215_storage_and_inbox_indexes.sql` adds indexes for notification inbox pagination and the `expiresAt` scans used by OTP and room-seat cleanup. It uses `CREATE INDEX CONCURRENTLY`, so it must be applied outside a transaction by the reviewed database-migration process. Do not assume TypeORM `synchronize` or the application startup bootstrap executes this file automatically.
+The explicit command `npm run ensure:storage-indexes` adds indexes for notification inbox pagination and the `expiresAt` scans used by OTP and room-seat cleanup. It uses `CREATE INDEX CONCURRENTLY`, checks each index's validity/definition, and safely drops only a failed or mismatched index before retrying. It requires `JEHO_STORAGE_INDEXES_ENABLED=true`, `JEHO_DB_CLEANUP_BACKUP_VERIFIED=true`, and the exact database in `JEHO_DB_CLEANUP_ALLOWED_DATABASES` (default: `jeho-staging`). It is resumable and must be run outside a transaction. Do not assume TypeORM `synchronize` or the application startup bootstrap executes it automatically.
 
 ## Explicit repair for legacy duplicate ranking keys
 
