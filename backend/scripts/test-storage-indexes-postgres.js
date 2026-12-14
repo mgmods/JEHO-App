@@ -43,7 +43,7 @@ async function assertIndexes(client) {
     JOIN pg_namespace ns ON ns.oid = idx.relnamespace
     JOIN pg_index i ON i.indexrelid = idx.oid
     WHERE ns.nspname = 'jeho_own'
-      AND idx.relname = ANY($1::text[])
+      AND idx.relname::text = ANY($1::text[])
     ORDER BY idx.relname
   `, [[
     'idx_notifications_user_created_at',
