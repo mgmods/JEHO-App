@@ -873,6 +873,2064 @@ export class TasksService {
     return `task_progress_${userId}_${this.dayKey()}`;
   }
 
+  // Daily task state is intentionally disposable after the task day.
+  // Keep a 14-day grace period, then prune at most 2,000 stale keys per pass.
+  // Keys are matched against the exact UUID + UTC-date format generated below;
+  // all other app_settings rows (including dashboard configuration) are excluded.
+  private lastDailyTaskStatePruneAt = 0;
+
+  private async pruneExpiredDailyTaskState(): Promise<void> {
+    const now = Date.now();
+    if (now - this.lastDailyTaskStatePruneAt < 12 * 60 * 60 * 1000) return;
+
+    try {
+      const rows = await this.dataSource.query(`
+        WITH expired_rows AS (
+          SELECT ctid
+          FROM "jeho_own"."app_settings"
+          WHERE "key" ~ '^task_(claims|progress)_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_[0-9]{4}-[0-9]{2}-[0-9]{2}
+    const row = await this.settings.findOne({ where: { key: this.claimKey(userId) } });
+    if (!row?.value) return [];
+    try {
+      const parsed = JSON.parse(row.value);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private async writeClaims(userId: string, ids: string[]) {
+    await this.pruneExpiredDailyTaskState();
+    const key = this.claimKey(userId);
+    let row = await this.settings.findOne({ where: { key } });
+    if (!row) row = this.settings.create({ key, value: '[]' });
+    row.value = JSON.stringify(ids);
+    await this.settings.save(row);
+  }
+
+  private async readProgress(userId: string): Promise<Record<string, number>> {
+    const row = await this.settings.findOne({ where: { key: this.progressKey(userId) } });
+    if (!row?.value) return {};
+    try {
+      const parsed = JSON.parse(row.value);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private async writeProgress(userId: string, map: Record<string, number>) {
+    await this.pruneExpiredDailyTaskState();
+    const key = this.progressKey(userId);
+    let row = await this.settings.findOne({ where: { key } });
+    if (!row) row = this.settings.create({ key, value: '{}' });
+    row.value = JSON.stringify(map);
+    await this.settings.save(row);
+  }
+
+  /**
+   * Record real activity toward matching daily tasks.
+   * event: rooms | gift | follow | mic | checkin | recharge
+   */
+  async recordProgress(
+    userId: string,
+    event: string,
+    amount = 1,
+    context: TaskProgressContext = {},
+  ) {
+    if (!userId || !event || amount <= 0) return;
+    // Secret medal conditions run independently of the visible daily-tasks feature.
+    await this.badges.recordHiddenTaskProgress(userId, event, amount);
+    if (!(await this.isEnabled())) return;
+    const family = this.familyOf(event);
+    const tasks = await this.loadTasks();
+    const matching = tasks.filter(
+      (t) => this.familyOf(t.type) === family && this.matchesScope(t, context),
+    );
+    if (!matching.length) return;
+
+    const updated = await this.dataSource.transaction(async (manager) => {
+      const progressKey = this.progressKey(userId);
+      const claimKey = this.claimKey(userId);
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `task-progress:${userId}:${this.dayKey()}`,
+      ]);
+      let progressRow = await manager.findOne(AppSetting, {
+        where: { key: progressKey },
+      });
+      const claimRow = await manager.findOne(AppSetting, {
+        where: { key: claimKey },
+      });
+      let progress: Record<string, number> = {};
+      let claimed: string[] = [];
+      try {
+        progress = progressRow?.value ? JSON.parse(progressRow.value) : {};
+      } catch {
+        progress = {};
+      }
+      try {
+        claimed = claimRow?.value ? JSON.parse(claimRow.value) : [];
+      } catch {
+        claimed = [];
+      }
+
+      const changes: Array<{ taskId: string; current: number; target: number }> = [];
+      for (const task of matching) {
+        if (claimed.includes(task.id)) continue;
+        const target = this.targetFor(task.type, task);
+        const current = Number(progress[task.id] || 0);
+        const next = Math.min(target, current + amount);
+        if (next !== current) {
+          progress[task.id] = next;
+          changes.push({ taskId: task.id, current: next, target });
+        }
+      }
+      if (!changes.length) return changes;
+      if (!progressRow) {
+        progressRow = manager.create(AppSetting, {
+          key: progressKey,
+          value: '{}',
+          description: `Daily task progress for ${userId}`,
+        });
+      }
+      progressRow.value = JSON.stringify(progress);
+      await manager.save(progressRow);
+      return changes;
+    });
+
+    if (updated.length) {
+      this.realtime?.emitToUser(userId, 'task:progress', {
+        event,
+        context,
+        changes: updated,
+        at: new Date().toISOString(),
+      });
+    }
+  }
+
+  async listForUser(userId: string, context: TaskProgressContext = {}) {
+    if (!(await this.isEnabled())) return [];
+    const user = await this.users.findOne({ where: { id: userId } });
+    const isFemale = String(user?.gender || '').toLowerCase() === 'female';
+    const isMale = String(user?.gender || '').toLowerCase() === 'male';
+    const isAgencyHost = isFemale ? await this.isActiveAgencyHost(userId) : false;
+    let isNewMale = false;
+    if (isMale && user?.createdAt) {
+      const ageDays =
+        (Date.now() - new Date(user.createdAt).getTime()) / (24 * 60 * 60 * 1000);
+      isNewMale = ageDays <= HOST_NEW_USER_CHAT.newUserDays;
+    }
+    const tasks = (await this.loadTasks()).filter((task) => {
+      if (!this.matchesScope(task, context)) return false;
+      const audience = task.audience || 'all';
+      if (audience === 'host') return isAgencyHost;
+      // Male↔hostess chat tasks are for new male accounts only.
+      if (this.familyOf(task.type) === 'chat') return isNewMale;
+      return true;
+    });
+    const claimed = await this.readClaims(userId);
+    const progress = await this.readProgress(userId);
+    const dailyTasks = tasks.map((t) => {
+      const target = this.targetFor(t.type, t);
+      const current = Math.min(target, Number(progress[t.id] || 0));
+      const done = claimed.includes(t.id);
+      const claimable = !done && current >= target;
+      return {
+        ...t,
+        target,
+        current,
+        claimed: done,
+        claimable,
+        progressLabel: `${current}/${target}`,
+        section: (t.audience || 'all') === 'host' ? 'host' : 'daily',
+        requiresAgency: (t.audience || 'all') === 'host',
+      };
+    });
+    const medalTasks = await this.badges.visibleManualTasks(userId);
+    return [...dailyTasks, ...medalTasks];
+  }
+
+  private matchesScope(task: DailyTask, context: TaskProgressContext) {
+    const scope = task.scope || 'global';
+    if (scope === 'global') return true;
+    if (scope === 'room') {
+      return !!context.roomId && (!task.roomId || task.roomId === context.roomId);
+    }
+    return (
+      !!context.agencyId &&
+      (!task.agencyId || task.agencyId === context.agencyId)
+    );
+  }
+
+  /** Explicit daily check-in (must tap — not auto on open). */
+  async checkIn(userId: string) {
+    await this.assertEnabled();
+    await this.recordProgress(userId, 'checkin', 1);
+    await this.recordProgress(userId, 'host_checkin', 1);
+    return { ok: true, tasks: await this.listForUser(userId) };
+  }
+
+  /**
+   * After a completed AdMob rewarded video (client must show ad first).
+   * Advances daily tasks with type ad_1 / ad_3 / ad_5 (family "ad").
+   */
+  async watchRewardedAd(userId: string) {
+    if (!userId) throw new BadRequestException('مستخدم غير صالح');
+    await this.assertEnabled();
+    await this.recordProgress(userId, 'ad', 1);
+    return { ok: true, tasks: await this.listForUser(userId) };
+  }
+
+  async claim(userId: string, taskId: string) {
+    await this.assertEnabled();
+    const tasks = await this.loadTasks();
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task) throw new BadRequestException('المهمة غير موجودة');
+    if ((task.audience || 'all') === 'host') {
+      if (!(await this.isActiveAgencyHost(userId))) {
+        throw new BadRequestException('يجب أن تكوني مسجّلة بوكالة نشطة لاستلام مهام المضيفة');
+      }
+    }
+    const progress = await this.readProgress(userId);
+    const target = this.targetFor(task.type, task);
+    const current = Number(progress[task.id] || 0);
+    if (current < target) {
+      throw new BadRequestException(
+        `أكمل المهمة أولاً (${current}/${target}) — ادخل غرفة / أرسل هدية / تابع حسب نوع المهمة`,
+      );
+    }
+
+    const day = this.dayKey();
+    const claimRef = `task_claim:${day}:${taskId}`;
+
+    const result = await this.dataSource.transaction(async (manager) => {
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `task-claim:${userId}:${day}:${taskId}`,
+      ]);
+      const existingTx = await manager.findOne(WalletTransaction, {
+        where: {
+          userId,
+          referenceType: 'task_claim',
+          referenceId: claimRef,
+        },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (existingTx) {
+        throw new BadRequestException('تم استلام هذه المهمة مسبقاً اليوم');
+      }
+
+      const claimKey = this.claimKey(userId);
+      let claimRow = await manager.findOne(AppSetting, {
+        where: { key: claimKey },
+        lock: { mode: 'pessimistic_write' },
+      });
+      let claimed: string[] = [];
+      if (claimRow?.value) {
+        try {
+          const parsed = JSON.parse(claimRow.value);
+          claimed = Array.isArray(parsed) ? parsed : [];
+        } catch {
+          claimed = [];
+        }
+      }
+      if (claimed.includes(taskId)) {
+        throw new BadRequestException('تم استلام هذه المهمة مسبقاً اليوم');
+      }
+
+      let wallet = await manager.findOne(Wallet, {
+        where: { userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!wallet) {
+        wallet = manager.create(Wallet, {
+          userId,
+          coins: 0,
+          diamonds: 0,
+          gamePoints: 0,
+        });
+        wallet = await manager.save(wallet);
+        wallet = await manager.findOne(Wallet, {
+          where: { userId },
+          lock: { mode: 'pessimistic_write' },
+        });
+      }
+      if (!wallet) throw new BadRequestException('المحفظة غير موجودة');
+
+      wallet.coins =
+        Number(wallet.coins || 0) +
+        Number(task.rewardPoints || 0) +
+        Number(task.rewardSilver || 0);
+      wallet.gamePoints = 0;
+      const claimDiamonds = 0; // No free cashout diamonds from task claims.
+      await manager.save(wallet);
+
+      // Host peer diamonds disabled (economy safety).
+      const hostDiamonds = 0;
+      const hostPeersPaid: string[] = [];
+      if (hostDiamonds > 0 && this.familyOf(task.type) === 'chat') {
+        const peers = await this.readChatPeers(userId);
+        const alreadyPaid = await this.readChatPeersPaid(userId);
+        for (const peerId of peers) {
+          if (!peerId || peerId === userId || alreadyPaid.includes(peerId)) continue;
+          const ok = await this.creditHostChatDiamonds(manager, {
+            peerId,
+            hostDiamonds,
+            fromUserId: userId,
+            taskId,
+            taskTitle: task.title,
+            day,
+            referenceId: `${claimRef}:${peerId}`,
+          });
+          if (ok) {
+            hostPeersPaid.push(peerId);
+            alreadyPaid.push(peerId);
+          }
+        }
+        if (hostPeersPaid.length) await this.writeChatPeersPaid(userId, alreadyPaid);
+      }
+
+      const xpGain = Math.max(10, Math.floor(task.rewardPoints / 2));
+      const user = await manager.findOne(User, {
+        where: { id: userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      let levelInfo: { level: number; experience: number; xpGain: number } | null = null;
+      if (user) {
+        user.experience = Number(user.experience || 0) + xpGain;
+        let level = 1;
+        for (let i = 0; i < LEVEL_THRESHOLDS.length; i++) {
+          if (Number(user.experience) >= LEVEL_THRESHOLDS[i]) level = i + 1;
+        }
+        user.level = Math.min(level, 50);
+        await manager.save(user);
+        levelInfo = {
+          level: user.level,
+          experience: Number(user.experience),
+          xpGain,
+        };
+      }
+
+      claimed.push(taskId);
+      if (!claimRow) {
+        claimRow = manager.create(AppSetting, {
+          key: claimKey,
+          value: '[]',
+          description: `Daily task claims for ${userId}`,
+        });
+      }
+      claimRow.value = JSON.stringify(claimed);
+      await manager.save(claimRow);
+
+      await manager.save(
+        manager.create(WalletTransaction, {
+          userId,
+          type: TransactionType.LUCKY_REWARD,
+          currency: CurrencyType.COINS,
+          amount: Number(task.rewardPoints || 0) + Number(task.rewardSilver || 0),
+          balanceAfter: Number(wallet.coins || 0),
+          referenceType: 'task_claim',
+          referenceId: claimRef,
+          description: `Task claim ${task.title}`,
+          metadata: {
+            taskId,
+            rewardCoins:
+              Number(task.rewardPoints || 0) + Number(task.rewardSilver || 0),
+            rewardPoints: task.rewardPoints,
+            rewardSilver: task.rewardSilver,
+            rewardDiamonds: claimDiamonds,
+            rewardHostDiamonds: hostDiamonds,
+            hostPeersPaid,
+            day,
+          },
+        }),
+      );
+
+      return {
+        claimed: true,
+        task,
+        wallet,
+        level: levelInfo,
+        hostPeersPaid,
+        message: 'تم استلام المكافأة',
+      };
+    });
+
+    const cosmeticCode = String(task.rewardCosmeticCode || '').trim();
+    if (cosmeticCode && this.cosmetics) {
+      try {
+        await this.cosmetics.grantTemporary(
+          userId,
+          cosmeticCode,
+          Number(task.rewardCosmeticDays) || 2,
+        );
+      } catch {
+        /* best-effort */
+      }
+    }
+    const vipLevel = Math.max(0, Math.floor(Number(task.rewardVipLevel) || 0));
+    if (vipLevel > 0 && this.vip) {
+      try {
+        await this.vip.grantTemporaryVip(
+          userId,
+          vipLevel,
+          Number(task.rewardVipDays) || 2,
+        );
+      } catch {
+        /* best-effort */
+      }
+    }
+    return result;
+  }
+
+  private chatPeersKey(userId: string) {
+    return `chat_task_peers_${userId}_${this.dayKey()}`;
+  }
+
+  private chatPeersPaidKey(userId: string) {
+    return `chat_task_paid_${userId}_${this.dayKey()}`;
+  }
+
+  private chatSessionKey(conversationId: string) {
+    return `chat_task_session_${conversationId}_${this.dayKey()}`;
+  }
+
+  async readChatPeers(userId: string): Promise<string[]> {
+    const row = await this.settings.findOne({ where: { key: this.chatPeersKey(userId) } });
+    if (!row?.value) return [];
+    try {
+      const parsed = JSON.parse(row.value);
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private async writeChatPeers(userId: string, peers: string[]) {
+    const key = this.chatPeersKey(userId);
+    let row = await this.settings.findOne({ where: { key } });
+    if (!row) row = this.settings.create({ key, value: '[]' });
+    row.value = JSON.stringify(peers);
+    await this.settings.save(row);
+  }
+
+  async readChatPeersPaid(userId: string): Promise<string[]> {
+    const row = await this.settings.findOne({ where: { key: this.chatPeersPaidKey(userId) } });
+    if (!row?.value) return [];
+    try {
+      const parsed = JSON.parse(row.value);
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private async writeChatPeersPaid(userId: string, peers: string[]) {
+    const key = this.chatPeersPaidKey(userId);
+    let row = await this.settings.findOne({ where: { key } });
+    if (!row) row = this.settings.create({ key, value: '[]' });
+    row.value = JSON.stringify(peers);
+    await this.settings.save(row);
+  }
+
+  private async creditHostChatDiamonds(
+    manager: EntityManager,
+    opts: {
+      peerId: string;
+      hostDiamonds: number;
+      fromUserId: string;
+      taskId: string;
+      taskTitle: string;
+      day: string;
+      referenceId: string;
+    },
+  ): Promise<boolean> {
+    const { peerId, hostDiamonds, fromUserId, taskId, taskTitle, day, referenceId } = opts;
+    if (!peerId || peerId === fromUserId || hostDiamonds <= 0) return false;
+    let hostWallet = await manager.findOne(Wallet, {
+      where: { userId: peerId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!hostWallet) {
+      hostWallet = manager.create(Wallet, {
+        userId: peerId,
+        coins: 0,
+        diamonds: 0,
+        gamePoints: 0,
+      });
+      hostWallet = await manager.save(hostWallet);
+      hostWallet = await manager.findOne(Wallet, {
+        where: { userId: peerId },
+        lock: { mode: 'pessimistic_write' },
+      });
+    }
+    if (!hostWallet) return false;
+    hostWallet.diamonds = Number(hostWallet.diamonds || 0) + hostDiamonds;
+    await manager.save(hostWallet);
+    await manager.save(
+      manager.create(WalletTransaction, {
+        userId: peerId,
+        type: TransactionType.LUCKY_REWARD,
+        currency: CurrencyType.DIAMONDS,
+        amount: hostDiamonds,
+        balanceAfter: Number(hostWallet.diamonds || 0),
+        referenceType: 'task_host_chat',
+        referenceId,
+        description: `مكافأة محادثة مع مستخدم جديد — ${taskTitle}`,
+        metadata: { taskId, fromUserId, day },
+      }),
+    );
+    this.realtime?.emitToUser(peerId, 'wallet:updated', {
+      diamonds: Number(hostWallet.diamonds || 0),
+      reason: 'task_host_chat',
+    });
+    return true;
+  }
+
+  /**
+   * Track male↔female DM for daily chat tasks.
+   * Counts one round per agency-hostess peer/day when both sides exchange messages
+   * (5–10 total) within a 3-minute window. Eligible: newly registered males only.
+   * Chat-task claims stay points/silver; room-invite dwell grants 40◆ (agency hosts).
+   */
+  async trackChatForTasks(params: {
+    conversationId: string;
+    senderId: string;
+    peerId: string;
+    senderGender?: string | null;
+    peerGender?: string | null;
+    senderCreatedAt?: Date | string | null;
+  }) {
+    const { conversationId, senderId, peerId } = params;
+    if (!conversationId || !senderId || !peerId || senderId === peerId) return;
+    if (!(await this.isEnabled())) return;
+
+    const sg = String(params.senderGender || '').toLowerCase();
+    const pg = String(params.peerGender || '').toLowerCase();
+    let maleId: string | null = null;
+    let femaleId: string | null = null;
+    let maleCreatedAt = params.senderCreatedAt;
+    if (sg === 'male' && pg === 'female') {
+      maleId = senderId;
+      femaleId = peerId;
+      maleCreatedAt = params.senderCreatedAt;
+    } else if (sg === 'female' && pg === 'male') {
+      maleId = peerId;
+      femaleId = senderId;
+      maleCreatedAt = null;
+    } else {
+      return;
+    }
+
+    if (!(await this.isActiveAgencyHost(femaleId!))) return;
+
+    const tasks = (await this.loadTasks()).filter((t) => this.familyOf(t.type) === 'chat');
+    if (!tasks.length) return;
+    const maxWindowSec = Math.max(
+      60,
+      ...tasks.map((t) =>
+        Number(t.minConversationSeconds || HOST_NEW_USER_CHAT.maxWindowSeconds),
+      ),
+      HOST_NEW_USER_CHAT.maxWindowSeconds,
+    );
+    const minMessages = HOST_NEW_USER_CHAT.minMessages;
+    const newUserDays = Math.max(
+      1,
+      ...tasks.map((t) => Number(t.newUserDays || HOST_NEW_USER_CHAT.newUserDays)),
+      HOST_NEW_USER_CHAT.newUserDays,
+    );
+
+    if (!maleCreatedAt) {
+      const male = await this.users.findOne({ where: { id: maleId! } });
+      maleCreatedAt = male?.createdAt || null;
+    }
+    if (!maleCreatedAt) return;
+    const createdMs = new Date(maleCreatedAt).getTime();
+    if (!Number.isFinite(createdMs)) return;
+    const ageDays = (Date.now() - createdMs) / (24 * 60 * 60 * 1000);
+    if (ageDays > newUserDays) return;
+
+    const sessionKey = this.chatSessionKey(conversationId);
+    let row = await this.settings.findOne({ where: { key: sessionKey } });
+    let session: {
+      startedAt: number;
+      maleSent: boolean;
+      femaleSent: boolean;
+      maleMsgCount: number;
+      femaleMsgCount: number;
+      messageCount: number;
+      completed?: boolean;
+      expired?: boolean;
+      maleId: string;
+      femaleId: string;
+    } = {
+      startedAt: Date.now(),
+      maleSent: false,
+      femaleSent: false,
+      maleMsgCount: 0,
+      femaleMsgCount: 0,
+      messageCount: 0,
+      maleId: maleId!,
+      femaleId: femaleId!,
+    };
+    if (row?.value) {
+      try {
+        session = { ...session, ...JSON.parse(row.value) };
+      } catch {
+        /* keep default */
+      }
+    }
+    if (session.completed || session.expired) return;
+
+    if (!session.startedAt) session.startedAt = Date.now();
+    const elapsedSec = Math.floor((Date.now() - Number(session.startedAt)) / 1000);
+    if (elapsedSec > maxWindowSec) {
+      session.expired = true;
+      if (!row) row = this.settings.create({ key: sessionKey, value: '{}' });
+      row.value = JSON.stringify(session);
+      await this.settings.save(row);
+      return;
+    }
+
+    if (senderId === maleId) {
+      session.maleSent = true;
+      session.maleMsgCount = Math.min(
+        HOST_NEW_USER_CHAT.maxMessages,
+        Number(session.maleMsgCount || 0) + 1,
+      );
+    }
+    if (senderId === femaleId) {
+      session.femaleSent = true;
+      session.femaleMsgCount = Math.min(
+        HOST_NEW_USER_CHAT.maxMessages,
+        Number(session.femaleMsgCount || 0) + 1,
+      );
+    }
+    session.messageCount = Math.min(
+      HOST_NEW_USER_CHAT.maxMessages,
+      Number(session.maleMsgCount || 0) + Number(session.femaleMsgCount || 0),
+    );
+
+    // Both sides must exchange messages; total 5–10 within the 3-minute window.
+    const ready =
+      session.maleSent &&
+      session.femaleSent &&
+      Number(session.maleMsgCount || 0) >= 1 &&
+      Number(session.femaleMsgCount || 0) >= 1 &&
+      session.messageCount >= minMessages &&
+      session.messageCount <= HOST_NEW_USER_CHAT.maxMessages &&
+      elapsedSec <= maxWindowSec;
+
+    if (!row) row = this.settings.create({ key: sessionKey, value: '{}' });
+    if (ready) {
+      session.completed = true;
+      row.value = JSON.stringify(session);
+      await this.settings.save(row);
+
+      const peers = await this.readChatPeers(maleId!);
+      if (!peers.includes(femaleId!)) {
+        peers.push(femaleId!);
+        await this.writeChatPeers(maleId!, peers);
+        await this.recordProgress(maleId!, 'chat', 1);
+        if (femaleId) {
+          await this.recordProgress(femaleId, 'host_chat', 1);
+        }
+      }
+      return;
+    }
+
+    row.value = JSON.stringify(session);
+    await this.settings.save(row);
+  }
+
+  private roomInviteKey(hostId: string, guestId: string) {
+    return `host_room_invite_${hostId}_${guestId}_${this.dayKey()}`;
+  }
+
+  private roomInviteCountKey(hostId: string) {
+    return `host_room_invite_count_${hostId}_${this.dayKey()}`;
+  }
+
+  private roomDwellKey(roomId: string, hostId: string, guestId: string) {
+    return `host_room_dwell_${roomId}_${hostId}_${guestId}_${this.dayKey()}`;
+  }
+
+  /**
+   * Agency hostess invites a new male into her room for the 40◆ dwell reward.
+   */
+  async inviteGuestForRoomReward(params: {
+    roomId: string;
+    hostId: string;
+    guestId: string;
+    guestAlreadyInRoom?: boolean;
+  }) {
+    await this.assertEnabled();
+    const { roomId, hostId, guestId } = params;
+    if (!roomId || !hostId || !guestId || hostId === guestId) {
+      throw new BadRequestException('دعوة غير صالحة');
+    }
+    if (!(await this.isActiveAgencyHost(hostId))) {
+      throw new BadRequestException('يجب أن تكوني مسجّلة بوكالة نشطة');
+    }
+    const guest = await this.users.findOne({ where: { id: guestId } });
+    if (!guest || String(guest.gender || '').toLowerCase() !== 'male') {
+      throw new BadRequestException('المهمة مع حسابات الذكور الجدد فقط');
+    }
+    const ageDays =
+      (Date.now() - new Date(guest.createdAt).getTime()) / (24 * 60 * 60 * 1000);
+    if (ageDays > HOST_NEW_USER_CHAT.newUserDays) {
+      throw new BadRequestException('المستخدم ليس ضمن فترة المستخدمين الجدد');
+    }
+
+    const inviteKey = this.roomInviteKey(hostId, guestId);
+    let inviteRow = await this.settings.findOne({ where: { key: inviteKey } });
+    let invite: {
+      roomId: string;
+      hostId: string;
+      guestId: string;
+      rewarded?: boolean;
+      invitedAt: number;
+    } = {
+      roomId,
+      hostId,
+      guestId,
+      invitedAt: Date.now(),
+    };
+    if (inviteRow?.value) {
+      try {
+        invite = { ...invite, ...JSON.parse(inviteRow.value) };
+      } catch {
+        /* keep */
+      }
+    }
+    if (invite.rewarded) {
+      throw new BadRequestException('تم استلام مكافأة هذا المستخدم اليوم — غداً مجدداً');
+    }
+    invite.roomId = roomId;
+    invite.hostId = hostId;
+    invite.guestId = guestId;
+    invite.invitedAt = Date.now();
+    if (!inviteRow) inviteRow = this.settings.create({ key: inviteKey, value: '{}' });
+    inviteRow.value = JSON.stringify(invite);
+    await this.settings.save(inviteRow);
+
+    this.realtime?.emitToUser(guestId, 'room:event', {
+      roomId,
+      event: 'room:task_invited',
+      payload: {
+        roomId,
+        hostId,
+        guestId,
+        rewardDiamonds: HOST_ROOM_INVITE_REWARD.diamonds,
+        dwellSeconds: HOST_ROOM_INVITE_REWARD.dwellSeconds,
+      },
+      at: new Date().toISOString(),
+    });
+
+    if (params.guestAlreadyInRoom) {
+      await this.onGuestJoinedForInviteReward({ roomId, hostId, guestId });
+      setTimeout(() => {
+        void this.tryCompleteRoomInviteReward({
+          roomId,
+          hostId,
+          guestId,
+        }).catch(() => undefined);
+      }, (HOST_ROOM_INVITE_REWARD.dwellSeconds + 2) * 1000);
+    }
+
+    return {
+      invited: true,
+      roomId,
+      guestId,
+      rewardDiamonds: HOST_ROOM_INVITE_REWARD.diamonds,
+      dwellSeconds: HOST_ROOM_INVITE_REWARD.dwellSeconds,
+      message:
+        HOST_ROOM_INVITE_REWARD.diamonds > 0
+          ? `ادعيت المستخدم — عند بقائه ${HOST_ROOM_INVITE_REWARD.dwellSeconds} ثانية تحصلين على ${HOST_ROOM_INVITE_REWARD.diamonds} ماسة`
+          : `ادعيت المستخدم — عند بقائه ${HOST_ROOM_INVITE_REWARD.dwellSeconds} ثانية تُحتسب الدعوة للمهام`,
+    };
+  }
+
+  /** Start/refresh dwell timer when invited guest joins host room. */
+  async onGuestJoinedForInviteReward(params: {
+    roomId: string;
+    hostId: string;
+    guestId: string;
+  }) {
+    if (!(await this.isEnabled())) return null;
+    const { roomId, hostId, guestId } = params;
+    if (!roomId || !hostId || !guestId || hostId === guestId) return null;
+    const inviteKey = this.roomInviteKey(hostId, guestId);
+    const inviteRow = await this.settings.findOne({ where: { key: inviteKey } });
+    if (!inviteRow?.value) return null;
+    let invite: { roomId?: string; rewarded?: boolean };
+    try {
+      invite = JSON.parse(inviteRow.value);
+    } catch {
+      return null;
+    }
+    if (invite.rewarded) return null;
+    if (invite.roomId && invite.roomId !== roomId) return null;
+
+    const dwellKey = this.roomDwellKey(roomId, hostId, guestId);
+    let dwellRow = await this.settings.findOne({ where: { key: dwellKey } });
+    const dwell = {
+      roomId,
+      hostId,
+      guestId,
+      joinedAt: Date.now(),
+      completed: false,
+    };
+    if (!dwellRow) dwellRow = this.settings.create({ key: dwellKey, value: '{}' });
+    else {
+      try {
+        const prev = JSON.parse(dwellRow.value);
+        if (prev?.completed) return null;
+      } catch {
+        /* reset */
+      }
+    }
+    dwellRow.value = JSON.stringify(dwell);
+    await this.settings.save(dwellRow);
+    return dwell;
+  }
+
+  /**
+   * Called periodically or on leave: if guest stayed ≥ dwellSeconds (≤2min) credit 40◆.
+   */
+  async tryCompleteRoomInviteReward(params: {
+    roomId: string;
+    hostId: string;
+    guestId: string;
+    forceCheck?: boolean;
+  }) {
+    if (!(await this.isEnabled())) return { rewarded: false };
+    const { roomId, hostId, guestId } = params;
+    if (!roomId || !hostId || !guestId) return { rewarded: false };
+    const dwellKey = this.roomDwellKey(roomId, hostId, guestId);
+    const dwellRow = await this.settings.findOne({ where: { key: dwellKey } });
+    if (!dwellRow?.value) return { rewarded: false };
+    let dwell: {
+      joinedAt: number;
+      completed?: boolean;
+      hostId: string;
+      guestId: string;
+    };
+    try {
+      dwell = JSON.parse(dwellRow.value);
+    } catch {
+      return { rewarded: false };
+    }
+    if (dwell.completed) return { rewarded: false };
+
+    const elapsed = Math.floor((Date.now() - Number(dwell.joinedAt)) / 1000);
+    const need = HOST_ROOM_INVITE_REWARD.dwellSeconds;
+    if (elapsed < need) {
+      return { rewarded: false, elapsedSec: elapsed, needSec: need };
+    }
+    // Cap: reward only if completed within 2 minutes + small grace (already joinedAt based).
+    if (elapsed > need + 30 && !params.forceCheck) {
+      // Still allow if they stayed longer — requirement is "up to 2 min" meaning
+      // they don't need more than 2 min; staying longer still counts once.
+    }
+
+    const inviteKey = this.roomInviteKey(hostId, guestId);
+    const countKey = this.roomInviteCountKey(hostId);
+    const day = this.dayKey();
+    const referenceId = `host_room_invite:${day}:${hostId}:${guestId}`;
+
+    const result = await this.dataSource.transaction(async (manager) => {
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `host-room-invite:${hostId}:${guestId}:${day}`,
+      ]);
+      const existingTx = await manager.findOne(WalletTransaction, {
+        where: {
+          userId: hostId,
+          referenceType: 'host_room_invite',
+          referenceId,
+        },
+      });
+      if (existingTx) return { rewarded: false as const, reason: 'already' };
+
+      let countRow = await manager.findOne(AppSetting, {
+        where: { key: countKey },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const count = Math.max(0, Number(countRow?.value || 0));
+      if (count >= HOST_ROOM_INVITE_REWARD.maxRewardsPerHostPerDay) {
+        return { rewarded: false as const, reason: 'daily_cap' };
+      }
+
+      if (!(await this.isActiveAgencyHost(hostId))) {
+        return { rewarded: false as const, reason: 'not_agency' };
+      }
+
+      let wallet = await manager.findOne(Wallet, {
+        where: { userId: hostId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!wallet) {
+        wallet = await manager.save(
+          manager.create(Wallet, {
+            userId: hostId,
+            coins: 0,
+            diamonds: 0,
+            traderDiamonds: 0,
+            gamePoints: 0,
+          }),
+        );
+        wallet = await manager.findOne(Wallet, {
+          where: { userId: hostId },
+          lock: { mode: 'pessimistic_write' },
+        });
+      }
+      if (!wallet) return { rewarded: false as const, reason: 'wallet' };
+
+      const diamonds = Math.max(0, Number(HOST_ROOM_INVITE_REWARD.diamonds) || 0);
+      // Platform safety: no free cashout diamonds from room invites when ratio is zeroed.
+      if (diamonds > 0) {
+        wallet.diamonds = Number(wallet.diamonds || 0) + diamonds;
+        await manager.save(wallet);
+        await manager.save(
+          manager.create(WalletTransaction, {
+            userId: hostId,
+            type: TransactionType.LUCKY_REWARD,
+            currency: CurrencyType.DIAMONDS,
+            amount: diamonds,
+            balanceAfter: Number(wallet.diamonds || 0),
+            referenceType: 'host_room_invite',
+            referenceId,
+            description: `مكافأة دعوة مستخدم جديد للغرفة (${diamonds} ماسة)`,
+            metadata: { roomId, guestId, day, dwellSeconds: need, diamonds },
+          }),
+        );
+      }
+
+      if (!countRow) {
+        countRow = manager.create(AppSetting, {
+          key: countKey,
+          value: '0',
+          description: `Host room invite rewards ${hostId}`,
+        });
+      }
+      countRow.value = String(count + 1);
+      await manager.save(countRow);
+
+      let inviteRow = await manager.findOne(AppSetting, { where: { key: inviteKey } });
+      if (inviteRow) {
+        try {
+          const inv = JSON.parse(inviteRow.value || '{}');
+          inv.rewarded = true;
+          inviteRow.value = JSON.stringify(inv);
+          await manager.save(inviteRow);
+        } catch {
+          /* ignore */
+        }
+      }
+
+      const dwellLocked = await manager.findOne(AppSetting, {
+        where: { key: dwellKey },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (dwellLocked) {
+        dwell.completed = true;
+        dwellLocked.value = JSON.stringify(dwell);
+        await manager.save(dwellLocked);
+      }
+
+      return {
+        rewarded: true as const,
+        diamonds,
+        walletDiamonds: Number(wallet.diamonds),
+      };
+    });
+
+    if (result.rewarded) {
+      await this.recordProgress(hostId, 'host_invite', 1);
+      if (Number(result.diamonds || 0) > 0) {
+        this.realtime?.emitToUser(hostId, 'wallet:updated', {
+          diamonds: result.walletDiamonds,
+          reason: 'host_room_invite',
+          amount: result.diamonds,
+        });
+      }
+      this.realtime?.emitToUser(hostId, 'task:progress', {
+        event: 'host_invite',
+        diamonds: result.diamonds,
+        at: new Date().toISOString(),
+      });
+    }
+    return result;
+  }
+
+  /** Resolve active room host for invite dwell (owner or activeHost). */
+  async maybeTrackRoomJoinForInvite(params: {
+    roomId: string;
+    guestId: string;
+    roomHostId?: string | null;
+    activeHostId?: string | null;
+  }) {
+    if (!(await this.isEnabled())) return;
+    const hostId = params.activeHostId || params.roomHostId;
+    if (!hostId || hostId === params.guestId) return;
+    await this.onGuestJoinedForInviteReward({
+      roomId: params.roomId,
+      hostId,
+      guestId: params.guestId,
+    });
+  }
+
+  async maybeCompleteInviteOnLeave(params: {
+    roomId: string;
+    guestId: string;
+    roomHostId?: string | null;
+    activeHostId?: string | null;
+  }) {
+    if (!(await this.isEnabled())) return;
+    const hostIds = Array.from(
+      new Set([params.activeHostId, params.roomHostId].filter(Boolean) as string[]),
+    );
+    for (const hostId of hostIds) {
+      if (hostId === params.guestId) continue;
+      await this.tryCompleteRoomInviteReward({
+        roomId: params.roomId,
+        hostId,
+        guestId: params.guestId,
+        forceCheck: true,
+      });
+    }
+  }
+}
+
+            AND substring("key" FROM '([0-9]{4}-[0-9]{2}-[0-9]{2})
+    const row = await this.settings.findOne({ where: { key: this.claimKey(userId) } });
+    if (!row?.value) return [];
+    try {
+      const parsed = JSON.parse(row.value);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private async writeClaims(userId: string, ids: string[]) {
+    const key = this.claimKey(userId);
+    let row = await this.settings.findOne({ where: { key } });
+    if (!row) row = this.settings.create({ key, value: '[]' });
+    row.value = JSON.stringify(ids);
+    await this.settings.save(row);
+  }
+
+  private async readProgress(userId: string): Promise<Record<string, number>> {
+    const row = await this.settings.findOne({ where: { key: this.progressKey(userId) } });
+    if (!row?.value) return {};
+    try {
+      const parsed = JSON.parse(row.value);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private async writeProgress(userId: string, map: Record<string, number>) {
+    const key = this.progressKey(userId);
+    let row = await this.settings.findOne({ where: { key } });
+    if (!row) row = this.settings.create({ key, value: '{}' });
+    row.value = JSON.stringify(map);
+    await this.settings.save(row);
+  }
+
+  /**
+   * Record real activity toward matching daily tasks.
+   * event: rooms | gift | follow | mic | checkin | recharge
+   */
+  async recordProgress(
+    userId: string,
+    event: string,
+    amount = 1,
+    context: TaskProgressContext = {},
+  ) {
+    if (!userId || !event || amount <= 0) return;
+    // Secret medal conditions run independently of the visible daily-tasks feature.
+    await this.badges.recordHiddenTaskProgress(userId, event, amount);
+    if (!(await this.isEnabled())) return;
+    const family = this.familyOf(event);
+    const tasks = await this.loadTasks();
+    const matching = tasks.filter(
+      (t) => this.familyOf(t.type) === family && this.matchesScope(t, context),
+    );
+    if (!matching.length) return;
+
+    const updated = await this.dataSource.transaction(async (manager) => {
+      const progressKey = this.progressKey(userId);
+      const claimKey = this.claimKey(userId);
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `task-progress:${userId}:${this.dayKey()}`,
+      ]);
+      let progressRow = await manager.findOne(AppSetting, {
+        where: { key: progressKey },
+      });
+      const claimRow = await manager.findOne(AppSetting, {
+        where: { key: claimKey },
+      });
+      let progress: Record<string, number> = {};
+      let claimed: string[] = [];
+      try {
+        progress = progressRow?.value ? JSON.parse(progressRow.value) : {};
+      } catch {
+        progress = {};
+      }
+      try {
+        claimed = claimRow?.value ? JSON.parse(claimRow.value) : [];
+      } catch {
+        claimed = [];
+      }
+
+      const changes: Array<{ taskId: string; current: number; target: number }> = [];
+      for (const task of matching) {
+        if (claimed.includes(task.id)) continue;
+        const target = this.targetFor(task.type, task);
+        const current = Number(progress[task.id] || 0);
+        const next = Math.min(target, current + amount);
+        if (next !== current) {
+          progress[task.id] = next;
+          changes.push({ taskId: task.id, current: next, target });
+        }
+      }
+      if (!changes.length) return changes;
+      if (!progressRow) {
+        progressRow = manager.create(AppSetting, {
+          key: progressKey,
+          value: '{}',
+          description: `Daily task progress for ${userId}`,
+        });
+      }
+      progressRow.value = JSON.stringify(progress);
+      await manager.save(progressRow);
+      return changes;
+    });
+
+    if (updated.length) {
+      this.realtime?.emitToUser(userId, 'task:progress', {
+        event,
+        context,
+        changes: updated,
+        at: new Date().toISOString(),
+      });
+    }
+  }
+
+  async listForUser(userId: string, context: TaskProgressContext = {}) {
+    if (!(await this.isEnabled())) return [];
+    const user = await this.users.findOne({ where: { id: userId } });
+    const isFemale = String(user?.gender || '').toLowerCase() === 'female';
+    const isMale = String(user?.gender || '').toLowerCase() === 'male';
+    const isAgencyHost = isFemale ? await this.isActiveAgencyHost(userId) : false;
+    let isNewMale = false;
+    if (isMale && user?.createdAt) {
+      const ageDays =
+        (Date.now() - new Date(user.createdAt).getTime()) / (24 * 60 * 60 * 1000);
+      isNewMale = ageDays <= HOST_NEW_USER_CHAT.newUserDays;
+    }
+    const tasks = (await this.loadTasks()).filter((task) => {
+      if (!this.matchesScope(task, context)) return false;
+      const audience = task.audience || 'all';
+      if (audience === 'host') return isAgencyHost;
+      // Male↔hostess chat tasks are for new male accounts only.
+      if (this.familyOf(task.type) === 'chat') return isNewMale;
+      return true;
+    });
+    const claimed = await this.readClaims(userId);
+    const progress = await this.readProgress(userId);
+    const dailyTasks = tasks.map((t) => {
+      const target = this.targetFor(t.type, t);
+      const current = Math.min(target, Number(progress[t.id] || 0));
+      const done = claimed.includes(t.id);
+      const claimable = !done && current >= target;
+      return {
+        ...t,
+        target,
+        current,
+        claimed: done,
+        claimable,
+        progressLabel: `${current}/${target}`,
+        section: (t.audience || 'all') === 'host' ? 'host' : 'daily',
+        requiresAgency: (t.audience || 'all') === 'host',
+      };
+    });
+    const medalTasks = await this.badges.visibleManualTasks(userId);
+    return [...dailyTasks, ...medalTasks];
+  }
+
+  private matchesScope(task: DailyTask, context: TaskProgressContext) {
+    const scope = task.scope || 'global';
+    if (scope === 'global') return true;
+    if (scope === 'room') {
+      return !!context.roomId && (!task.roomId || task.roomId === context.roomId);
+    }
+    return (
+      !!context.agencyId &&
+      (!task.agencyId || task.agencyId === context.agencyId)
+    );
+  }
+
+  /** Explicit daily check-in (must tap — not auto on open). */
+  async checkIn(userId: string) {
+    await this.assertEnabled();
+    await this.recordProgress(userId, 'checkin', 1);
+    await this.recordProgress(userId, 'host_checkin', 1);
+    return { ok: true, tasks: await this.listForUser(userId) };
+  }
+
+  /**
+   * After a completed AdMob rewarded video (client must show ad first).
+   * Advances daily tasks with type ad_1 / ad_3 / ad_5 (family "ad").
+   */
+  async watchRewardedAd(userId: string) {
+    if (!userId) throw new BadRequestException('مستخدم غير صالح');
+    await this.assertEnabled();
+    await this.recordProgress(userId, 'ad', 1);
+    return { ok: true, tasks: await this.listForUser(userId) };
+  }
+
+  async claim(userId: string, taskId: string) {
+    await this.assertEnabled();
+    const tasks = await this.loadTasks();
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task) throw new BadRequestException('المهمة غير موجودة');
+    if ((task.audience || 'all') === 'host') {
+      if (!(await this.isActiveAgencyHost(userId))) {
+        throw new BadRequestException('يجب أن تكوني مسجّلة بوكالة نشطة لاستلام مهام المضيفة');
+      }
+    }
+    const progress = await this.readProgress(userId);
+    const target = this.targetFor(task.type, task);
+    const current = Number(progress[task.id] || 0);
+    if (current < target) {
+      throw new BadRequestException(
+        `أكمل المهمة أولاً (${current}/${target}) — ادخل غرفة / أرسل هدية / تابع حسب نوع المهمة`,
+      );
+    }
+
+    const day = this.dayKey();
+    const claimRef = `task_claim:${day}:${taskId}`;
+
+    const result = await this.dataSource.transaction(async (manager) => {
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `task-claim:${userId}:${day}:${taskId}`,
+      ]);
+      const existingTx = await manager.findOne(WalletTransaction, {
+        where: {
+          userId,
+          referenceType: 'task_claim',
+          referenceId: claimRef,
+        },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (existingTx) {
+        throw new BadRequestException('تم استلام هذه المهمة مسبقاً اليوم');
+      }
+
+      const claimKey = this.claimKey(userId);
+      let claimRow = await manager.findOne(AppSetting, {
+        where: { key: claimKey },
+        lock: { mode: 'pessimistic_write' },
+      });
+      let claimed: string[] = [];
+      if (claimRow?.value) {
+        try {
+          const parsed = JSON.parse(claimRow.value);
+          claimed = Array.isArray(parsed) ? parsed : [];
+        } catch {
+          claimed = [];
+        }
+      }
+      if (claimed.includes(taskId)) {
+        throw new BadRequestException('تم استلام هذه المهمة مسبقاً اليوم');
+      }
+
+      let wallet = await manager.findOne(Wallet, {
+        where: { userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!wallet) {
+        wallet = manager.create(Wallet, {
+          userId,
+          coins: 0,
+          diamonds: 0,
+          gamePoints: 0,
+        });
+        wallet = await manager.save(wallet);
+        wallet = await manager.findOne(Wallet, {
+          where: { userId },
+          lock: { mode: 'pessimistic_write' },
+        });
+      }
+      if (!wallet) throw new BadRequestException('المحفظة غير موجودة');
+
+      wallet.coins =
+        Number(wallet.coins || 0) +
+        Number(task.rewardPoints || 0) +
+        Number(task.rewardSilver || 0);
+      wallet.gamePoints = 0;
+      const claimDiamonds = 0; // No free cashout diamonds from task claims.
+      await manager.save(wallet);
+
+      // Host peer diamonds disabled (economy safety).
+      const hostDiamonds = 0;
+      const hostPeersPaid: string[] = [];
+      if (hostDiamonds > 0 && this.familyOf(task.type) === 'chat') {
+        const peers = await this.readChatPeers(userId);
+        const alreadyPaid = await this.readChatPeersPaid(userId);
+        for (const peerId of peers) {
+          if (!peerId || peerId === userId || alreadyPaid.includes(peerId)) continue;
+          const ok = await this.creditHostChatDiamonds(manager, {
+            peerId,
+            hostDiamonds,
+            fromUserId: userId,
+            taskId,
+            taskTitle: task.title,
+            day,
+            referenceId: `${claimRef}:${peerId}`,
+          });
+          if (ok) {
+            hostPeersPaid.push(peerId);
+            alreadyPaid.push(peerId);
+          }
+        }
+        if (hostPeersPaid.length) await this.writeChatPeersPaid(userId, alreadyPaid);
+      }
+
+      const xpGain = Math.max(10, Math.floor(task.rewardPoints / 2));
+      const user = await manager.findOne(User, {
+        where: { id: userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      let levelInfo: { level: number; experience: number; xpGain: number } | null = null;
+      if (user) {
+        user.experience = Number(user.experience || 0) + xpGain;
+        let level = 1;
+        for (let i = 0; i < LEVEL_THRESHOLDS.length; i++) {
+          if (Number(user.experience) >= LEVEL_THRESHOLDS[i]) level = i + 1;
+        }
+        user.level = Math.min(level, 50);
+        await manager.save(user);
+        levelInfo = {
+          level: user.level,
+          experience: Number(user.experience),
+          xpGain,
+        };
+      }
+
+      claimed.push(taskId);
+      if (!claimRow) {
+        claimRow = manager.create(AppSetting, {
+          key: claimKey,
+          value: '[]',
+          description: `Daily task claims for ${userId}`,
+        });
+      }
+      claimRow.value = JSON.stringify(claimed);
+      await manager.save(claimRow);
+
+      await manager.save(
+        manager.create(WalletTransaction, {
+          userId,
+          type: TransactionType.LUCKY_REWARD,
+          currency: CurrencyType.COINS,
+          amount: Number(task.rewardPoints || 0) + Number(task.rewardSilver || 0),
+          balanceAfter: Number(wallet.coins || 0),
+          referenceType: 'task_claim',
+          referenceId: claimRef,
+          description: `Task claim ${task.title}`,
+          metadata: {
+            taskId,
+            rewardCoins:
+              Number(task.rewardPoints || 0) + Number(task.rewardSilver || 0),
+            rewardPoints: task.rewardPoints,
+            rewardSilver: task.rewardSilver,
+            rewardDiamonds: claimDiamonds,
+            rewardHostDiamonds: hostDiamonds,
+            hostPeersPaid,
+            day,
+          },
+        }),
+      );
+
+      return {
+        claimed: true,
+        task,
+        wallet,
+        level: levelInfo,
+        hostPeersPaid,
+        message: 'تم استلام المكافأة',
+      };
+    });
+
+    const cosmeticCode = String(task.rewardCosmeticCode || '').trim();
+    if (cosmeticCode && this.cosmetics) {
+      try {
+        await this.cosmetics.grantTemporary(
+          userId,
+          cosmeticCode,
+          Number(task.rewardCosmeticDays) || 2,
+        );
+      } catch {
+        /* best-effort */
+      }
+    }
+    const vipLevel = Math.max(0, Math.floor(Number(task.rewardVipLevel) || 0));
+    if (vipLevel > 0 && this.vip) {
+      try {
+        await this.vip.grantTemporaryVip(
+          userId,
+          vipLevel,
+          Number(task.rewardVipDays) || 2,
+        );
+      } catch {
+        /* best-effort */
+      }
+    }
+    return result;
+  }
+
+  private chatPeersKey(userId: string) {
+    return `chat_task_peers_${userId}_${this.dayKey()}`;
+  }
+
+  private chatPeersPaidKey(userId: string) {
+    return `chat_task_paid_${userId}_${this.dayKey()}`;
+  }
+
+  private chatSessionKey(conversationId: string) {
+    return `chat_task_session_${conversationId}_${this.dayKey()}`;
+  }
+
+  async readChatPeers(userId: string): Promise<string[]> {
+    const row = await this.settings.findOne({ where: { key: this.chatPeersKey(userId) } });
+    if (!row?.value) return [];
+    try {
+      const parsed = JSON.parse(row.value);
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private async writeChatPeers(userId: string, peers: string[]) {
+    const key = this.chatPeersKey(userId);
+    let row = await this.settings.findOne({ where: { key } });
+    if (!row) row = this.settings.create({ key, value: '[]' });
+    row.value = JSON.stringify(peers);
+    await this.settings.save(row);
+  }
+
+  async readChatPeersPaid(userId: string): Promise<string[]> {
+    const row = await this.settings.findOne({ where: { key: this.chatPeersPaidKey(userId) } });
+    if (!row?.value) return [];
+    try {
+      const parsed = JSON.parse(row.value);
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private async writeChatPeersPaid(userId: string, peers: string[]) {
+    const key = this.chatPeersPaidKey(userId);
+    let row = await this.settings.findOne({ where: { key } });
+    if (!row) row = this.settings.create({ key, value: '[]' });
+    row.value = JSON.stringify(peers);
+    await this.settings.save(row);
+  }
+
+  private async creditHostChatDiamonds(
+    manager: EntityManager,
+    opts: {
+      peerId: string;
+      hostDiamonds: number;
+      fromUserId: string;
+      taskId: string;
+      taskTitle: string;
+      day: string;
+      referenceId: string;
+    },
+  ): Promise<boolean> {
+    const { peerId, hostDiamonds, fromUserId, taskId, taskTitle, day, referenceId } = opts;
+    if (!peerId || peerId === fromUserId || hostDiamonds <= 0) return false;
+    let hostWallet = await manager.findOne(Wallet, {
+      where: { userId: peerId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!hostWallet) {
+      hostWallet = manager.create(Wallet, {
+        userId: peerId,
+        coins: 0,
+        diamonds: 0,
+        gamePoints: 0,
+      });
+      hostWallet = await manager.save(hostWallet);
+      hostWallet = await manager.findOne(Wallet, {
+        where: { userId: peerId },
+        lock: { mode: 'pessimistic_write' },
+      });
+    }
+    if (!hostWallet) return false;
+    hostWallet.diamonds = Number(hostWallet.diamonds || 0) + hostDiamonds;
+    await manager.save(hostWallet);
+    await manager.save(
+      manager.create(WalletTransaction, {
+        userId: peerId,
+        type: TransactionType.LUCKY_REWARD,
+        currency: CurrencyType.DIAMONDS,
+        amount: hostDiamonds,
+        balanceAfter: Number(hostWallet.diamonds || 0),
+        referenceType: 'task_host_chat',
+        referenceId,
+        description: `مكافأة محادثة مع مستخدم جديد — ${taskTitle}`,
+        metadata: { taskId, fromUserId, day },
+      }),
+    );
+    this.realtime?.emitToUser(peerId, 'wallet:updated', {
+      diamonds: Number(hostWallet.diamonds || 0),
+      reason: 'task_host_chat',
+    });
+    return true;
+  }
+
+  /**
+   * Track male↔female DM for daily chat tasks.
+   * Counts one round per agency-hostess peer/day when both sides exchange messages
+   * (5–10 total) within a 3-minute window. Eligible: newly registered males only.
+   * Chat-task claims stay points/silver; room-invite dwell grants 40◆ (agency hosts).
+   */
+  async trackChatForTasks(params: {
+    conversationId: string;
+    senderId: string;
+    peerId: string;
+    senderGender?: string | null;
+    peerGender?: string | null;
+    senderCreatedAt?: Date | string | null;
+  }) {
+    const { conversationId, senderId, peerId } = params;
+    if (!conversationId || !senderId || !peerId || senderId === peerId) return;
+    if (!(await this.isEnabled())) return;
+
+    const sg = String(params.senderGender || '').toLowerCase();
+    const pg = String(params.peerGender || '').toLowerCase();
+    let maleId: string | null = null;
+    let femaleId: string | null = null;
+    let maleCreatedAt = params.senderCreatedAt;
+    if (sg === 'male' && pg === 'female') {
+      maleId = senderId;
+      femaleId = peerId;
+      maleCreatedAt = params.senderCreatedAt;
+    } else if (sg === 'female' && pg === 'male') {
+      maleId = peerId;
+      femaleId = senderId;
+      maleCreatedAt = null;
+    } else {
+      return;
+    }
+
+    if (!(await this.isActiveAgencyHost(femaleId!))) return;
+
+    const tasks = (await this.loadTasks()).filter((t) => this.familyOf(t.type) === 'chat');
+    if (!tasks.length) return;
+    const maxWindowSec = Math.max(
+      60,
+      ...tasks.map((t) =>
+        Number(t.minConversationSeconds || HOST_NEW_USER_CHAT.maxWindowSeconds),
+      ),
+      HOST_NEW_USER_CHAT.maxWindowSeconds,
+    );
+    const minMessages = HOST_NEW_USER_CHAT.minMessages;
+    const newUserDays = Math.max(
+      1,
+      ...tasks.map((t) => Number(t.newUserDays || HOST_NEW_USER_CHAT.newUserDays)),
+      HOST_NEW_USER_CHAT.newUserDays,
+    );
+
+    if (!maleCreatedAt) {
+      const male = await this.users.findOne({ where: { id: maleId! } });
+      maleCreatedAt = male?.createdAt || null;
+    }
+    if (!maleCreatedAt) return;
+    const createdMs = new Date(maleCreatedAt).getTime();
+    if (!Number.isFinite(createdMs)) return;
+    const ageDays = (Date.now() - createdMs) / (24 * 60 * 60 * 1000);
+    if (ageDays > newUserDays) return;
+
+    const sessionKey = this.chatSessionKey(conversationId);
+    let row = await this.settings.findOne({ where: { key: sessionKey } });
+    let session: {
+      startedAt: number;
+      maleSent: boolean;
+      femaleSent: boolean;
+      maleMsgCount: number;
+      femaleMsgCount: number;
+      messageCount: number;
+      completed?: boolean;
+      expired?: boolean;
+      maleId: string;
+      femaleId: string;
+    } = {
+      startedAt: Date.now(),
+      maleSent: false,
+      femaleSent: false,
+      maleMsgCount: 0,
+      femaleMsgCount: 0,
+      messageCount: 0,
+      maleId: maleId!,
+      femaleId: femaleId!,
+    };
+    if (row?.value) {
+      try {
+        session = { ...session, ...JSON.parse(row.value) };
+      } catch {
+        /* keep default */
+      }
+    }
+    if (session.completed || session.expired) return;
+
+    if (!session.startedAt) session.startedAt = Date.now();
+    const elapsedSec = Math.floor((Date.now() - Number(session.startedAt)) / 1000);
+    if (elapsedSec > maxWindowSec) {
+      session.expired = true;
+      if (!row) row = this.settings.create({ key: sessionKey, value: '{}' });
+      row.value = JSON.stringify(session);
+      await this.settings.save(row);
+      return;
+    }
+
+    if (senderId === maleId) {
+      session.maleSent = true;
+      session.maleMsgCount = Math.min(
+        HOST_NEW_USER_CHAT.maxMessages,
+        Number(session.maleMsgCount || 0) + 1,
+      );
+    }
+    if (senderId === femaleId) {
+      session.femaleSent = true;
+      session.femaleMsgCount = Math.min(
+        HOST_NEW_USER_CHAT.maxMessages,
+        Number(session.femaleMsgCount || 0) + 1,
+      );
+    }
+    session.messageCount = Math.min(
+      HOST_NEW_USER_CHAT.maxMessages,
+      Number(session.maleMsgCount || 0) + Number(session.femaleMsgCount || 0),
+    );
+
+    // Both sides must exchange messages; total 5–10 within the 3-minute window.
+    const ready =
+      session.maleSent &&
+      session.femaleSent &&
+      Number(session.maleMsgCount || 0) >= 1 &&
+      Number(session.femaleMsgCount || 0) >= 1 &&
+      session.messageCount >= minMessages &&
+      session.messageCount <= HOST_NEW_USER_CHAT.maxMessages &&
+      elapsedSec <= maxWindowSec;
+
+    if (!row) row = this.settings.create({ key: sessionKey, value: '{}' });
+    if (ready) {
+      session.completed = true;
+      row.value = JSON.stringify(session);
+      await this.settings.save(row);
+
+      const peers = await this.readChatPeers(maleId!);
+      if (!peers.includes(femaleId!)) {
+        peers.push(femaleId!);
+        await this.writeChatPeers(maleId!, peers);
+        await this.recordProgress(maleId!, 'chat', 1);
+        if (femaleId) {
+          await this.recordProgress(femaleId, 'host_chat', 1);
+        }
+      }
+      return;
+    }
+
+    row.value = JSON.stringify(session);
+    await this.settings.save(row);
+  }
+
+  private roomInviteKey(hostId: string, guestId: string) {
+    return `host_room_invite_${hostId}_${guestId}_${this.dayKey()}`;
+  }
+
+  private roomInviteCountKey(hostId: string) {
+    return `host_room_invite_count_${hostId}_${this.dayKey()}`;
+  }
+
+  private roomDwellKey(roomId: string, hostId: string, guestId: string) {
+    return `host_room_dwell_${roomId}_${hostId}_${guestId}_${this.dayKey()}`;
+  }
+
+  /**
+   * Agency hostess invites a new male into her room for the 40◆ dwell reward.
+   */
+  async inviteGuestForRoomReward(params: {
+    roomId: string;
+    hostId: string;
+    guestId: string;
+    guestAlreadyInRoom?: boolean;
+  }) {
+    await this.assertEnabled();
+    const { roomId, hostId, guestId } = params;
+    if (!roomId || !hostId || !guestId || hostId === guestId) {
+      throw new BadRequestException('دعوة غير صالحة');
+    }
+    if (!(await this.isActiveAgencyHost(hostId))) {
+      throw new BadRequestException('يجب أن تكوني مسجّلة بوكالة نشطة');
+    }
+    const guest = await this.users.findOne({ where: { id: guestId } });
+    if (!guest || String(guest.gender || '').toLowerCase() !== 'male') {
+      throw new BadRequestException('المهمة مع حسابات الذكور الجدد فقط');
+    }
+    const ageDays =
+      (Date.now() - new Date(guest.createdAt).getTime()) / (24 * 60 * 60 * 1000);
+    if (ageDays > HOST_NEW_USER_CHAT.newUserDays) {
+      throw new BadRequestException('المستخدم ليس ضمن فترة المستخدمين الجدد');
+    }
+
+    const inviteKey = this.roomInviteKey(hostId, guestId);
+    let inviteRow = await this.settings.findOne({ where: { key: inviteKey } });
+    let invite: {
+      roomId: string;
+      hostId: string;
+      guestId: string;
+      rewarded?: boolean;
+      invitedAt: number;
+    } = {
+      roomId,
+      hostId,
+      guestId,
+      invitedAt: Date.now(),
+    };
+    if (inviteRow?.value) {
+      try {
+        invite = { ...invite, ...JSON.parse(inviteRow.value) };
+      } catch {
+        /* keep */
+      }
+    }
+    if (invite.rewarded) {
+      throw new BadRequestException('تم استلام مكافأة هذا المستخدم اليوم — غداً مجدداً');
+    }
+    invite.roomId = roomId;
+    invite.hostId = hostId;
+    invite.guestId = guestId;
+    invite.invitedAt = Date.now();
+    if (!inviteRow) inviteRow = this.settings.create({ key: inviteKey, value: '{}' });
+    inviteRow.value = JSON.stringify(invite);
+    await this.settings.save(inviteRow);
+
+    this.realtime?.emitToUser(guestId, 'room:event', {
+      roomId,
+      event: 'room:task_invited',
+      payload: {
+        roomId,
+        hostId,
+        guestId,
+        rewardDiamonds: HOST_ROOM_INVITE_REWARD.diamonds,
+        dwellSeconds: HOST_ROOM_INVITE_REWARD.dwellSeconds,
+      },
+      at: new Date().toISOString(),
+    });
+
+    if (params.guestAlreadyInRoom) {
+      await this.onGuestJoinedForInviteReward({ roomId, hostId, guestId });
+      setTimeout(() => {
+        void this.tryCompleteRoomInviteReward({
+          roomId,
+          hostId,
+          guestId,
+        }).catch(() => undefined);
+      }, (HOST_ROOM_INVITE_REWARD.dwellSeconds + 2) * 1000);
+    }
+
+    return {
+      invited: true,
+      roomId,
+      guestId,
+      rewardDiamonds: HOST_ROOM_INVITE_REWARD.diamonds,
+      dwellSeconds: HOST_ROOM_INVITE_REWARD.dwellSeconds,
+      message:
+        HOST_ROOM_INVITE_REWARD.diamonds > 0
+          ? `ادعيت المستخدم — عند بقائه ${HOST_ROOM_INVITE_REWARD.dwellSeconds} ثانية تحصلين على ${HOST_ROOM_INVITE_REWARD.diamonds} ماسة`
+          : `ادعيت المستخدم — عند بقائه ${HOST_ROOM_INVITE_REWARD.dwellSeconds} ثانية تُحتسب الدعوة للمهام`,
+    };
+  }
+
+  /** Start/refresh dwell timer when invited guest joins host room. */
+  async onGuestJoinedForInviteReward(params: {
+    roomId: string;
+    hostId: string;
+    guestId: string;
+  }) {
+    if (!(await this.isEnabled())) return null;
+    const { roomId, hostId, guestId } = params;
+    if (!roomId || !hostId || !guestId || hostId === guestId) return null;
+    const inviteKey = this.roomInviteKey(hostId, guestId);
+    const inviteRow = await this.settings.findOne({ where: { key: inviteKey } });
+    if (!inviteRow?.value) return null;
+    let invite: { roomId?: string; rewarded?: boolean };
+    try {
+      invite = JSON.parse(inviteRow.value);
+    } catch {
+      return null;
+    }
+    if (invite.rewarded) return null;
+    if (invite.roomId && invite.roomId !== roomId) return null;
+
+    const dwellKey = this.roomDwellKey(roomId, hostId, guestId);
+    let dwellRow = await this.settings.findOne({ where: { key: dwellKey } });
+    const dwell = {
+      roomId,
+      hostId,
+      guestId,
+      joinedAt: Date.now(),
+      completed: false,
+    };
+    if (!dwellRow) dwellRow = this.settings.create({ key: dwellKey, value: '{}' });
+    else {
+      try {
+        const prev = JSON.parse(dwellRow.value);
+        if (prev?.completed) return null;
+      } catch {
+        /* reset */
+      }
+    }
+    dwellRow.value = JSON.stringify(dwell);
+    await this.settings.save(dwellRow);
+    return dwell;
+  }
+
+  /**
+   * Called periodically or on leave: if guest stayed ≥ dwellSeconds (≤2min) credit 40◆.
+   */
+  async tryCompleteRoomInviteReward(params: {
+    roomId: string;
+    hostId: string;
+    guestId: string;
+    forceCheck?: boolean;
+  }) {
+    if (!(await this.isEnabled())) return { rewarded: false };
+    const { roomId, hostId, guestId } = params;
+    if (!roomId || !hostId || !guestId) return { rewarded: false };
+    const dwellKey = this.roomDwellKey(roomId, hostId, guestId);
+    const dwellRow = await this.settings.findOne({ where: { key: dwellKey } });
+    if (!dwellRow?.value) return { rewarded: false };
+    let dwell: {
+      joinedAt: number;
+      completed?: boolean;
+      hostId: string;
+      guestId: string;
+    };
+    try {
+      dwell = JSON.parse(dwellRow.value);
+    } catch {
+      return { rewarded: false };
+    }
+    if (dwell.completed) return { rewarded: false };
+
+    const elapsed = Math.floor((Date.now() - Number(dwell.joinedAt)) / 1000);
+    const need = HOST_ROOM_INVITE_REWARD.dwellSeconds;
+    if (elapsed < need) {
+      return { rewarded: false, elapsedSec: elapsed, needSec: need };
+    }
+    // Cap: reward only if completed within 2 minutes + small grace (already joinedAt based).
+    if (elapsed > need + 30 && !params.forceCheck) {
+      // Still allow if they stayed longer — requirement is "up to 2 min" meaning
+      // they don't need more than 2 min; staying longer still counts once.
+    }
+
+    const inviteKey = this.roomInviteKey(hostId, guestId);
+    const countKey = this.roomInviteCountKey(hostId);
+    const day = this.dayKey();
+    const referenceId = `host_room_invite:${day}:${hostId}:${guestId}`;
+
+    const result = await this.dataSource.transaction(async (manager) => {
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `host-room-invite:${hostId}:${guestId}:${day}`,
+      ]);
+      const existingTx = await manager.findOne(WalletTransaction, {
+        where: {
+          userId: hostId,
+          referenceType: 'host_room_invite',
+          referenceId,
+        },
+      });
+      if (existingTx) return { rewarded: false as const, reason: 'already' };
+
+      let countRow = await manager.findOne(AppSetting, {
+        where: { key: countKey },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const count = Math.max(0, Number(countRow?.value || 0));
+      if (count >= HOST_ROOM_INVITE_REWARD.maxRewardsPerHostPerDay) {
+        return { rewarded: false as const, reason: 'daily_cap' };
+      }
+
+      if (!(await this.isActiveAgencyHost(hostId))) {
+        return { rewarded: false as const, reason: 'not_agency' };
+      }
+
+      let wallet = await manager.findOne(Wallet, {
+        where: { userId: hostId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!wallet) {
+        wallet = await manager.save(
+          manager.create(Wallet, {
+            userId: hostId,
+            coins: 0,
+            diamonds: 0,
+            traderDiamonds: 0,
+            gamePoints: 0,
+          }),
+        );
+        wallet = await manager.findOne(Wallet, {
+          where: { userId: hostId },
+          lock: { mode: 'pessimistic_write' },
+        });
+      }
+      if (!wallet) return { rewarded: false as const, reason: 'wallet' };
+
+      const diamonds = Math.max(0, Number(HOST_ROOM_INVITE_REWARD.diamonds) || 0);
+      // Platform safety: no free cashout diamonds from room invites when ratio is zeroed.
+      if (diamonds > 0) {
+        wallet.diamonds = Number(wallet.diamonds || 0) + diamonds;
+        await manager.save(wallet);
+        await manager.save(
+          manager.create(WalletTransaction, {
+            userId: hostId,
+            type: TransactionType.LUCKY_REWARD,
+            currency: CurrencyType.DIAMONDS,
+            amount: diamonds,
+            balanceAfter: Number(wallet.diamonds || 0),
+            referenceType: 'host_room_invite',
+            referenceId,
+            description: `مكافأة دعوة مستخدم جديد للغرفة (${diamonds} ماسة)`,
+            metadata: { roomId, guestId, day, dwellSeconds: need, diamonds },
+          }),
+        );
+      }
+
+      if (!countRow) {
+        countRow = manager.create(AppSetting, {
+          key: countKey,
+          value: '0',
+          description: `Host room invite rewards ${hostId}`,
+        });
+      }
+      countRow.value = String(count + 1);
+      await manager.save(countRow);
+
+      let inviteRow = await manager.findOne(AppSetting, { where: { key: inviteKey } });
+      if (inviteRow) {
+        try {
+          const inv = JSON.parse(inviteRow.value || '{}');
+          inv.rewarded = true;
+          inviteRow.value = JSON.stringify(inv);
+          await manager.save(inviteRow);
+        } catch {
+          /* ignore */
+        }
+      }
+
+      const dwellLocked = await manager.findOne(AppSetting, {
+        where: { key: dwellKey },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (dwellLocked) {
+        dwell.completed = true;
+        dwellLocked.value = JSON.stringify(dwell);
+        await manager.save(dwellLocked);
+      }
+
+      return {
+        rewarded: true as const,
+        diamonds,
+        walletDiamonds: Number(wallet.diamonds),
+      };
+    });
+
+    if (result.rewarded) {
+      await this.recordProgress(hostId, 'host_invite', 1);
+      if (Number(result.diamonds || 0) > 0) {
+        this.realtime?.emitToUser(hostId, 'wallet:updated', {
+          diamonds: result.walletDiamonds,
+          reason: 'host_room_invite',
+          amount: result.diamonds,
+        });
+      }
+      this.realtime?.emitToUser(hostId, 'task:progress', {
+        event: 'host_invite',
+        diamonds: result.diamonds,
+        at: new Date().toISOString(),
+      });
+    }
+    return result;
+  }
+
+  /** Resolve active room host for invite dwell (owner or activeHost). */
+  async maybeTrackRoomJoinForInvite(params: {
+    roomId: string;
+    guestId: string;
+    roomHostId?: string | null;
+    activeHostId?: string | null;
+  }) {
+    if (!(await this.isEnabled())) return;
+    const hostId = params.activeHostId || params.roomHostId;
+    if (!hostId || hostId === params.guestId) return;
+    await this.onGuestJoinedForInviteReward({
+      roomId: params.roomId,
+      hostId,
+      guestId: params.guestId,
+    });
+  }
+
+  async maybeCompleteInviteOnLeave(params: {
+    roomId: string;
+    guestId: string;
+    roomHostId?: string | null;
+    activeHostId?: string | null;
+  }) {
+    if (!(await this.isEnabled())) return;
+    const hostIds = Array.from(
+      new Set([params.activeHostId, params.roomHostId].filter(Boolean) as string[]),
+    );
+    for (const hostId of hostIds) {
+      if (hostId === params.guestId) continue;
+      await this.tryCompleteRoomInviteReward({
+        roomId: params.roomId,
+        hostId,
+        guestId: params.guestId,
+        forceCheck: true,
+      });
+    }
+  }
+}
+)::date < CURRENT_DATE - 14
+          ORDER BY "updatedAt" ASC
+          LIMIT 2000
+          FOR UPDATE SKIP LOCKED
+        )
+        DELETE FROM "jeho_own"."app_settings" AS target
+        USING expired_rows
+        WHERE target.ctid = expired_rows.ctid
+        RETURNING 1
+      `);
+      this.lastDailyTaskStatePruneAt = now;
+      if (Array.isArray(rows) && rows.length > 0) {
+        console.info(`[JEHO task retention] Removed ${rows.length} expired daily task-state rows.`);
+      }
+    } catch (error) {
+      // Retention must never block task progress or reward claims.
+      console.warn('[JEHO task retention] Cleanup pass failed:', error);
+    }
+  }
+
   private async readClaims(userId: string): Promise<string[]> {
     const row = await this.settings.findOne({ where: { key: this.claimKey(userId) } });
     if (!row?.value) return [];
