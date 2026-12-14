@@ -1,5 +1,7 @@
 import { QueryRunner } from 'typeorm';
 
+const RANKING_DUPLICATE_REPAIR_BATCH_SIZE = 500;
+
 /**
  * Ranking snapshots are rebuildable cache rows, not financial history.
  * Keep one row per period/category/key/target so refreshing a board updates
@@ -20,9 +22,9 @@ export async function ensureRankingSnapshotStorage(runner: QueryRunner): Promise
       ADD COLUMN IF NOT EXISTS "updatedAt" timestamptz NOT NULL DEFAULT now()
   `);
 
-  // The central schema bootstrap retries every 30 seconds when any additive
-  // step fails. Do not repeat a full self-join over the cache on every restart
-  // after its unique index has already been created successfully.
+  // Do not run a table-wide self-join DELETE during API startup. Older builds
+  // could leave duplicate cache keys; repair only a small, deterministic batch
+  // per maintenance pass so WAL growth, row locks and startup work stay bounded.
   const [indexState] = await runner.query(`
     SELECT EXISTS (
       SELECT 1
@@ -38,9 +40,6 @@ export async function ensureRankingSnapshotStorage(runner: QueryRunner): Promise
   `);
 
   if (indexState?.index_ready !== true) {
-    // Historical versions could create duplicate cache rows during concurrent
-    // refreshes. Check first so a clean/new database does not run a needless
-    // self-join. Preserve the newest row for each cache key before uniqueness.
     const [duplicateState] = await runner.query(`
       SELECT EXISTS (
         SELECT 1
@@ -51,18 +50,45 @@ export async function ensureRankingSnapshotStorage(runner: QueryRunner): Promise
     `);
 
     if (duplicateState?.has_duplicates === true) {
-      await runner.query(`
-        DELETE FROM "jeho_own"."ranking_snapshots" older
-        USING "jeho_own"."ranking_snapshots" newer
-        WHERE older.period = newer.period
-          AND older.category = newer.category
-          AND older."periodKey" = newer."periodKey"
-          AND older."targetId" = newer."targetId"
-          AND (
-            older."createdAt" < newer."createdAt"
-            OR (older."createdAt" = newer."createdAt" AND older.id::text < newer.id::text)
-          )
+      const removed = await runner.query(`
+        WITH ranked_duplicates AS (
+          SELECT id
+          FROM (
+            SELECT id,
+              ROW_NUMBER() OVER (
+                PARTITION BY period, category, "periodKey", "targetId"
+                ORDER BY "createdAt" DESC, id DESC
+              ) AS duplicate_rank
+            FROM "jeho_own"."ranking_snapshots"
+          ) ranked
+          WHERE duplicate_rank > 1
+          ORDER BY id
+          LIMIT ${RANKING_DUPLICATE_REPAIR_BATCH_SIZE}
+        )
+        DELETE FROM "jeho_own"."ranking_snapshots" target
+        USING ranked_duplicates
+        WHERE target.id = ranked_duplicates.id
+        RETURNING target.id
       `);
+
+      const removedCount = Array.isArray(removed) ? removed.length : 0;
+      const [remainingState] = await runner.query(`
+        SELECT EXISTS (
+          SELECT 1
+          FROM "jeho_own"."ranking_snapshots"
+          GROUP BY period, category, "periodKey", "targetId"
+          HAVING COUNT(*) > 1
+        ) AS has_duplicates
+      `);
+
+      if (remainingState?.has_duplicates === true) {
+        throw new Error(
+          `Ranking cache duplicate repair removed ${removedCount} rows (batch limit ${RANKING_DUPLICATE_REPAIR_BATCH_SIZE}); remaining duplicates are deferred to the next guarded maintenance pass.`,
+        );
+      }
+      console.warn(
+        `[RankingSnapshotBootstrap] Removed ${removedCount} duplicate rebuildable cache rows in a bounded batch.`,
+      );
     }
 
     await runner.query(`
