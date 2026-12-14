@@ -327,11 +327,20 @@ export class UploadsService implements OnModuleInit {
         'x-upsert': 'true',
       });
       const fileBuffer = readFileSync(storedPath);
-      const upload = await this.storageFetch(this.storageObjectUrl(storedName), {
-        method: 'POST',
-        headers: uploadHeaders,
-        body: fileBuffer,
-      });
+      let upload: Response;
+      try {
+        upload = await this.storageFetch(this.storageObjectUrl(storedName), {
+          method: 'POST',
+          headers: uploadHeaders,
+          body: fileBuffer,
+        });
+      } catch (error) {
+        // A network error/timeout happens before an HTTP response exists.
+        // Remove the Multer temporary file as well; otherwise repeated failed
+        // uploads can steadily consume the container's writable volume.
+        if (existsSync(storedPath)) unlinkSync(storedPath);
+        throw error;
+      }
       if (!upload.ok) {
         const detail = await this.safeResponseText(upload);
         console.error(
@@ -406,7 +415,29 @@ export class UploadsService implements OnModuleInit {
       url: string;
       path: string;
     }> = [];
-    for (const f of files || []) out.push(await this.processUploaded(f as Express.Multer.File, userId));
+    const batch = files || [];
+    for (let index = 0; index < batch.length; index += 1) {
+      try {
+        out.push(await this.processUploaded(batch[index] as Express.Multer.File, userId));
+      } catch (error) {
+        // Multer writes every file before this method starts. If one file fails,
+        // later files in the same request would otherwise remain orphaned because
+        // the loop exits early. Clean only the failed and not-yet-processed files;
+        // already accepted uploads are left untouched.
+        for (let pending = index; pending < batch.length; pending += 1) {
+          const tempPath = batch[pending]?.path;
+          if (!tempPath) continue;
+          try {
+            if (existsSync(tempPath)) unlinkSync(tempPath);
+          } catch (cleanupError) {
+            this.logger.warn(
+              `Failed to remove unprocessed upload temp file: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`,
+            );
+          }
+        }
+        throw error;
+      }
+    }
     return out;
   }
 
