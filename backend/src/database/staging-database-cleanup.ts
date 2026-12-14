@@ -48,40 +48,10 @@ async function deleteExpiredInBatches(
   return totalDeleted;
 }
 
-/**
- * Daily task state is stored as app_settings keys:
- * task_claims_<user UUID>_<UTC date> and task_progress_<user UUID>_<UTC date>.
- * These values are disposable after the task day; keep a 14-day grace window.
- * Match the complete generated key shape so ordinary settings are untouched.
- */
-async function deleteExpiredDailyTaskStateInBatches(runner: QueryRunner): Promise<number> {
-  let totalDeleted = 0;
-  for (let batch = 0; batch < MAX_BATCHES_PER_TABLE; batch += 1) {
-    const rows = await runner.query(`
-      WITH expired_rows AS (
-        SELECT ctid
-        FROM "jeho_own"."app_settings"
-        WHERE "key" ~ '^task_(claims|progress)_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-          AND substring("key" FROM '([0-9]{4}-[0-9]{2}-[0-9]{2})$')::date < CURRENT_DATE - 14
-        ORDER BY "updatedAt" ASC
-        LIMIT ${BATCH_SIZE}
-      )
-      DELETE FROM "jeho_own"."app_settings" AS target
-      USING expired_rows
-      WHERE target.ctid = expired_rows.ctid
-      RETURNING 1
-    `);
-    const deleted = Array.isArray(rows) ? rows.length : 0;
-    totalDeleted += deleted;
-    if (deleted < BATCH_SIZE) break;
-  }
-  return totalDeleted;
-}
-
 export interface StagingDatabaseCleanupResult {
   status: 'skipped' | 'disabled' | 'completed' | 'partial' | 'failed';
   database?: string;
-  deleted: { otp: number; roomSeatSignals: number; dailyTaskState: number };
+  deleted: { otp: number; roomSeatSignals: number };
   databaseBytes?: number;
   budgetBytes?: number;
   usagePercent?: number | null;
@@ -96,7 +66,6 @@ export async function runStagingDatabaseCleanup(
   let lockAcquired = false;
   let otpDeleted = 0;
   let signalsDeleted = 0;
-  let taskStateDeleted = 0;
   let databaseBytes = 0;
   let budgetBytes = Math.max(0, Number(process.env.JEHO_DATABASE_SIZE_BUDGET_BYTES || 0));
   let usagePercent: number | null = null;
@@ -111,7 +80,7 @@ export async function runStagingDatabaseCleanup(
     if (database?.database_name !== STAGING_DATABASE_NAME) {
       const reason = `Connected database is "${database?.database_name || 'unknown'}", not "${STAGING_DATABASE_NAME}".`;
       console.log(`[JEHO DB cleanup] Skipped: ${reason}`);
-      return { status: 'skipped', database: database?.database_name, deleted: { otp: 0, roomSeatSignals: 0, dailyTaskState: 0 }, reason };
+      return { status: 'skipped', database: database?.database_name, deleted: { otp: 0, roomSeatSignals: 0 }, reason };
     }
 
     const lockRows = await runner.query(
@@ -122,7 +91,7 @@ export async function runStagingDatabaseCleanup(
     if (!lockAcquired) {
       const reason = 'Another instance owns the cleanup advisory lock.';
       console.log(`[JEHO DB cleanup] Skipped: ${reason}`);
-      return { status: 'skipped', database: database?.database_name, deleted: { otp: 0, roomSeatSignals: 0, dailyTaskState: 0 }, reason };
+      return { status: 'skipped', database: database?.database_name, deleted: { otp: 0, roomSeatSignals: 0 }, reason };
     }
 
     await runner.query("SET statement_timeout = '20s'");
@@ -243,7 +212,7 @@ export async function runStagingDatabaseCleanup(
     if (!cleanupEnabled || !backupVerified) {
       const reason = 'Deletion is disabled unless both JEHO_DB_CLEANUP_ENABLED=true and JEHO_DB_CLEANUP_BACKUP_VERIFIED=true are explicitly set on staging after a restorable backup has been verified.';
       console.log(`[JEHO DB cleanup] Diagnostics completed; ${reason}`);
-      return { status: 'disabled', database: database?.database_name, deleted: { otp: 0, roomSeatSignals: 0, dailyTaskState: 0 }, databaseBytes, budgetBytes, usagePercent, alertLevel, reason };
+      return { status: 'disabled', database: database?.database_name, deleted: { otp: 0, roomSeatSignals: 0 }, databaseBytes, budgetBytes, usagePercent, alertLevel, reason };
     }
 
     const [tables] = await runner.query(`
@@ -259,13 +228,7 @@ export async function runStagingDatabaseCleanup(
           WHERE table_schema = 'jeho_own'
             AND table_name = 'room_seat_signals'
             AND column_name = 'expiresAt'
-        ) AS room_seat_signals_ready,
-        EXISTS (
-          SELECT 1 FROM information_schema.columns
-          WHERE table_schema = 'jeho_own'
-            AND table_name = 'app_settings'
-            AND column_name = 'key'
-        ) AS app_settings_ready
+        ) AS room_seat_signals_ready
     `);
 
     if (tables?.otp_codes_ready === true) {
@@ -284,9 +247,6 @@ export async function runStagingDatabaseCleanup(
         "INTERVAL '1 day'",
       );
     }
-    if (tables?.app_settings_ready === true) {
-      taskStateDeleted = await deleteExpiredDailyTaskStateInBatches(runner);
-    }
 
     if (otpDeleted > 0) {
       await runner.query('VACUUM (ANALYZE) "jeho_own"."otp_codes"');
@@ -294,26 +254,23 @@ export async function runStagingDatabaseCleanup(
     if (signalsDeleted > 0) {
       await runner.query('VACUUM (ANALYZE) "jeho_own"."room_seat_signals"');
     }
-    if (taskStateDeleted > 0) {
-      await runner.query('VACUUM (ANALYZE) "jeho_own"."app_settings"');
-    }
 
     console.log(
-      `[JEHO DB cleanup] Staging pass complete. Expired OTP rows removed: ${otpDeleted}; expired room-seat signals removed: ${signalsDeleted}; expired daily task state rows removed: ${taskStateDeleted}. VACUUM/ANALYZE runs only on tables changed in this pass.`,
+      `[JEHO DB cleanup] Staging pass complete. Expired OTP rows removed: ${otpDeleted}; expired room-seat signals removed: ${signalsDeleted}. VACUUM/ANALYZE runs only on tables changed in this pass.`,
     );
     return {
       status: 'completed',
       database: database.database_name,
-      deleted: { otp: otpDeleted, roomSeatSignals: signalsDeleted, dailyTaskState: taskStateDeleted },
+      deleted: { otp: otpDeleted, roomSeatSignals: signalsDeleted },
       databaseBytes, budgetBytes, usagePercent, alertLevel,
     };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    const status = otpDeleted > 0 || signalsDeleted > 0 || taskStateDeleted > 0 ? 'partial' : 'failed';
+    const status = otpDeleted > 0 || signalsDeleted > 0 ? 'partial' : 'failed';
     console.error('[JEHO DB cleanup] Staging cleanup pass failed safely:', JSON.stringify({
-      status, reason, deleted: { otp: otpDeleted, roomSeatSignals: signalsDeleted, dailyTaskState: taskStateDeleted },
+      status, reason, deleted: { otp: otpDeleted, roomSeatSignals: signalsDeleted },
     }));
-    return { status, deleted: { otp: otpDeleted, roomSeatSignals: signalsDeleted, dailyTaskState: taskStateDeleted }, databaseBytes, budgetBytes, usagePercent, alertLevel, reason };
+    return { status, deleted: { otp: otpDeleted, roomSeatSignals: signalsDeleted }, databaseBytes, budgetBytes, usagePercent, alertLevel, reason };
   } finally {
     await runner.query('RESET statement_timeout').catch(() => undefined);
     if (lockAcquired) {
