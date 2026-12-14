@@ -54,8 +54,10 @@ test('cleanup is read-only on staging when the opt-in flag is absent', async () 
 test('production receives read-only size diagnostics but never cleanup', async () => {
   const previous = process.env.JEHO_DB_CLEANUP_ENABLED;
   const previousBackup = process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED;
+  const previousAllowlist = process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES;
   process.env.JEHO_DB_CLEANUP_ENABLED = 'true';
   process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED = 'true';
+  delete process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES;
   const { dataSource, statements } = fakeDataSource('jeho-prod');
   try {
     const result = await runStagingDatabaseCleanup(dataSource);
@@ -70,6 +72,32 @@ test('production receives read-only size diagnostics but never cleanup', async (
     else process.env.JEHO_DB_CLEANUP_ENABLED = previous;
     if (previousBackup === undefined) delete process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED;
     else process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED = previousBackup;
+    if (previousAllowlist === undefined) delete process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES;
+    else process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES = previousAllowlist;
+  }
+});
+
+test('production temporary-row cleanup requires exact database allowlist and both safety flags', async () => {
+  const previousEnabled = process.env.JEHO_DB_CLEANUP_ENABLED;
+  const previousBackup = process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED;
+  const previousAllowlist = process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES;
+  process.env.JEHO_DB_CLEANUP_ENABLED = 'true';
+  process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED = 'true';
+  process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES = 'jeho-staging,jeho-prod';
+  const { dataSource, statements } = fakeDataSource('jeho-prod');
+  try {
+    const result = await runStagingDatabaseCleanup(dataSource);
+    assert.equal(result.status, 'completed');
+    assert.equal(statements.some((sql) => sql.includes('DELETE FROM "jeho_own"."otp_codes"')), true);
+    assert.equal(statements.some((sql) => sql.includes('DELETE FROM "jeho_own"."room_seat_signals"')), true);
+    assert.equal(statements.some((sql) => /VACUUM/i.test(sql)), false);
+  } finally {
+    if (previousEnabled === undefined) delete process.env.JEHO_DB_CLEANUP_ENABLED;
+    else process.env.JEHO_DB_CLEANUP_ENABLED = previousEnabled;
+    if (previousBackup === undefined) delete process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED;
+    else process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED = previousBackup;
+    if (previousAllowlist === undefined) delete process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES;
+    else process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES = previousAllowlist;
   }
 });
 
