@@ -32,7 +32,7 @@ Cleanup is disabled unless both safety flags are present. The database allowlist
 ```env
 JEHO_DB_CLEANUP_ENABLED=true
 JEHO_DB_CLEANUP_BACKUP_VERIFIED=true
-# Optional; default is jeito-staging only. Add production only after backup/restore verification:
+# Optional; default is jeho-staging only. Add production only after backup/restore verification:
 JEHO_DB_CLEANUP_ALLOWED_DATABASES=jeho-staging
 ```
 
@@ -55,7 +55,7 @@ The allowlist does not override the two safety flags. Production remains read-on
 - Weekly snapshots: 90 days.
 - Monthly snapshots: 400 days.
 - Maximum 2,000 rows per pass, at most once per process per 24 hours.
-A `createdAt` index supports the expiry scan. This cache-only retention is separate from the staging-only cleanup flags; no wallet, gift, or transaction records are touched.
+A `createdAt` index supports the expiry scan. This cache-only retention is separate from the explicit cleanup flags; no wallet, gift, or transaction records are touched.
 
 ## Application media and data-growth review
 
