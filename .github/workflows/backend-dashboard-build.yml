@@ -59,6 +59,7 @@ jobs:
         run: |
           node --check scripts/repair-ranking-snapshot-cache.js
           node --check scripts/ensure-storage-indexes.js
+          node --check scripts/test-storage-indexes-postgres.js
       - name: Test resumable storage index setup against PostgreSQL
         working-directory: backend
         env:
