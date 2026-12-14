@@ -900,7 +900,8 @@ export class TasksService {
       this.lastDailyTaskStatePruneAt = now;
       if (Array.isArray(rows) && rows.length > 0) console.info('[JEHO task retention] Removed ' + rows.length + ' expired rows.');
     } catch (error) {
-      // Retention must never block task progress or reward claims.
+      this.lastDailyTaskStatePruneAt = now;
+      // Retention must never block task progress or reward claims; throttle failures too.
       console.warn('[JEHO task retention] Cleanup pass failed:', error);
     }
   }
