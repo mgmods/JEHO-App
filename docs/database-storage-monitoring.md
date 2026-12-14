@@ -4,11 +4,12 @@
 
 - The dashboard's database overview is read-only.
 - PostgreSQL SQL metrics are not the same as the Ghaymah volume quota. SQL cannot account for the provider's loader SQLite files, container files, backups, or every volume-level artifact.
-- No automatic deletion is enabled by default.
-- Cleanup is hard-restricted to the exact database name `jeho-staging`. It must never be enabled on `jeho-prod`.
+- No broad or financial-data deletion is enabled by default. Ranking-cache expiry is a separate automatic maintenance path because snapshots are rebuildable projections.
+- Staging-only ephemeral cleanup is hard-restricted to the exact database name `jeho-staging`. OTP, room-seat signals, and daily-task state cleanup must never run on `jeho-prod`.
 - The cleanup allowlist is intentionally narrow:
   - OTP rows whose expiry is older than 7 days.
   - Room-seat signal rows whose expiry is older than 1 day.
+  - Exact per-user daily task progress/claim keys matching the generated UUID/date pattern, older than 14 days; one bounded pass of 2,000 rows at most every 12 hours when task writes occur.
   - Exact per-user daily task progress/claim keys (`task_progress_<UUID>_<YYYY-MM-DD>` and `task_claims_<UUID>_<YYYY-MM-DD>`) after a 14-day grace period.
 - OTP and room-seat cleanup are limited to 5 batches of 2,000 rows per run. Daily task-state cleanup is limited to 2,000 rows per pass and is attempted at most every 12 hours when task writes occur.
 - A PostgreSQL advisory lock prevents overlapping instances.
@@ -44,6 +45,15 @@ Before enabling them:
 5. Verify the maintenance logs show the staging database name, advisory lock acquisition, bounded delete counts, database-budget level, and the post-cleanup result.
 
 Do not set this variable on the production backend. Even if mistakenly set there, the code refuses to delete unless `current_database()` is exactly `jeho-staging`.
+
+## Rebuildable ranking-cache retention
+
+`ranking_snapshots` is a rebuildable cache, not the wallet or reward ledger. Ranking refreshes use a unique `(period, category, periodKey, targetId)` key and update rows in place to avoid repeated delete/insert churn. Old cache rows are pruned in bounded batches:
+- Daily snapshots: 14 days.
+- Weekly snapshots: 90 days.
+- Monthly snapshots: 400 days.
+- Maximum 2,000 rows per pass, at most once per process per 24 hours.
+A `createdAt` index supports the expiry scan. This cache-only retention is separate from the staging-only cleanup flags; no wallet, gift, or transaction records are touched.
 
 ## Application media and data-growth review
 
