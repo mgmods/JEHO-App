@@ -9,11 +9,12 @@
 - The cleanup allowlist is intentionally narrow:
   - OTP rows whose expiry is older than 7 days.
   - Room-seat signal rows whose expiry is older than 1 day.
-- Each cleanup target is limited to 5 batches of 2,000 rows per run (maximum 10,000 rows per target).
+  - Exact per-user daily task progress/claim keys (`task_progress_<UUID>_<YYYY-MM-DD>` and `task_claims_<UUID>_<YYYY-MM-DD>`) after a 14-day grace period.
+- OTP and room-seat cleanup are limited to 5 batches of 2,000 rows per run. Daily task-state cleanup is limited to 2,000 rows per pass and is attempted at most every 12 hours when task writes occur.
 - A PostgreSQL advisory lock prevents overlapping instances.
 - If an error occurs after one or more bounded batches have deleted rows, the result reports `partial` and includes the confirmed deleted counts; review logs before retrying.
 - `VACUUM (ANALYZE)` is run only on a table where rows were deleted. It makes free pages reusable inside PostgreSQL; it does not promise to shrink the provider volume.
-- Accounts, wallet balances, financial transactions, gifts, chat, notifications, rooms, moderation records, and general app settings are never cleanup targets.
+- Accounts, wallet balances, financial transactions, gifts, chat, notifications, rooms, moderation records, and general app settings are never cleanup targets. Only the exact generated daily-task keys above are eligible within `app_settings`.
 - Destructive full-database reset routes have been removed from the database-maintenance controller.
 
 ## Environment configuration
@@ -38,7 +39,7 @@ Both flags are required. The second flag is an explicit operator attestation, no
 Before enabling them:
 1. Confirm the service is connected to `jeho-staging` (the runtime checks `current_database()`).
 2. Confirm a restorable backup/checkpoint exists and test its restore path.
-3. Review the dashboard's expired OTP and room-seat candidate counts.
+3. Review the dashboard's expired OTP and room-seat candidate counts, and verify the daily-task key pattern and 14-day grace period in code review.
 4. Set both variables on the staging backend only, then restart/redeploy the staging backend through the provider's normal process.
 5. Verify the maintenance logs show the staging database name, advisory lock acquisition, bounded delete counts, database-budget level, and the post-cleanup result.
 
