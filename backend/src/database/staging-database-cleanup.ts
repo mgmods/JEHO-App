@@ -48,7 +48,16 @@ async function deleteExpiredInBatches(
   return totalDeleted;
 }
 
-export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise<void> {
+export interface StagingDatabaseCleanupResult {
+  status: 'skipped' | 'disabled' | 'completed' | 'failed';
+  database?: string;
+  deleted: { otp: number; roomSeatSignals: number };
+  reason?: string;
+}
+
+export async function runStagingDatabaseCleanup(
+  dataSource: DataSource,
+): Promise<StagingDatabaseCleanupResult> {
   const runner = dataSource.createQueryRunner();
   let lockAcquired = false;
 
@@ -59,10 +68,9 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
     );
 
     if (database?.database_name !== STAGING_DATABASE_NAME) {
-      console.log(
-        `[JEHO DB cleanup] Skipped: connected database is "${database?.database_name || 'unknown'}", not "${STAGING_DATABASE_NAME}".`,
-      );
-      return;
+      const reason = `Connected database is "${database?.database_name || 'unknown'}", not "${STAGING_DATABASE_NAME}".`;
+      console.log(`[JEHO DB cleanup] Skipped: ${reason}`);
+      return { status: 'skipped', database: database?.database_name, deleted: { otp: 0, roomSeatSignals: 0 }, reason };
     }
 
     const lockRows = await runner.query(
@@ -71,8 +79,9 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
     );
     lockAcquired = lockRows?.[0]?.locked === true;
     if (!lockAcquired) {
-      console.log('[JEHO DB cleanup] Another instance owns the cleanup lock; skipping this pass.');
-      return;
+      const reason = 'Another instance owns the cleanup advisory lock.';
+      console.log(`[JEHO DB cleanup] Skipped: ${reason}`);
+      return { status: 'skipped', database: database?.database_name, deleted: { otp: 0, roomSeatSignals: 0 }, reason };
     }
 
     await runner.query("SET statement_timeout = '20s'");
@@ -186,8 +195,9 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
     // Deletion is opt-in and staging-only. The scheduled task still emits
     // read-only diagnostics while this flag is disabled.
     if (String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() !== 'true') {
-      console.log('[JEHO DB cleanup] Diagnostics completed; deletion is disabled. Set JEHO_DB_CLEANUP_ENABLED=true only on the staging service after reviewing the backup and candidates.');
-      return;
+      const reason = 'Deletion is disabled by default; enable JEHO_DB_CLEANUP_ENABLED=true on staging only after backup verification.';
+      console.log(`[JEHO DB cleanup] Diagnostics completed; ${reason}`);
+      return { status: 'disabled', database: database?.database_name, deleted: { otp: 0, roomSeatSignals: 0 }, reason };
     }
 
     const [tables] = await runner.query(`
@@ -236,11 +246,15 @@ export async function runStagingDatabaseCleanup(dataSource: DataSource): Promise
     console.log(
       `[JEHO DB cleanup] Staging pass complete. Expired OTP rows removed: ${otpDeleted}; expired room-seat signals removed: ${signalsDeleted}. VACUUM/ANALYZE runs only on tables changed in this pass.`,
     );
+    return {
+      status: 'completed',
+      database: database.database_name,
+      deleted: { otp: otpDeleted, roomSeatSignals: signalsDeleted },
+    };
   } catch (error) {
-    console.error(
-      '[JEHO DB cleanup] Staging cleanup pass failed safely:',
-      error instanceof Error ? error.message : String(error),
-    );
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error('[JEHO DB cleanup] Staging cleanup pass failed safely:', reason);
+    return { status: 'failed', deleted: { otp: 0, roomSeatSignals: 0 }, reason };
   } finally {
     await runner.query('RESET statement_timeout').catch(() => undefined);
     if (lockAcquired) {
