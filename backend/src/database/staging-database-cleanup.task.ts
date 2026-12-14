@@ -60,7 +60,11 @@ export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy
 
     this.running = true;
     try {
-      await runStagingDatabaseCleanup(this.dataSource);
+      const result = await runStagingDatabaseCleanup(this.dataSource);
+      this.logger.log(`Storage diagnostics result: status=${result.status} database=${result.database || 'unknown'} databaseBytes=${result.databaseBytes ?? 'unavailable'} budgetBytes=${result.budgetBytes ?? 'unconfigured'} usagePercent=${result.usagePercent == null ? 'unconfigured' : result.usagePercent.toFixed(1)} alertLevel=${result.alertLevel || 'unknown'} deletedOtp=${result.deleted.otp} deletedSeatSignals=${result.deleted.roomSeatSignals}`);
+      if (result.alertLevel === 'critical') this.logger.error('CRITICAL: PostgreSQL database size reached or exceeded 95% of its configured internal budget.');
+      else if (result.alertLevel === 'high') this.logger.warn('HIGH: PostgreSQL database size reached or exceeded 85% of its configured internal budget.');
+      else if (result.alertLevel === 'warning') this.logger.warn('WARNING: PostgreSQL database size reached or exceeded 70% of its configured internal budget.');
     } catch (error) {
       this.logger.error(
         'Scheduled staging cleanup failed safely.',
