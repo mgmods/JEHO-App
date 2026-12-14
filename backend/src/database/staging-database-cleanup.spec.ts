@@ -33,7 +33,9 @@ function fakeDataSource(databaseName: string) {
 
 test('cleanup is read-only on staging when the opt-in flag is absent', async () => {
   const previous = process.env.JEHO_DB_CLEANUP_ENABLED;
+  const previousBackup = process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED;
   delete process.env.JEHO_DB_CLEANUP_ENABLED;
+  delete process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED;
   const { dataSource, statements } = fakeDataSource('jeho-staging');
   try {
     const result = await runStagingDatabaseCleanup(dataSource);
@@ -44,6 +46,8 @@ test('cleanup is read-only on staging when the opt-in flag is absent', async () 
   } finally {
     if (previous === undefined) delete process.env.JEHO_DB_CLEANUP_ENABLED;
     else process.env.JEHO_DB_CLEANUP_ENABLED = previous;
+    if (previousBackup === undefined) delete process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED;
+    else process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED = previousBackup;
   }
 });
 
