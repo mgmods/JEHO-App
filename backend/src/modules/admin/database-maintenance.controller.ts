@@ -218,6 +218,28 @@ export class DatabaseMaintenanceController {
       // Keep the rest of the diagnostics available on restricted/older servers.
     }
 
+    let replicationSlots: any = { available: false, slots: [], reason: 'صلاحية قراءة replication slots غير متاحة.' };
+    try {
+      const slots = await this.dataSource.query(`
+        SELECT slot_name, slot_type, active,
+               CASE WHEN restart_lsn IS NULL THEN 0
+                    ELSE pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)::numeric END AS retained_bytes
+        FROM pg_replication_slots
+        ORDER BY retained_bytes DESC NULLS LAST
+        LIMIT 20
+      `);
+      replicationSlots = {
+        available: true,
+        slots: (slots || []).map((slot: Record<string, unknown>) => ({
+          name: String(slot.slot_name || ''),
+          type: String(slot.slot_type || ''),
+          active: slot.active === true,
+          retainedBytes: Number(slot.retained_bytes || 0),
+        })),
+      };
+    } catch {
+      // Managed PostgreSQL may restrict replication-slot visibility.
+    }
     let liveTempFiles: any = { available: false, fileCount: null, bytes: null, reason: 'صلاحية قراءة مجلد الملفات المؤقتة غير متاحة.' };
     try {
       const [temp] = await this.dataSource.query(`
@@ -263,6 +285,7 @@ export class DatabaseMaintenanceController {
       walDiagnostics: {
         files: walFiles,
         activity: walStats,
+        replicationSlots,
         note: 'حجم ملفات WAL الحالي يختلف عن إجمالي WAL المُولّد منذ آخر تصفير للإحصاءات.',
       },
       liveTempDiagnostics: liveTempFiles,
