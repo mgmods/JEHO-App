@@ -163,6 +163,8 @@ export class RankingService {
   private async pruneExpiredSnapshots(): Promise<void> {
     const now = Date.now();
     if (now - this.lastSnapshotPruneAt < 24 * 60 * 60 * 1000) return;
+    // Throttle failures too; a transient database issue must not retry on every board read.
+    this.lastSnapshotPruneAt = now;
 
     try {
       const rows = await this.snapshotsRepo.manager.query(`
@@ -182,7 +184,6 @@ export class RankingService {
         WHERE target.ctid = expired_rows.ctid
         RETURNING 1
       `);
-      this.lastSnapshotPruneAt = now;
       if (Array.isArray(rows) && rows.length > 0) {
         console.info(`[JEHO ranking retention] Removed ${rows.length} expired cache snapshots.`);
       }
