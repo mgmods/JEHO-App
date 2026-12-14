@@ -287,14 +287,44 @@ export class NotificationsService {
     }
   }
 
+  /**
+   * Keep notification inbox reads bounded at PostgreSQL. The data column is
+   * TypeORM simple-json (serialized JSON text); these predicates mirror the
+   * legacy direct-message and lucky-win inbox exclusions without loading every
+   * historical row into the Node process.
+   */
+  private applyInboxVisibilityFilters(query: any, includeDirectMessages: boolean) {
+    if (includeDirectMessages) {
+      query.andWhere(`NOT (
+        notification.type = :directMessageType
+        AND COALESCE(notification.data, '') ~ '"type"\\s*:\\s*"chat"'
+        AND COALESCE(notification.data, '') ~ '"conversationId"\\s*:\\s*"'
+      )`, { directMessageType: NotificationType.CHAT });
+    }
+    query.andWhere(`NOT (
+      (COALESCE(notification.data, '') || ' ' || COALESCE(notification.title, '') || ' ' || COALESCE(notification.body, ''))
+        ~* :luckyEventPattern
+      OR COALESCE(notification.data, '') ~* :luckyPayoutPattern
+    )`, {
+      luckyEventPattern: '(lucky[_[:space:]-]*(gift|win|box)|lucky_hit_(normal|high|return|high_room)|luckygift|luckyMultiplier|luckyCoinsWon|is[_-]?lucky[_-]?win|حظ[[:space:]]*سعيد|صندوق[[:space:]]*الحظ|هدية[[:space:]]*المحظوظ)',
+      luckyPayoutPattern: '["'']?(luckyMultiplier|luckyCoinsWon|luckyReturn|luckyPayout)["'']?[[:space:]]*:[[:space:]]*["'']?([1-9][0-9]*([.][0-9]+)?|true)',
+    });
+    return query;
+  }
+
   async list(userId: string, query: PaginationDto) {
-    // Legacy direct-message alerts are hidden here too; only the conversation thread owns them.
-    const rows = await this.notifRepo.find({ where: { userId }, order: { createdAt: 'DESC' } });
-    const items = rows.filter((notification) => !isDirectMessageNotification(notification) && !isLuckyWinNotification(notification.data as any, notification.title, notification.body));
     const page = Math.max(1, query.page || 1);
     const limit = Math.min(200, Math.max(1, query.limit || 20));
-    const pageItems = items.slice((page - 1) * limit, page * limit);
-    return paginate(pageItems, items.length, page, limit);
+    const builder = this.applyInboxVisibilityFilters(
+      this.notifRepo.createQueryBuilder('notification').where('notification.userId = :userId', { userId }),
+      true,
+    );
+    const [items, total] = await builder
+      .orderBy('notification.createdAt', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+    return paginate(items, total, page, limit);
   }
 
   /** Super-admin messages are stored separately from dashboard Official News. */
@@ -345,18 +375,21 @@ export class NotificationsService {
 
   /** Official News feed (system / agency / wallet / vip) — chat-style inbox. */
   async listOfficial(userId: string, query: PaginationDto) {
-    const take = Math.min(query.limit || 80, 200);
-    const rows = await this.notifRepo.find({
-      where: { userId, type: In(OFFICIAL_NEWS_TYPES) },
-      order: { createdAt: 'DESC' },
-    });
-    const filtered = rows.filter((notification) =>
-      !isLuckyWinNotification(notification.data as any, notification.title, notification.body));
-    const items = filtered.slice(query.skip || 0, (query.skip || 0) + take);
-    const total = filtered.length;
+    const take = Math.min(200, Math.max(1, query.limit || 80));
+    const skip = Math.max(0, query.skip || 0);
+    const builder = this.applyInboxVisibilityFilters(
+      this.notifRepo.createQueryBuilder('notification')
+        .where('notification.userId = :userId', { userId })
+        .andWhere('notification.type IN (:...types)', { types: OFFICIAL_NEWS_TYPES }),
+      false,
+    );
+    const [items, total] = await builder
+      .orderBy('notification.createdAt', 'DESC')
+      .skip(skip)
+      .take(take)
+      .getManyAndCount();
     // Chronological for chat bubbles (oldest → newest).
-    const chronological = [...items].reverse();
-    return paginate(chronological, total, query.page || 1, take);
+    return paginate(items.reverse(), total, query.page || 1, take);
   }
 
   async officialPreview(userId: string) {
