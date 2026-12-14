@@ -896,7 +896,7 @@ export class TasksService {
         'USING expired_rows',
         'WHERE target.ctid = expired_rows.ctid',
         'RETURNING 1',
-      ].join("\\n");
+      ].join("\n");
       const rows = await this.dataSource.query(sql);
       this.lastDailyTaskStatePruneAt = now;
       if (Array.isArray(rows) && rows.length > 0) {
