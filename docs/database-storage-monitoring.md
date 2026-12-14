@@ -5,12 +5,11 @@
 - The dashboard's database overview is read-only.
 - PostgreSQL SQL metrics are not the same as the Ghaymah volume quota. SQL cannot account for the provider's loader SQLite files, container files, backups, or every volume-level artifact.
 - No broad or financial-data deletion is enabled by default. Ranking-cache expiry is a separate automatic maintenance path because snapshots are rebuildable projections.
-- Staging-only ephemeral cleanup is hard-restricted to the exact database name `jeho-staging`. OTP, room-seat signals, and daily-task state cleanup must never run on `jeho-prod`.
+- Read-only database-size diagnostics run on whichever JEHO database the service connects to. Row deletion is disabled by default and limited to exact database names in `JEHO_DB_CLEANUP_ALLOWED_DATABASES` (default: `jeho-staging`).
 - The cleanup allowlist is intentionally narrow:
   - OTP rows whose expiry is older than 7 days.
   - Room-seat signal rows whose expiry is older than 1 day.
-  - Exact per-user daily task progress/claim keys matching the generated UUID/date pattern, older than 14 days; one bounded pass of 2,000 rows at most every 12 hours when task writes occur.
-  - Exact per-user daily task progress/claim keys (`task_progress_<UUID>_<YYYY-MM-DD>` and `task_claims_<UUID>_<YYYY-MM-DD>`) after a 14-day grace period.
+  - Exact per-user daily task progress/claim keys (`task_progress_<UUID>_<YYYY-MM-DD>` and `task_claims_<UUID>_<YYYY-MM-DD>`) older than 14 days; one bounded pass of 2,000 rows at most every 12 hours when task writes occur.
 - OTP and room-seat cleanup are limited to 5 batches of 2,000 rows per run. Daily task-state cleanup is limited to 2,000 rows per pass and is attempted at most every 12 hours when task writes occur.
 - A PostgreSQL advisory lock prevents overlapping instances.
 - If an error occurs after one or more bounded batches have deleted rows, the result reports `partial` and includes the confirmed deleted counts; review logs before retrying.
@@ -28,23 +27,26 @@ This is an application-level PostgreSQL database budget only. Do not describe it
 
 ### Cleanup opt-in
 
-Cleanup is disabled unless both explicit settings are present on the staging backend service:
+Cleanup is disabled unless both safety flags are present. The database allowlist defaults to staging only:
 
 ```env
 JEHO_DB_CLEANUP_ENABLED=true
 JEHO_DB_CLEANUP_BACKUP_VERIFIED=true
+# Optional; default is jeito-staging only. Add production only after backup/restore verification:
+JEHO_DB_CLEANUP_ALLOWED_DATABASES=jeho-staging
 ```
 
 Both flags are required. The second flag is an explicit operator attestation, not an automatic backup detector.
 
 Before enabling them:
-1. Confirm the service is connected to `jeho-staging` (the runtime checks `current_database()`).
+1. Confirm the exact `current_database()` name shown in runtime diagnostics.
 2. Confirm a restorable backup/checkpoint exists and test its restore path.
-3. Review the dashboard's expired OTP and room-seat candidate counts, and verify the daily-task key pattern and 14-day grace period in code review.
-4. Set both variables on the staging backend only, then restart/redeploy the staging backend through the provider's normal process.
-5. Verify the maintenance logs show the staging database name, advisory lock acquisition, bounded delete counts, database-budget level, and the post-cleanup result.
+3. Review the OTP/seat expiry rules and generated daily-task key pattern with the 7-day, 1-day and 14-day grace periods.
+4. For staging, the default allowlist is sufficient. For production, explicitly set `JEHO_DB_CLEANUP_ALLOWED_DATABASES` to include the exact production database name; never use wildcards or broad pattern matching.
+5. Set both safety flags only after the restore test, then deploy through the provider's normal process.
+6. Verify logs show the exact database name, advisory lock, bounded delete counts, database-budget level, and post-cleanup result.
 
-Do not set this variable on the production backend. Even if mistakenly set there, the code refuses to delete unless `current_database()` is exactly `jeho-staging`.
+The allowlist does not override the two safety flags. Production remains read-only unless an operator deliberately adds its exact database name and confirms a restorable backup.
 
 ## Rebuildable ranking-cache retention
 
@@ -90,6 +92,6 @@ If PostgreSQL cannot start because the Cumin S3 loader reports a malformed SQLit
 - Dashboard production build passes.
 - Verify the overview endpoint on staging and production is read-only.
 - Verify cleanup reports disabled when `JEHO_DB_CLEANUP_ENABLED` is absent.
-- Verify cleanup rejects every database name except `jeho-staging`.
+- Verify cleanup rejects database names not present in the exact allowlist; production diagnostics remain read-only by default.
 - Verify no reset/reset-preview endpoint remains.
 - Do not deploy to Ghaymah until the failed staging database has been recovered and reviewed.
