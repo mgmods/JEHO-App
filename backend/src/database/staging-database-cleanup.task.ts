@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { runStagingDatabaseCleanup } from './staging-database-cleanup';
+import { runDailyTaskStateRetention } from './daily-task-state-retention';
 
 const CLEANUP_PROCESS_STARTED_AT = new Date().toISOString();
 let cleanupRunSequence = 0;
@@ -68,6 +69,14 @@ export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy
       if (result.alertLevel === 'critical') this.logger.error('CRITICAL: PostgreSQL database size reached or exceeded 95% of its configured internal budget.');
       else if (result.alertLevel === 'high') this.logger.warn('HIGH: PostgreSQL database size reached or exceeded 85% of its configured internal budget.');
       else if (result.alertLevel === 'warning') this.logger.warn('WARNING: PostgreSQL database size reached or exceeded 70% of its configured internal budget.');
+      try {
+        const deletedTaskState = await runDailyTaskStateRetention(this.dataSource);
+        if (deletedTaskState > 0) {
+          this.logger.log(`Daily task-state retention removed ${deletedTaskState} expired generated keys (14-day grace, bounded batch).`);
+        }
+      } catch (error) {
+        this.logger.warn('Daily task-state retention failed safely; the next scheduled pass can retry.', error instanceof Error ? error.message : String(error));
+      }
     } catch (error) {
       this.logger.error(
         'Scheduled JEHO storage diagnostics/maintenance pass failed safely.',
