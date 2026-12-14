@@ -80,7 +80,7 @@ test('cleanup stays disabled until backup verification is explicitly set', async
   try {
     const result = await runStagingDatabaseCleanup(dataSource);
     assert.equal(result.status, 'disabled');
-    assert.equal(statements.some((sql) => /\\bDELETE\\s+FROM\\b|\\bVACUUM\\b/i.test(sql)), false);
+    assert.equal(statements.some((sql) => /\bDELETE\s+FROM\b|\bVACUUM\b/i.test(sql)), false);
   } finally {
     if (previousEnabled === undefined) delete process.env.JEHO_DB_CLEANUP_ENABLED;
     else process.env.JEHO_DB_CLEANUP_ENABLED = previousEnabled;
