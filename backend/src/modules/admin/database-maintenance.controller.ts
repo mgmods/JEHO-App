@@ -315,7 +315,7 @@ export class DatabaseMaintenanceController {
         backupVerified: String(process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED || '').toLowerCase() === 'true',
         allowedDatabases: allowedCleanupDatabases,
         defaultMode: 'disabled',
-        retention: { otpCodesDays: 7, roomSeatSignalsDays: 1, dailyTaskStateDays: 14, dailyTaskStateMaxRowsPerPass: 2000 },
+        retention: { otpCodesDays: 7, roomSeatSignalsDays: 1, dailyTaskStateDays: 14, dailyTaskStateKeyFamilies: ['task claims/progress', 'daily chat-task peers/paid/session', 'daily host-room invite/count/dwell'], dailyTaskStateMaxRowsPerPass: 2000 },
         maxRowsPerTablePerRun: 10000,
         protectedData: ['users', 'wallets', 'transactions', 'gifts', 'chat', 'notifications', 'rooms', 'moderation history'],
       },
