@@ -154,47 +154,7 @@ export class RankingService {
     return `${y}-${m}`;
   }
 
-  private lastSnapshotPruneAt = 0;
-
-  /**
-   * Ranking snapshots are rebuildable cache rows, not financial history.
-   * Keep daily 14d, weekly 90d and monthly 400d; delete in bounded batches.
-   */
-  private async pruneExpiredSnapshots(): Promise<void> {
-    const now = Date.now();
-    if (now - this.lastSnapshotPruneAt < 24 * 60 * 60 * 1000) return;
-    // Throttle failures too; a transient database issue must not retry on every board read.
-    this.lastSnapshotPruneAt = now;
-
-    try {
-      const rows = await this.snapshotsRepo.manager.query(`
-        WITH expired_rows AS (
-          SELECT ctid
-          FROM "jeho_own"."ranking_snapshots"
-          WHERE
-            ("period" = 'daily' AND "createdAt" < now() - INTERVAL '14 days')
-            OR ("period" = 'weekly' AND "createdAt" < now() - INTERVAL '90 days')
-            OR ("period" = 'monthly' AND "createdAt" < now() - INTERVAL '400 days')
-          ORDER BY "createdAt" ASC
-          LIMIT 2000
-          FOR UPDATE SKIP LOCKED
-        )
-        DELETE FROM "jeho_own"."ranking_snapshots" AS target
-        USING expired_rows
-        WHERE target.ctid = expired_rows.ctid
-        RETURNING 1
-      `);
-      if (Array.isArray(rows) && rows.length > 0) {
-        console.info(`[JEHO ranking retention] Removed ${rows.length} expired cache snapshots.`);
-      }
-    } catch (error) {
-      // A cache-retention failure must never break ranking reads or writes.
-      console.warn('[JEHO ranking retention] Cleanup pass failed:', error);
-    }
-  }
-
   async getBoard(period: RankingPeriod, category: RankingCategory, limit = 50) {
-    await this.pruneExpiredSnapshots();
     const key = this.periodKey(period);
     // Room ranking is a live occupancy board: never serve a time-window snapshot.
     if (category === RankingCategory.ROOM) {
