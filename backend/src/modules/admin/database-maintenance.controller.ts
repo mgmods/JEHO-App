@@ -27,6 +27,7 @@ export class DatabaseMaintenanceController {
       SELECT current_database() AS database_name,
              pg_database_size(current_database())::bigint AS database_bytes
     `);
+    // Read-only diagnostics include the current JEHO test DB; cleanup still requires an explicit allowlist entry and both safety flags.
     const allowedCleanupDatabases = String(process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES || 'jeho-staging')
       .split(',')
       .map((name) => name.trim())
