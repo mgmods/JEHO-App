@@ -4,7 +4,7 @@ const EXPECTED_RANKING_INDEX =
   'create unique index uq_ranking_snapshot_scope_target on jeho_own.ranking_snapshots using btree (period, category, periodkey, targetid)';
 
 function normalizeIndexDefinition(value: unknown): string {
-  return String(value || '').replace(/"/g, '').replace(/\\s+/g, ' ').trim().toLowerCase();
+  return String(value || '').replace(/"/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
 /**
