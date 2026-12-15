@@ -109,7 +109,7 @@ test('daily task retention deletes only generated expired task keys in bounded b
     assert.match(sql, /\^host_room_invite_/);
     assert.match(sql, /\^host_room_invite_count_/);
     assert.match(sql, /\^host_room_dwell_/);
-    assert.match(sql, /task_\\(claims\\|progress\\)/);
+    assert.match(sql, /task_\(claims\|progress\)/);
     const matcher = sql.match(/WHERE "key" ~ '([^']+)'/)?.[1];
     assert.ok(matcher);
     const keyPattern = new RegExp(matcher);
