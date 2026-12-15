@@ -65,7 +65,7 @@ export async function runDailyTaskStateRetention(dataSource: DataSource): Promis
       WITH expired_rows AS (
         SELECT ctid
         FROM "jeho_own"."app_settings"
-        WHERE "key" ~ '^(task_(claims|progress)|chat_task_(peers|paid|session))_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_[0-9]{4}-[0-9]{2}-[0-9]{2}$|^host_room_(invite|invite_count|dwell)_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}){0,2}_[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+        WHERE "key" ~ '^(task_(claims|progress)|chat_task_(peers|paid|session))_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_[0-9]{4}-[0-9]{2}-[0-9]{2}$|^host_room_invite_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_[0-9]{4}-[0-9]{2}-[0-9]{2}$|^host_room_invite_count_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_[0-9]{4}-[0-9]{2}-[0-9]{2}$|^host_room_dwell_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_[0-9]{4}-[0-9]{2}-[0-9]{2}$'
           AND substring("key" FROM '([0-9]{4}-[0-9]{2}-[0-9]{2})$')::date < CURRENT_DATE - 14
         ORDER BY "updatedAt" ASC
         LIMIT ${BATCH_SIZE}
