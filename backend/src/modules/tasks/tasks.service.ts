@@ -21,7 +21,6 @@ import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { CosmeticsService } from '../cosmetics/cosmetics.service';
 import { VipService } from '../vip/vip.service';
 import { BadgesService } from '../badges/badges.service';
-import { runDailyTaskStateRetention } from '../../database/daily-task-state-retention';
 import {
   HOST_NEW_USER_CHAT,
   HOST_ROOM_INVITE_REWARD,
@@ -874,30 +873,6 @@ export class TasksService {
     return `task_progress_${userId}_${this.dayKey()}`;
   }
 
-  // Daily task state is disposable after its task day. The bounded cleanup
-  // runs at most twice daily and is separately guarded to staging + verified backup.
-  private lastDailyTaskStatePruneAt = 0;
-
-  private async pruneExpiredDailyTaskState(): Promise<void> {
-    const cleanupEnabled = String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() === 'true';
-    const backupVerified = String(process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED || '').toLowerCase() === 'true';
-    if (!cleanupEnabled || !backupVerified) return;
-
-    const now = Date.now();
-    if (now - this.lastDailyTaskStatePruneAt < 12 * 60 * 60 * 1000) return;
-    this.lastDailyTaskStatePruneAt = now;
-
-    try {
-      const deleted = await runDailyTaskStateRetention(this.dataSource);
-      if (deleted > 0) {
-        console.info(`[JEHO task retention] Removed ${deleted} expired daily task-state rows.`);
-      }
-    } catch (error) {
-      this.lastDailyTaskStatePruneAt = 0;
-      console.warn('[JEHO task retention] Cleanup pass failed; task processing continues:', error);
-    }
-  }
-
   private async readClaims(userId: string): Promise<string[]> {
     const row = await this.settings.findOne({ where: { key: this.claimKey(userId) } });
     if (!row?.value) return [];
@@ -910,7 +885,6 @@ export class TasksService {
   }
 
   private async writeClaims(userId: string, ids: string[]) {
-    await this.pruneExpiredDailyTaskState();
     const key = this.claimKey(userId);
     let row = await this.settings.findOne({ where: { key } });
     if (!row) row = this.settings.create({ key, value: '[]' });
@@ -930,7 +904,6 @@ export class TasksService {
   }
 
   private async writeProgress(userId: string, map: Record<string, number>) {
-    await this.pruneExpiredDailyTaskState();
     const key = this.progressKey(userId);
     let row = await this.settings.findOne({ where: { key } });
     if (!row) row = this.settings.create({ key, value: '{}' });
@@ -952,7 +925,6 @@ export class TasksService {
     // Secret medal conditions run independently of the visible daily-tasks feature.
     await this.badges.recordHiddenTaskProgress(userId, event, amount);
     if (!(await this.isEnabled())) return;
-    await this.pruneExpiredDailyTaskState();
     const family = this.familyOf(event);
     const tasks = await this.loadTasks();
     const matching = tasks.filter(
@@ -1094,7 +1066,6 @@ export class TasksService {
 
   async claim(userId: string, taskId: string) {
     await this.assertEnabled();
-    await this.pruneExpiredDailyTaskState();
     const tasks = await this.loadTasks();
     const task = tasks.find((t) => t.id === taskId);
     if (!task) throw new BadRequestException('المهمة غير موجودة');
