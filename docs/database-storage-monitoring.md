@@ -9,8 +9,8 @@
 - The cleanup allowlist is intentionally narrow:
   - OTP rows whose expiry is older than 7 days.
   - Room-seat signal rows whose expiry is older than 1 day.
-  - Exact per-user daily task progress/claim keys (`task_progress_<UUID>_<YYYY-MM-DD>` and `task_claims_<UUID>_<YYYY-MM-DD>`) older than 14 days; one bounded pass of 2,000 rows during the daily maintenance run, with an additional 12-hour-throttled attempt when task writes occur.
-- OTP and room-seat cleanup are limited to 5 batches of 2,000 rows per run. Daily task-state cleanup is limited to 2,000 rows per pass and runs with the daily maintenance task; task writes may also trigger a 12-hour-throttled pass.
+  - Exact per-user daily task progress/claim keys (`task_progress_<UUID>_<YYYY-MM-DD>` and `task_claims_<UUID>_<YYYY-MM-DD>`) older than 14 days; one bounded pass of 2,000 rows during the daily maintenance run.
+- OTP and room-seat cleanup are limited to 5 batches of 2,000 rows per run. Daily task-state cleanup is limited to 2,000 rows per pass and runs only from the scheduled maintenance task, never on a user-facing task request.
 - A PostgreSQL advisory lock prevents overlapping instances.
 - If an error occurs after one or more bounded batches have deleted rows, the result reports `partial` and includes the confirmed deleted counts; review logs before retrying.
 - `VACUUM (ANALYZE)` is run only on a table where rows were deleted. It makes free pages reusable inside PostgreSQL; it does not promise to shrink the provider volume.
