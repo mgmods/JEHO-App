@@ -5,7 +5,7 @@
 - The dashboard's database overview is read-only.
 - PostgreSQL SQL metrics are not the same as the Ghaymah volume quota. SQL cannot account for the provider's loader SQLite files, container files, backups, or every volume-level artifact.
 - No broad or financial-data deletion is enabled by default. Ranking-cache expiry is a separate automatic maintenance path because snapshots are rebuildable projections.
-- Read-only database-size diagnostics run on whichever JEHO database the service connects to. Row deletion is disabled by default and limited to exact database names in `JEHO_DB_CLEANUP_ALLOWED_DATABASES` (default: `jeho-staging`).
+- Read-only database-size diagnostics run on approved JEHO databases, including `jehotest`. Row deletion is disabled by default and limited to exact database names in `JEHO_DB_CLEANUP_ALLOWED_DATABASES` (default: `jeho-staging`); approving `jehotest` for diagnostics does not enable deletion there.
 - The cleanup allowlist is intentionally narrow:
   - OTP rows whose expiry is older than 7 days.
   - Room-seat signal rows whose expiry is older than 1 day.
