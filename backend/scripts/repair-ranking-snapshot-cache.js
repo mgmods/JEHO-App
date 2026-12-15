@@ -6,6 +6,12 @@ const LOCK_ID = 41;
 const BATCH_SIZE = 500;
 const MAX_BATCHES_PER_RUN = 20;
 const INDEX_NAME = 'uq_ranking_snapshot_scope_target';
+const EXPECTED_INDEX_DEFINITION =
+  'create unique index uq_ranking_snapshot_scope_target on jeho_own.ranking_snapshots using btree (period, category, periodkey, targetid)';
+
+function normalizeDefinition(value) {
+  return String(value || '').replace(/"/g, '').replace(/\\s+/g, ' ').trim().toLowerCase();
+}
 
 function databaseConfig() {
   const explicitFields = Boolean(
@@ -106,8 +112,9 @@ async function main() {
     }
 
     if (indexState.rows[0]?.index_name_exists === true) {
-      // A failed CONCURRENTLY build leaves an invalid index behind. Drop only
-      // this exact known cache index, outside a transaction, before rebuilding.
+      // A failed CONCURRENTLY build or an index with an unexpected definition
+      // can block the required conflict target. Drop only this exact reserved
+      // cache-index name, outside a transaction, before rebuilding.
       await client.query(`DROP INDEX CONCURRENTLY IF EXISTS "jeho_own"."${INDEX_NAME}"`);
     }
 
