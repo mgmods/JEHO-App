@@ -9,12 +9,12 @@
 - The cleanup allowlist is intentionally narrow:
   - OTP rows whose expiry is older than 7 days.
   - Room-seat signal rows whose expiry is older than 1 day.
-  - Exact per-user daily task progress/claim keys (`task_progress_<UUID>_<YYYY-MM-DD>` and `task_claims_<UUID>_<YYYY-MM-DD>`) older than 14 days; one bounded pass of 2,000 rows during the daily maintenance run.
+  - Exact generated daily task runtime keys older than 14 days: task claims/progress, daily chat-task peers/paid/session state, and daily host-room invite/count/dwell state. The matcher requires the expected UUID segments and date suffix; permanent daily-login streaks and task configuration are excluded. One bounded pass of 2,000 rows runs during daily maintenance.
 - OTP and room-seat cleanup are limited to 5 batches of 2,000 rows per run. Daily task-state cleanup is limited to 2,000 rows per pass and runs only from the scheduled maintenance task, never on a user-facing task request.
 - A PostgreSQL advisory lock prevents overlapping instances.
 - If an error occurs after one or more bounded batches have deleted rows, the result reports `partial` and includes the confirmed deleted counts; review logs before retrying.
 - `VACUUM (ANALYZE)` is run only on a table where rows were deleted. It makes free pages reusable inside PostgreSQL; it does not promise to shrink the provider volume.
-- Accounts, wallet balances, financial transactions, gifts, chat, notifications, rooms, moderation records, and general app settings are never cleanup targets. Only the exact generated daily-task keys above are eligible within `app_settings`.
+- Accounts, wallet balances, financial transactions, gifts, chat messages, notifications, rooms, moderation records, daily-login streak state, and general app settings are never cleanup targets. Only the exact generated daily-task runtime key families above are eligible within `app_settings`.
 - Destructive full-database reset routes have been removed from the database-maintenance controller.
 
 ## Environment configuration
@@ -41,7 +41,7 @@ Both flags are required. The second flag is an explicit operator attestation, no
 Before enabling them:
 1. Confirm the exact `current_database()` name shown in runtime diagnostics.
 2. Confirm a restorable backup/checkpoint exists and test its restore path.
-3. Review the OTP/seat expiry rules and generated daily-task key pattern with the 7-day, 1-day and 14-day grace periods.
+3. Review the OTP/seat expiry rules and the exact generated daily-task runtime key families with the 7-day, 1-day and 14-day grace periods.
 4. For staging, the default allowlist is sufficient. For production, explicitly set `JEHO_DB_CLEANUP_ALLOWED_DATABASES` to include the exact production database name; never use wildcards or broad pattern matching.
 5. Set both safety flags only after the restore test, then deploy through the provider's normal process.
 6. Verify logs show the exact database name, advisory lock, bounded delete counts, database-budget level, and post-cleanup result.
