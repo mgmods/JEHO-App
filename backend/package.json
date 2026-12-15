@@ -21,7 +21,7 @@
     "test:games": "node --test -r ts-node/register src/modules/games/mikoo-gateway/mikoo-house-edge.util.spec.ts src/modules/games/casual-bet-idempotency.util.spec.ts",
     "test:agent-withdraw": "TS_NODE_FILES=true node --test -r ts-node/register src/modules/recharge-agents/agent-withdraw-flow.spec.ts",
     "test:cp-bootstrap": "node scripts/test-cp-bootstrap-postgres.js",
-    "test:database-cleanup": "TS_NODE_FILES=true node --test -r ts-node/register src/database/staging-database-cleanup.spec.ts src/database/daily-task-state-retention.spec.ts",
+    "test:database-cleanup": "TS_NODE_FILES=true node --test -r ts-node/register src/database/staging-database-cleanup.spec.ts src/database/daily-task-state-retention.spec.ts src/database/ranking-snapshot-retention.spec.ts",
     "migrate:ranking-cache-repair": "node scripts/repair-ranking-snapshot-cache.js",
     "ensure:storage-indexes": "node scripts/ensure-storage-indexes.js",
     "test:auth-room": "TS_NODE_FILES=true node --test -r ts-node/register src/modules/auth/auth-room-regression.spec.ts src/modules/rooms/rooms.service.spec.ts"
