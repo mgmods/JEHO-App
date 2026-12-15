@@ -552,7 +552,7 @@ export class NotificationsService {
       devices.map((d) => d.fcmToken).filter((token): token is string => !!token && !!token.trim()),
     ));
     if (!tokens.length) {
-      this.logger.warn(`FCM not sent: no active device token for user=${userId}`);
+      this.logger.debug(`FCM not sent: no active device token for user=${userId}`);
       return false;
     }
     if (!this.firebase.isReady()) {
