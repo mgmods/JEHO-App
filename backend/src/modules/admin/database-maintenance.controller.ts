@@ -31,7 +31,7 @@ export class DatabaseMaintenanceController {
       .split(',')
       .map((name) => name.trim())
       .filter(Boolean);
-    if (!['jeho-staging', 'jeho-mg', 'jeho-prod'].includes(String(db?.database_name || ''))) {
+    if (!['jeho-staging', 'jeho-mg', 'jeho-prod', 'jehotest'].includes(String(db?.database_name || ''))) {
       throw new ForbiddenException('Database maintenance is restricted to approved JEHO databases.');
     }
     const tables = await this.dataSource.query(`
