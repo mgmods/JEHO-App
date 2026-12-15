@@ -12,12 +12,6 @@ const EXPECTED_INDEX_DEFINITION =
 function normalizeDefinition(value) {
   return String(value || '').replace(/"/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 }
-const EXPECTED_INDEX_DEFINITION =
-  'create unique index uq_ranking_snapshot_scope_target on jeho_own.ranking_snapshots using btree (period, category, periodkey, targetid)';
-
-function normalizeDefinition(value) {
-  return String(value || '').replace(/"/g, '').replace(/\\s+/g, ' ').trim().toLowerCase();
-}
 
 function databaseConfig() {
   const explicitFields = Boolean(
