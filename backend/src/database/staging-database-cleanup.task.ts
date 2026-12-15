@@ -1,13 +1,15 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { runStagingDatabaseCleanup } from './staging-database-cleanup';
+import { runDailyTaskStateRetention } from './daily-task-state-retention';
+import { runRankingSnapshotRetention } from './ranking-snapshot-retention';
 
 const CLEANUP_PROCESS_STARTED_AT = new Date().toISOString();
 let cleanupRunSequence = 0;
 
 /**
- * Runs the guarded staging-only cleanup once per UTC day.
- * The cleanup function itself verifies current_database() === 'jeho-staging'
+ * Runs database diagnostics daily; deletion is controlled by the exact database allowlist.
+ * The cleanup function itself verifies current_database() against the explicit allowlist
  * and takes a PostgreSQL advisory lock before deleting any expired rows.
  */
 @Injectable()
@@ -22,7 +24,11 @@ export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy
     // Run one conservative pass shortly after startup, then continue daily.
     this.timer = setTimeout(() => void this.runAndReschedule(), 60_000);
     this.timer.unref?.();
-    this.logger.log('Initial staging cleanup scheduled 60 seconds after startup; daily runs follow at 03:20 UTC.');
+    const cleanupEnabled =
+      String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() === 'true' &&
+      String(process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED || '').toLowerCase() === 'true';
+    const allowlist = String(process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES || 'jeho-staging');
+    this.logger.log(`Initial JEHO database storage diagnostics scheduled 60 seconds after startup; daily diagnostics follow at 03:20 UTC. Row deletion is ${cleanupEnabled ? `enabled only for explicitly allowlisted databases (${allowlist})` : 'disabled (default; both cleanup and verified-backup flags are required'}.`);
   }
 
   onModuleDestroy(): void {
@@ -59,10 +65,30 @@ export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy
 
     this.running = true;
     try {
-      await runStagingDatabaseCleanup(this.dataSource);
+      const result = await runStagingDatabaseCleanup(this.dataSource);
+      this.logger.log(`Storage diagnostics result: status=${result.status} database=${result.database || 'unknown'} databaseBytes=${result.databaseBytes ?? 'unavailable'} budgetBytes=${result.budgetBytes ?? 'unconfigured'} usagePercent=${result.usagePercent == null ? 'unconfigured' : result.usagePercent.toFixed(1)} alertLevel=${result.alertLevel || 'unknown'} deletedOtp=${result.deleted.otp} deletedSeatSignals=${result.deleted.roomSeatSignals}`);
+      if (result.alertLevel === 'critical') this.logger.error('CRITICAL: PostgreSQL database size reached or exceeded 95% of its configured internal budget.');
+      else if (result.alertLevel === 'high') this.logger.warn('HIGH: PostgreSQL database size reached or exceeded 85% of its configured internal budget.');
+      else if (result.alertLevel === 'warning') this.logger.warn('WARNING: PostgreSQL database size reached or exceeded 70% of its configured internal budget.');
+      try {
+        const deletedTaskState = await runDailyTaskStateRetention(this.dataSource);
+        if (deletedTaskState > 0) {
+          this.logger.log(`Daily task-state retention removed ${deletedTaskState} expired generated keys (14-day grace, bounded batch).`);
+        }
+      } catch (error) {
+        this.logger.warn('Daily task-state retention failed safely; the next scheduled pass can retry.', error instanceof Error ? error.message : String(error));
+      }
+      try {
+        const deletedSnapshots = await runRankingSnapshotRetention(this.dataSource);
+        if (deletedSnapshots > 0) {
+          this.logger.log(`Ranking snapshot retention removed ${deletedSnapshots} expired rebuildable cache rows (daily 14d, weekly 90d, monthly 400d; bounded batch).`);
+        }
+      } catch (error) {
+        this.logger.warn('Ranking snapshot retention failed safely; the next scheduled pass can retry.', error instanceof Error ? error.message : String(error));
+      }
     } catch (error) {
       this.logger.error(
-        'Scheduled staging cleanup failed safely.',
+        'Scheduled JEHO storage diagnostics/maintenance pass failed safely.',
         error instanceof Error ? error.stack : String(error),
       );
     } finally {

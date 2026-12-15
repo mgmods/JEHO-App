@@ -38,6 +38,7 @@ export class OtpCode {
   @Column({ type: 'boolean', default: false })
   used: boolean;
 
+  @Index('idx_otp_codes_expires_at')
   @Column({ type: 'timestamptz' })
   expiresAt: Date;
 

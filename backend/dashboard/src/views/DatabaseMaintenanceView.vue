@@ -2,6 +2,22 @@
   <div class="container-fluid py-2" dir="rtl">
     <PageHeader title="صيانة قاعدة البيانات" subtitle="تشخيص المساحة الفعلية ومراجعة التنظيف الآمن" />
     <div v-if="error" class="alert alert-warning">{{ error }}</div>
+    <div
+      v-if="overview?.databaseBudget?.configured"
+      class="alert mb-3"
+      :class="overview.databaseBudget.alertLevel === 'critical' ? 'alert-danger' : overview.databaseBudget.alertLevel === 'high' ? 'alert-warning' : overview.databaseBudget.alertLevel === 'warning' ? 'alert-info' : 'alert-success'"
+    >
+      <strong>مراقبة ميزانية PostgreSQL:</strong>
+      {{ formatBytes(overview.databaseBudget.usedBytes) }} من {{ formatBytes(overview.databaseBudget.limitBytes) }}
+      ({{ Number(overview.databaseBudget.usagePercent).toFixed(1) }}%).
+      مستوى التنبيه:
+      {{ overview.databaseBudget.alertLevel === 'critical' ? 'حرج — 95%' : overview.databaseBudget.alertLevel === 'high' ? 'مرتفع — 85%' : overview.databaseBudget.alertLevel === 'warning' ? 'تحذير — 70%' : 'طبيعي' }}.
+      <div class="small mt-1">{{ overview.databaseBudget.note }}</div>
+    </div>
+    <div v-else-if="overview" class="alert alert-info mb-3">
+      مراقبة النسب غير مفعّلة بعد. اضبط JEHO_DATABASE_SIZE_BUDGET_BYTES على خدمة التطبيق لعرض تنبيهات 70% و85% و95%.
+      قياس Volume الكامل ما زال يحتاج تكاملاً مباشراً مع Ghaymah.
+    </div>
     <div class="row g-3 mb-3">
       <div class="col-12 col-md-3">
         <div class="glass p-3 h-100">
@@ -123,13 +139,18 @@
         </div>
         <div class="d-flex gap-2">
           <button class="btn btn-ghost" type="button" :disabled="loading || cleaning" @click="load">تحديث المعاينة</button>
-          <button class="btn btn-danger" type="button" :disabled="loading || cleaning || !hasCandidates" @click="cleanup">
+          <button class="btn btn-danger" type="button" :disabled="loading || cleaning || !hasCandidates || !cleanupEnabled" @click="cleanup">
             <span v-if="cleaning" class="spinner-border spinner-border-sm ms-1"></span>
-            {{ cleaning ? 'جارٍ التنظيف…' : 'حذف البيانات المنتهية' }}
+            {{ cleaning ? 'جارٍ التنظيف…' : cleanupEnabled ? 'حذف البيانات المنتهية' : 'التنظيف معطّل افتراضياً' }}
           </button>
         </div>
       </div>
-      <div class="alert alert-info mb-0 small">لا يتم حذف الحسابات أو الأرصدة أو المعاملات أو الهدايا أو المحادثات أو الإشعارات. هذا الإجراء لا يوقف عمليات التطبيق عند بلوغ 500 ميغا.</div>
+      <div v-if="cleanupEnabled" class="alert alert-warning mb-0 small">
+        التنظيف مفعّل لهذه القاعدة بعد تأكيد النسخة الاحتياطية ووجود اسمها ضمن قائمة السماح الصريحة. يحذف دفعات محدودة من OTP المنتهية منذ 7 أيام وإشارات المقاعد المنتهية منذ يوم، وتُنظّف مفاتيح تقدم/مطالبات المهام اليومية المولدة فقط بعد 14 يوماً بدفعات محدودة. لا يلمس الحسابات أو الأرصدة أو المعاملات أو الهدايا أو المحادثات أو الإشعارات أو إعدادات التطبيق العامة. المساحة المحررة تصبح قابلة لإعادة الاستخدام داخل PostgreSQL، ولا نضمن تقلص Volume.
+      </div>
+      <div v-else class="alert alert-secondary mb-0 small">
+        التنظيف التلقائي واليدوي معطّلان افتراضياً. لا يعمل الحذف إلا بعد تفعيل JEHO_DB_CLEANUP_ENABLED=true وJEHO_DB_CLEANUP_BACKUP_VERIFIED=true وإضافة اسم قاعدة البيانات الحالي حرفياً إلى JEHO_DB_CLEANUP_ALLOWED_DATABASES بعد اختبار استعادة النسخة الاحتياطية. الإنتاج يبقى للقراءة فقط ما لم يُضف اسمه صراحةً.
+      </div>
     </section>
 
 
@@ -187,7 +208,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { databaseMaintenanceApi } from '@/api'
 import { toast } from '@/composables/useToast'
 import PageHeader from '@/components/PageHeader.vue'
@@ -200,6 +221,8 @@ const hasCandidates = computed(() =>
   Number(overview.value?.safeCandidates?.expiredOtp || 0) > 0 ||
   Number(overview.value?.safeCandidates?.expiredSeatSignals || 0) > 0,
 )
+const cleanupEnabled = computed(() => overview.value?.cleanupPolicy?.enabled === true)
+let refreshTimer = null
 
 function formatBytes(value) {
   const bytes = Math.max(0, Number(value || 0))
@@ -231,7 +254,7 @@ async function load() {
 
 
 async function cleanup() {
-  if (!hasCandidates.value || !window.confirm('تأكيد حذف السجلات المؤقتة المنتهية فقط؟ لن يتم حذف بيانات الحسابات أو الأموال أو المحادثات.')) return
+  if (!cleanupEnabled.value || !hasCandidates.value || !window.confirm('تأكيد حذف السجلات المؤقتة المنتهية فقط؟ لن يتم حذف بيانات الحسابات أو الأموال أو المحادثات.')) return
   cleaning.value = true
   const { data, error: err } = await databaseMaintenanceApi.cleanup()
   cleaning.value = false
@@ -243,5 +266,14 @@ async function cleanup() {
   await load()
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  refreshTimer = window.setInterval(() => {
+    if (!loading.value && !cleaning.value) void load()
+  }, 5 * 60 * 1000)
+})
+
+onBeforeUnmount(() => {
+  if (refreshTimer) window.clearInterval(refreshTimer)
+})
 </script>

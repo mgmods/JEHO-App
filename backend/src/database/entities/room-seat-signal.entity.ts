@@ -51,6 +51,7 @@ export class RoomSeatSignal {
   @Column({ type: 'uuid', nullable: true })
   createdById: string | null;
 
+  @Index('idx_room_seat_signals_expires_at')
   @Column({ type: 'timestamptz' })
   expiresAt: Date;
 

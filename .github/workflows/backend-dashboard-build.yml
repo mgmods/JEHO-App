@@ -54,6 +54,23 @@ jobs:
       - name: Compile API
         working-directory: backend
         run: npm run build
+      - name: Validate explicit ranking cache repair script syntax
+        working-directory: backend
+        run: |
+          node --check scripts/repair-ranking-snapshot-cache.js
+          node --check scripts/ensure-storage-indexes.js
+          node --check scripts/test-storage-indexes-postgres.js
+      - name: Test resumable storage index setup against PostgreSQL
+        working-directory: backend
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_USERNAME: jeho_test
+          DB_PASSWORD: jeho_test_password
+          DB_DATABASE: jeho_test
+          DB_SSL: "false"
+          POSTGRES_DB: jeho_test
+        run: node scripts/test-storage-indexes-postgres.js
       - name: Smoke-test public dashboard proxy routes
         working-directory: backend
         run: node --test scripts/start-dashboard-proxy.test.js
@@ -77,6 +94,9 @@ jobs:
         env:
           CP_TEST_DATABASE_URL: postgresql://jeho_test:jeho_test_password@localhost:5432/jeho_test
         run: npm run test:cp-bootstrap
+      - name: Verify database cleanup is disabled by default and production-safe
+        working-directory: backend
+        run: npm run test:database-cleanup
 
   dashboard-build:
     name: Vue dashboard clean install and production build

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, UseGuards, ServiceUnavailableException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { Controller, Get, Post, UseGuards, ServiceUnavailableException, ForbiddenException } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { DataSource } from 'typeorm';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -27,7 +27,12 @@ export class DatabaseMaintenanceController {
       SELECT current_database() AS database_name,
              pg_database_size(current_database())::bigint AS database_bytes
     `);
-    if (!['jeho-staging', 'jeho-mg'].includes(String(db?.database_name || ''))) {
+    // Read-only diagnostics include the current JEHO test DB; cleanup still requires an explicit allowlist entry and both safety flags.
+    const allowedCleanupDatabases = String(process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES || 'jeho-staging')
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean);
+    if (!['jeho-staging', 'jeho-mg', 'jeho-prod', 'jehotest'].includes(String(db?.database_name || ''))) {
       throw new ForbiddenException('Database maintenance is restricted to approved JEHO databases.');
     }
     const tables = await this.dataSource.query(`
@@ -68,13 +73,34 @@ export class DatabaseMaintenanceController {
       FROM pg_stat_database
       WHERE datname = current_database()
     `);
-    const [candidates] = await this.dataSource.query(`
-      SELECT
-        CASE WHEN to_regclass('jeho_own.otp_codes') IS NULL THEN 0
-          ELSE (SELECT count(*) FROM \"jeho_own\".\"otp_codes\" WHERE \"expiresAt\" < now() - interval '7 days') END AS expired_otp,
-        CASE WHEN to_regclass('jeho_own.room_seat_signals') IS NULL THEN 0
-          ELSE (SELECT count(*) FROM \"jeho_own\".\"room_seat_signals\" WHERE \"expiresAt\" < now() - interval '1 day') END AS expired_seat_signals
+    const [otpExpiryColumn] = await this.dataSource.query(`
+      SELECT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'jeho_own' AND table_name = 'otp_codes' AND column_name = 'expiresAt'
+      ) AS available
     `);
+    const [seatExpiryColumn] = await this.dataSource.query(`
+      SELECT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'jeho_own' AND table_name = 'room_seat_signals' AND column_name = 'expiresAt'
+      ) AS available
+    `);
+    let expiredOtp = 0;
+    let expiredSeatSignals = 0;
+    if (otpExpiryColumn?.available === true) {
+      const [count] = await this.dataSource.query(`
+        SELECT count(*)::bigint AS total FROM "jeho_own"."otp_codes"
+        WHERE "expiresAt" < now() - interval '7 days'
+      `);
+      expiredOtp = Number(count?.total || 0);
+    }
+    if (seatExpiryColumn?.available === true) {
+      const [count] = await this.dataSource.query(`
+        SELECT count(*)::bigint AS total FROM "jeho_own"."room_seat_signals"
+        WHERE "expiresAt" < now() - interval '1 day'
+      `);
+      expiredSeatSignals = Number(count?.total || 0);
+    }
 
     // Read-only physical accounting across every schema in the current database.
     // pg_total_relation_size(table) includes its indexes and TOAST, so indexes
@@ -197,6 +223,28 @@ export class DatabaseMaintenanceController {
       // Keep the rest of the diagnostics available on restricted/older servers.
     }
 
+    let replicationSlots: any = { available: false, slots: [], reason: 'صلاحية قراءة replication slots غير متاحة.' };
+    try {
+      const slots = await this.dataSource.query(`
+        SELECT slot_name, slot_type, active,
+               CASE WHEN restart_lsn IS NULL THEN 0
+                    ELSE pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)::numeric END AS retained_bytes
+        FROM pg_replication_slots
+        ORDER BY retained_bytes DESC NULLS LAST
+        LIMIT 20
+      `);
+      replicationSlots = {
+        available: true,
+        slots: (slots || []).map((slot: Record<string, unknown>) => ({
+          name: String(slot.slot_name || ''),
+          type: String(slot.slot_type || ''),
+          active: slot.active === true,
+          retainedBytes: Number(slot.retained_bytes || 0),
+        })),
+      };
+    } catch {
+      // Managed PostgreSQL may restrict replication-slot visibility.
+    }
     let liveTempFiles: any = { available: false, fileCount: null, bytes: null, reason: 'صلاحية قراءة مجلد الملفات المؤقتة غير متاحة.' };
     try {
       const [temp] = await this.dataSource.query(`
@@ -216,8 +264,8 @@ export class DatabaseMaintenanceController {
       database: db.database_name,
       databaseBytes: Number(db.database_bytes || 0),
       safeCandidates: {
-        expiredOtp: Number(candidates?.expired_otp || 0),
-        expiredSeatSignals: Number(candidates?.expired_seat_signals || 0),
+        expiredOtp,
+        expiredSeatSignals,
       },
       physicalAccounting: {
         databaseBytes: Number(db.database_bytes || 0),
@@ -242,9 +290,36 @@ export class DatabaseMaintenanceController {
       walDiagnostics: {
         files: walFiles,
         activity: walStats,
+        replicationSlots,
         note: 'حجم ملفات WAL الحالي يختلف عن إجمالي WAL المُولّد منذ آخر تصفير للإحصاءات.',
       },
       liveTempDiagnostics: liveTempFiles,
+      databaseBudget: (() => {
+        const limitBytes = Math.max(0, Number(process.env.JEHO_DATABASE_SIZE_BUDGET_BYTES || 0));
+        const usedBytes = Number(db.database_bytes || 0);
+        const usagePercent = limitBytes > 0 ? (usedBytes / limitBytes) * 100 : null;
+        return {
+          configured: limitBytes > 0,
+          limitBytes,
+          usedBytes,
+          usagePercent,
+          alertLevel: usagePercent === null ? 'unconfigured' : usagePercent >= 95 ? 'critical' : usagePercent >= 85 ? 'high' : usagePercent >= 70 ? 'warning' : 'normal',
+          thresholds: [70, 85, 95],
+          note: 'هذه ميزانية PostgreSQL داخلية قابلة للضبط عبر JEHO_DATABASE_SIZE_BUDGET_BYTES، وليست قياساً لاستهلاك Volume لدى Ghaymah.',
+        };
+      })(),
+      cleanupPolicy: {
+        enabled: String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() === 'true'
+          && String(process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED || '').toLowerCase() === 'true'
+          && allowedCleanupDatabases.includes(db.database_name),
+        configured: String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() === 'true',
+        backupVerified: String(process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED || '').toLowerCase() === 'true',
+        allowedDatabases: allowedCleanupDatabases,
+        defaultMode: 'disabled',
+        retention: { otpCodesDays: 7, roomSeatSignalsDays: 1, dailyTaskStateDays: 14, dailyTaskStateKeyFamilies: ['task claims/progress', 'daily chat-task peers/paid/session', 'daily host-room invite/count/dwell'], dailyTaskStateMaxRowsPerPass: 2000 },
+        maxRowsPerTablePerRun: 10000,
+        protectedData: ['users', 'wallets', 'transactions', 'gifts', 'chat', 'notifications', 'rooms', 'moderation history'],
+      },
       providerStorage: {
         available: false,
         note: 'استهلاك Volume لدى Ghaymah لا يمكن قراءته من SQL الخاص بقاعدة البيانات وحده؛ يلزم مصدر قياس من منصة الاستضافة.',
@@ -273,177 +348,46 @@ export class DatabaseMaintenanceController {
         updatedRows: Number(row.updated_rows || 0),
         deletedRows: Number(row.deleted_rows || 0),
       })),
-      deletionScope: ['OTP المنتهية منذ أكثر من 7 أيام', 'إشارات المقاعد المنتهية منذ أكثر من يوم'],
+      deletionScope: ['OTP المنتهية منذ أكثر من 7 أيام', 'إشارات المقاعد المنتهية منذ أكثر من يوم', 'مفاتيح تقدم/مطالبات المهام اليومية المولدة فقط بعد 14 يوماً'],
       protectedData: ['الحسابات', 'الأرصدة والمعاملات', 'الهدايا', 'المحادثات', 'الإشعارات'],
     };
   }
 
   @Post('cleanup')
-  @ApiOperation({ summary: 'Delete only expired OTP and room-seat signal rows' })
+  @ApiOperation({ summary: 'Delete only expired temporary OTP and room-seat rows on an explicitly allowlisted database when enabled' })
   async cleanup(@CurrentUser() actor: any) {
     this.assertSuperAdmin(actor);
     const [db] = await this.dataSource.query('SELECT current_database() AS database_name');
-    if (db?.database_name !== 'jeho-staging') {
-      throw new ForbiddenException('Database cleanup is restricted to jeho-staging.');
+    const allowedCleanupDatabases = String(process.env.JEHO_DB_CLEANUP_ALLOWED_DATABASES || 'jeho-staging')
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean);
+    if (!db?.database_name || !allowedCleanupDatabases.includes(db.database_name)) {
+      throw new ForbiddenException('قاعدة البيانات الحالية غير موجودة ضمن قائمة قواعد البيانات المسموح تنظيفها صراحةً.');
     }
-    const [before] = await this.dataSource.query(`
-      SELECT
-        (SELECT count(*) FROM "jeho_own"."otp_codes" WHERE "expiresAt" < now() - interval '7 days')::int AS expired_otp,
-        (SELECT count(*) FROM "jeho_own"."room_seat_signals" WHERE "expiresAt" < now() - interval '1 day')::int AS expired_seat_signals
-    `);
-    try {
-      await runStagingDatabaseCleanup(this.dataSource);
-      const [after] = await this.dataSource.query(`
-        SELECT
-          (SELECT count(*) FROM "jeho_own"."otp_codes" WHERE "expiresAt" < now() - interval '7 days')::int AS expired_otp,
-          (SELECT count(*) FROM "jeho_own"."room_seat_signals" WHERE "expiresAt" < now() - interval '1 day')::int AS expired_seat_signals
-      `);
-      const deletedOtp = Math.max(0, Number(before?.expired_otp || 0) - Number(after?.expired_otp || 0));
-      const deletedSeatSignals = Math.max(0, Number(before?.expired_seat_signals || 0) - Number(after?.expired_seat_signals || 0));
-      return {
-        ok: true,
-        database: db.database_name,
-        deleted: { otp: deletedOtp, roomSeatSignals: deletedSeatSignals, total: deletedOtp + deletedSeatSignals },
-        remaining: { otp: Number(after?.expired_otp || 0), roomSeatSignals: Number(after?.expired_seat_signals || 0) },
-      };
-    } catch {
-      throw new ServiceUnavailableException('تعذر تنفيذ التنظيف. لم يتم تنفيذ حذف خارج نطاق السياسة الآمنة.');
+    if (String(process.env.JEHO_DB_CLEANUP_ENABLED || '').toLowerCase() !== 'true'
+      || String(process.env.JEHO_DB_CLEANUP_BACKUP_VERIFIED || '').toLowerCase() !== 'true') {
+      throw new ForbiddenException('التنظيف معطل. يلزم تفعيل JEHO_DB_CLEANUP_ENABLED=true وJEHO_DB_CLEANUP_BACKUP_VERIFIED=true وإضافة اسم قاعدة البيانات الحالي حرفياً إلى JEHO_DB_CLEANUP_ALLOWED_DATABASES بعد اختبار استعادة نسخة احتياطية.');
     }
-  }
 
-  @Get('reset-preview')
-  @ApiOperation({ summary: 'Preview the full JEHO application-data reset scope' })
-  async resetPreview(@CurrentUser() actor: any) {
-    this.assertSuperAdmin(actor);
-    const [db] = await this.dataSource.query(`
-      SELECT current_database() AS database_name,
-             pg_database_size(current_database())::bigint AS database_bytes
-    `);
-    if (String(db?.database_name || '') !== 'jeho-staging') {
-      throw new ForbiddenException('Full reset preview is restricted to the approved legacy jeho-staging database.');
+    const result = await runStagingDatabaseCleanup(this.dataSource);
+    if (result.status !== 'completed') {
+      throw new ServiceUnavailableException({
+        status: result.status,
+        message: result.reason || 'لم تكتمل دورة التنظيف بالكامل.',
+        deleted: { ...result.deleted, total: result.deleted.otp + result.deleted.roomSeatSignals },
+        note: result.status === 'partial'
+          ? 'حدث حذف جزئي قبل ظهور الخطأ؛ راجع سجلات الصيانة قبل إعادة المحاولة.'
+          : 'لم يتم تأكيد حذف أي سجل.',
+      });
     }
-    const tables = await this.dataSource.query(`
-      SELECT c.relname AS table_name,
-             COALESCE(s.n_live_tup, 0)::bigint AS estimated_rows,
-             pg_total_relation_size(c.oid)::bigint AS total_bytes
-      FROM pg_class c
-      JOIN pg_namespace n ON n.oid = c.relnamespace
-      LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
-      WHERE n.nspname = 'jeho_own'
-        AND c.relkind IN ('r', 'p')
-        AND NOT c.relispartition
-        AND c.relname NOT IN ('admin_users', 'app_settings')
-      ORDER BY pg_total_relation_size(c.oid) DESC
-    `);
+    const total = result.deleted.otp + result.deleted.roomSeatSignals;
     return {
-      database: db.database_name,
-      databaseBytes: Number(db.database_bytes || 0),
-      tableCount: tables.length,
-      estimatedRows: tables.reduce((sum: number, row: any) => sum + Number(row.estimated_rows || 0), 0),
-      tables: tables.map((row: any) => ({
-        name: String(row.table_name),
-        estimatedRows: Number(row.estimated_rows || 0),
-        bytes: Number(row.total_bytes || 0),
-      })),
-      preservedTables: ['admin_users (للحفاظ على دخول لوحة الإدارة)', 'app_settings (للحفاظ على إعدادات تشغيل التطبيق)'],
-      warning: 'سيتم حذف جميع الصفوف من جداول بيانات JEHO الأخرى مع إعادة تسلسل المعرفات. لا يمكن التراجع عن العملية.',
+      ok: true,
+      database: result.database,
+      deleted: { ...result.deleted, total },
+      note: 'تم حذف السجلات المنتهية المحددة فقط. المساحة المحررة قابلة لإعادة الاستخدام داخل PostgreSQL ولا يعني ذلك تقلص Volume.',
     };
-  }
-
-  @Post('reset')
-  @ApiOperation({ summary: 'Destructively reset all JEHO application data while preserving admin access and app settings' })
-  async reset(@CurrentUser() actor: any, @Body() body: any) {
-    this.assertSuperAdmin(actor);
-    const expectedDatabase = String(body?.expectedDatabase || '').trim();
-    const confirmation = String(body?.confirmation || '').trim();
-    if (!expectedDatabase || confirmation !== 'امسح كل بيانات JEHO') {
-      throw new BadRequestException('اكتب اسم قاعدة البيانات وعبارة التأكيد المطلوبة حرفيًا.');
-    }
-
-    const runner = this.dataSource.createQueryRunner();
-    try {
-      await runner.connect();
-      await runner.startTransaction();
-      await runner.query("SET LOCAL lock_timeout = '5s'");
-      await runner.query("SET LOCAL statement_timeout = '120s'");
-      const [db] = await runner.query(`
-        SELECT current_database() AS database_name,
-               pg_database_size(current_database())::bigint AS database_bytes
-      `);
-      if (String(db?.database_name || '') !== 'jeho-staging') {
-        throw new ForbiddenException('Full reset is restricted to the approved legacy jeho-staging database.');
-      }
-      if (String(db?.database_name || '') !== expectedDatabase) {
-        throw new BadRequestException('اسم قاعدة البيانات لا يطابق الاتصال الحالي؛ تم إلغاء الحذف.');
-      }
-
-      const tables = await runner.query(`
-        SELECT c.relname AS table_name
-        FROM pg_class c
-        JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'jeho_own'
-          AND c.relkind IN ('r', 'p')
-          AND NOT c.relispartition
-          AND c.relname NOT IN ('admin_users', 'app_settings')
-        ORDER BY c.relname
-      `);
-      if (!Array.isArray(tables) || tables.length === 0) {
-        throw new BadRequestException('لم يتم العثور على جداول بيانات JEHO للحذف.');
-      }
-
-      // Never let TRUNCATE ... CASCADE reach preserved control tables or
-      // tables outside the application schema.
-      const [unsafeReference] = await runner.query(`
-        SELECT child_ns.nspname AS child_schema,
-               child.relname AS child_table,
-               parent.relname AS parent_table
-        FROM pg_constraint fk
-        JOIN pg_class child ON child.oid = fk.conrelid
-        JOIN pg_namespace child_ns ON child_ns.oid = child.relnamespace
-        JOIN pg_class parent ON parent.oid = fk.confrelid
-        JOIN pg_namespace parent_ns ON parent_ns.oid = parent.relnamespace
-        WHERE fk.contype = 'f'
-          -- The reset truncates every JEHO table except the two control tables.
-          -- Abort if a table outside that deletion set depends on a table being truncated.
-          AND parent_ns.nspname = 'jeho_own'
-          AND parent.relname NOT IN ('admin_users', 'app_settings')
-          AND (
-            child_ns.nspname <> 'jeho_own'
-            OR child.relname IN ('admin_users', 'app_settings')
-          )
-        LIMIT 1
-      `);
-      if (unsafeReference) {
-        throw new BadRequestException(
-          'أُوقف الحذف لحماية جدول مرتبط خارج نطاق التصفير أو جدول الإدارة والإعدادات. يلزم مراجعة العلاقة أولًا.',
-        );
-      }
-
-      const quotedTables = tables.map((row: any) =>
-        '"jeho_own"."' + String(row.table_name).replace(/"/g, '""') + '"',
-      );
-      await runner.query(`TRUNCATE TABLE ${quotedTables.join(', ')} RESTART IDENTITY CASCADE`);
-      await runner.commitTransaction();
-
-      const [after] = await this.dataSource.query(`
-        SELECT pg_database_size(current_database())::bigint AS database_bytes
-      `);
-      return {
-        ok: true,
-        database: db.database_name,
-        truncatedTables: tables.length,
-        preservedTables: ['admin_users', 'app_settings'],
-        databaseBytesBefore: Number(db.database_bytes || 0),
-        databaseBytesAfter: Number(after?.database_bytes || 0),
-        note: 'تم تصفير صفوف جداول بيانات JEHO. قد لا ينخفض الحجم الفيزيائي فورًا؛ PostgreSQL قد يعيد استخدام المساحة المحررة بدل إرجاعها لنظام التخزين.',
-      };
-    } catch (error) {
-      if (runner.isTransactionActive) await runner.rollbackTransaction().catch(() => undefined);
-      if (error instanceof BadRequestException || error instanceof ForbiddenException) throw error;
-      throw new ServiceUnavailableException('فشل تصفير قاعدة البيانات وتم التراجع عن العملية.');
-    } finally {
-      await runner.release().catch(() => undefined);
-    }
   }
 
 }

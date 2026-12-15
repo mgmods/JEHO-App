@@ -21,6 +21,9 @@
     "test:games": "node --test -r ts-node/register src/modules/games/mikoo-gateway/mikoo-house-edge.util.spec.ts src/modules/games/casual-bet-idempotency.util.spec.ts",
     "test:agent-withdraw": "TS_NODE_FILES=true node --test -r ts-node/register src/modules/recharge-agents/agent-withdraw-flow.spec.ts",
     "test:cp-bootstrap": "node scripts/test-cp-bootstrap-postgres.js",
+    "test:database-cleanup": "TS_NODE_FILES=true node --test -r ts-node/register src/database/staging-database-cleanup.spec.ts src/database/daily-task-state-retention.spec.ts src/database/ranking-snapshot-retention.spec.ts src/database/ranking-snapshot-bootstrap.spec.ts",
+    "migrate:ranking-cache-repair": "node scripts/repair-ranking-snapshot-cache.js",
+    "ensure:storage-indexes": "node scripts/ensure-storage-indexes.js",
     "test:auth-room": "TS_NODE_FILES=true node --test -r ts-node/register src/modules/auth/auth-room-regression.spec.ts src/modules/rooms/rooms.service.spec.ts"
   },
   "dependencies": {
@@ -52,7 +55,7 @@
     "passport-jwt": "^4.0.1",
     "pg": "^8.13.1",
     "pngjs": "^7.0.0",
-    "protobufjs": "^8.7.1",
+    "protobufjs": "^8.8.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "socket.io": "^4.8.1",
@@ -86,10 +89,27 @@
     "@angular-devkit/core": {
       "ajv": "8.18.0"
     },
-    "minimatch": "11.0.8",
+    "minimatch": "11.0.13",
     "uuid": "$uuid",
     "glob": "14.0.6",
-    "websocket-driver": "0.8.1",
-    "ws": "$ws"
+    "websocket-driver": "0.8.3",
+    "ws": "$ws",
+    "engine.io": "6.6.13",
+    "protobufjs": "$protobufjs",
+    "@google-cloud/firestore": {
+      "protobufjs": "7.6.6"
+    },
+    "@grpc/grpc-js": {
+      "protobufjs": "7.6.6"
+    },
+    "@grpc/proto-loader": {
+      "protobufjs": "7.6.6"
+    },
+    "google-gax": {
+      "protobufjs": "7.6.6"
+    },
+    "proto3-json-serializer": {
+      "protobufjs": "7.6.6"
+    }
   }
 }
