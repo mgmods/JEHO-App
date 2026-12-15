@@ -106,7 +106,30 @@ test('daily task retention deletes only generated expired task keys in bounded b
     assert.ok(sql);
     assert.match(sql, /chat_task_\(peers\|paid\|session\)/);
     assert.match(sql, /host_room_\(invite\|invite_count\|dwell\)/);
-    assert.match(sql, /task_\(claims\|progress\)/);
+    assert.match(sql, /task_\\(claims\\|progress\\)/);
+    const matcher = sql.match(/WHERE "key" ~ '([^']+)'/)?.[1];
+    assert.ok(matcher);
+    const keyPattern = new RegExp(matcher);
+    const user = '123e4567-e89b-12d3-a456-426614174000';
+    const room = '223e4567-e89b-12d3-a456-426614174000';
+    const guest = '323e4567-e89b-12d3-a456-426614174000';
+    const day = '2026-11-01';
+    for (const key of [
+      `task_claims_${user}_${day}`,
+      `task_progress_${user}_${day}`,
+      `chat_task_peers_${user}_${day}`,
+      `chat_task_paid_${user}_${day}`,
+      `chat_task_session_${user}_${day}`,
+      `host_room_invite_${user}_${guest}_${day}`,
+      `host_room_invite_count_${user}_${day}`,
+      `host_room_dwell_${room}_${user}_${guest}_${day}`,
+    ]) assert.equal(keyPattern.test(key), true, key);
+    for (const key of [
+      `daily_login_state:${user}`,
+      'daily_login_rewards.v1',
+      'daily_tasks',
+      `host_room_invite_${user}_${day}`,
+    ]) assert.equal(keyPattern.test(key), false, key);
     assert.match(sql, /CURRENT_DATE - 14/);
     assert.match(sql, /LIMIT 2000/);
     assert.match(sql, /"updatedAt" ASC/);
