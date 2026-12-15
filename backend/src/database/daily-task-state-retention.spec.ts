@@ -104,7 +104,9 @@ test('daily task retention deletes only generated expired task keys in bounded b
     assert.equal(deleted, 2);
     const sql = fake.statements.find((statement) => statement.includes('DELETE FROM "jeho_own"."app_settings"'));
     assert.ok(sql);
-    assert.match(sql, /task_\(claims\|progress\)_/);
+    assert.match(sql, /chat_task_\(peers\|paid\|session\)/);
+    assert.match(sql, /host_room_\(invite\|invite_count\|dwell\)/);
+    assert.match(sql, /task_\(claims\|progress\)/);
     assert.match(sql, /CURRENT_DATE - 14/);
     assert.match(sql, /LIMIT 2000/);
     assert.match(sql, /"updatedAt" ASC/);
