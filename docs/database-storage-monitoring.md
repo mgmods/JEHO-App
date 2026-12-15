@@ -4,7 +4,7 @@
 
 - The dashboard's database overview is read-only.
 - PostgreSQL SQL metrics are not the same as the Ghaymah volume quota. SQL cannot account for the provider's loader SQLite files, container files, backups, or every volume-level artifact.
-- No broad or financial-data deletion is enabled by default. Ranking-cache expiry is a separate automatic maintenance path because snapshots are rebuildable projections.
+- No broad or financial-data deletion is enabled by default. Ranking-cache expiry runs only in the scheduled maintenance task and is gated by the same explicit cleanup flags, exact database allowlist, and advisory lock as the other retention jobs because snapshots are rebuildable projections.
 - Read-only database-size diagnostics run on approved JEHO databases, including `jehotest`. Row deletion is disabled by default and limited to exact database names in `JEHO_DB_CLEANUP_ALLOWED_DATABASES` (default: `jeho-staging`); approving `jehotest` for diagnostics does not enable deletion there.
 - The cleanup allowlist is intentionally narrow:
   - OTP rows whose expiry is older than 7 days.
@@ -63,12 +63,15 @@ The script takes a dedicated advisory lock, keeps the newest snapshot for each `
 
 ## Rebuildable ranking-cache retention
 
-`ranking_snapshots` is a rebuildable cache, not the wallet or reward ledger. Ranking refreshes use a unique `(period, category, periodKey, targetId)` key and update rows in place to avoid repeated delete/insert churn. Old cache rows are pruned in bounded batches:
+`ranking_snapshots` is a rebuildable cache, not the wallet or reward ledger. Ranking refreshes use a unique `(period, category, periodKey, targetId)` key and update rows in place to avoid repeated delete/insert churn. Expired cache snapshots are no longer pruned during a user-facing ranking request. They are handled by the scheduled database-maintenance task:
 - Daily snapshots: 14 days.
 - Weekly snapshots: 90 days.
 - Monthly snapshots: 400 days.
-- Maximum 2,000 rows per pass, at most once per process per 24 hours.
-A `createdAt` index supports the expiry scan. This cache-only retention is separate from the explicit cleanup flags; no wallet, gift, or transaction records are touched.
+- Maximum 2,000 rows per scheduled pass, protected by a dedicated PostgreSQL advisory lock.
+- Runs only when both `JEHO_DB_CLEANUP_ENABLED=true` and `JEHO_DB_CLEANUP_BACKUP_VERIFIED=true` are set and the exact connected database is in `JEHO_DB_CLEANUP_ALLOWED_DATABASES` (default: `jeho-staging`).
+- Runs VACUUM (ANALYZE) only after that pass actually deletes cache rows.
+
+The `createdAt` index supports the expiry scan. With the default safety settings, this job performs no deletion. No wallet, gift, or transaction records are touched.
 
 ## Application media and data-growth review
 
