@@ -10,6 +10,12 @@ const EXPECTED_INDEX_DEFINITION =
   'create unique index uq_ranking_snapshot_scope_target on jeho_own.ranking_snapshots using btree (period, category, periodkey, targetid)';
 
 function normalizeDefinition(value) {
+  return String(value || '').replace(/"/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+const EXPECTED_INDEX_DEFINITION =
+  'create unique index uq_ranking_snapshot_scope_target on jeho_own.ranking_snapshots using btree (period, category, periodkey, targetid)';
+
+function normalizeDefinition(value) {
   return String(value || '').replace(/"/g, '').replace(/\\s+/g, ' ').trim().toLowerCase();
 }
 
@@ -103,11 +109,23 @@ async function main() {
           JOIN pg_namespace ns ON ns.oid = idx.relnamespace
           WHERE ns.nspname = 'jeho_own'
             AND idx.relname = $1
-        ) AS index_name_exists
+        ) AS index_name_exists,
+        (
+          SELECT pg_get_indexdef(i.indexrelid)
+          FROM pg_index i
+          JOIN pg_class idx ON idx.oid = i.indexrelid
+          JOIN pg_namespace ns ON ns.oid = idx.relnamespace
+          WHERE ns.nspname = 'jeho_own'
+            AND idx.relname = $1
+            AND i.indrelid = '"jeho_own"."ranking_snapshots"'::regclass
+          LIMIT 1
+        ) AS index_definition
     `, [INDEX_NAME]);
 
-    if (indexState.rows[0]?.index_ready === true) {
-      console.log('[JEHO ranking cache repair] Unique cache index is already valid; no changes made.');
+    const indexDefinitionMatches =
+      normalizeDefinition(indexState.rows[0]?.index_definition) === EXPECTED_INDEX_DEFINITION;
+    if (indexState.rows[0]?.index_ready === true && indexDefinitionMatches) {
+      console.log('[JEHO ranking cache repair] Exact unique cache index is already valid; no changes made.');
       return;
     }
 
