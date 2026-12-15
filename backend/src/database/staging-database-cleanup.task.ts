@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { DataSource } from 'typeorm';
 import { runStagingDatabaseCleanup } from './staging-database-cleanup';
 import { runDailyTaskStateRetention } from './daily-task-state-retention';
+import { runRankingSnapshotRetention } from './ranking-snapshot-retention';
 
 const CLEANUP_PROCESS_STARTED_AT = new Date().toISOString();
 let cleanupRunSequence = 0;
@@ -76,6 +77,14 @@ export class StagingDatabaseCleanupTask implements OnModuleInit, OnModuleDestroy
         }
       } catch (error) {
         this.logger.warn('Daily task-state retention failed safely; the next scheduled pass can retry.', error instanceof Error ? error.message : String(error));
+      }
+      try {
+        const deletedSnapshots = await runRankingSnapshotRetention(this.dataSource);
+        if (deletedSnapshots > 0) {
+          this.logger.log(`Ranking snapshot retention removed ${deletedSnapshots} expired rebuildable cache rows (daily 14d, weekly 90d, monthly 400d; bounded batch).`);
+        }
+      } catch (error) {
+        this.logger.warn('Ranking snapshot retention failed safely; the next scheduled pass can retry.', error instanceof Error ? error.message : String(error));
       }
     } catch (error) {
       this.logger.error(
