@@ -1,5 +1,12 @@
 import { QueryRunner } from 'typeorm';
 
+const EXPECTED_RANKING_INDEX =
+  'create unique index uq_ranking_snapshot_scope_target on jeho_own.ranking_snapshots using btree (period, category, periodkey, targetid)';
+
+function normalizeIndexDefinition(value: unknown): string {
+  return String(value || '').replace(/"/g, '').replace(/\\s+/g, ' ').trim().toLowerCase();
+}
+
 /**
  * Ranking snapshots are rebuildable cache rows, not financial history.
  * Startup must never delete rows to repair old duplicates: even bounded
@@ -43,15 +50,27 @@ export async function ensureRankingSnapshotStorage(runner: QueryRunner): Promise
         JOIN pg_namespace ns ON ns.oid = idx.relnamespace
         WHERE ns.nspname = 'jeho_own'
           AND idx.relname = 'uq_ranking_snapshot_scope_target'
-      ) AS index_name_exists
+      ) AS index_name_exists,
+      (
+        SELECT pg_get_indexdef(i.indexrelid)
+        FROM pg_index i
+        JOIN pg_class idx ON idx.oid = i.indexrelid
+        JOIN pg_namespace ns ON ns.oid = idx.relnamespace
+        WHERE ns.nspname = 'jeho_own'
+          AND idx.relname = 'uq_ranking_snapshot_scope_target'
+          AND i.indrelid = '"jeho_own"."ranking_snapshots"'::regclass
+        LIMIT 1
+      ) AS index_definition
   `);
 
-  if (indexState?.index_ready !== true) {
+  const indexDefinitionMatches =
+    normalizeIndexDefinition(indexState?.index_definition) === EXPECTED_RANKING_INDEX;
+  if (indexState?.index_ready !== true || !indexDefinitionMatches) {
     // An invalid index with this name makes IF NOT EXISTS silently skip the
     // required index. Do not drop/rebuild it during API startup.
     if (indexState?.index_name_exists === true) {
       console.warn(
-        '[RankingSnapshotBootstrap] Existing ranking unique-index name is present but not valid; leaving it untouched for explicit migration.',
+        '[RankingSnapshotBootstrap] Existing ranking unique-index name is invalid or has an unexpected definition; leaving it untouched for explicit migration.',
       );
     } else {
       const [duplicateState] = await runner.query(`
