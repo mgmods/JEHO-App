@@ -9,7 +9,7 @@
 - The cleanup allowlist is intentionally narrow:
   - OTP rows whose expiry is older than 7 days.
   - Room-seat signal rows whose expiry is older than 1 day.
-  - Exact generated daily task runtime keys older than 14 days: task claims/progress, daily chat-task peers/paid/session state, and daily host-room invite/count/dwell state. The matcher requires the expected UUID segments and date suffix; permanent daily-login streaks and task configuration are excluded. One bounded pass of 2,000 rows runs during daily maintenance.
+  - Exact generated daily task runtime keys older than 14 days: `task_claims`/`task_progress`, `chat_task_peers`/`chat_task_paid`/`chat_task_session`, `host_room_invite`/`host_room_invite_count`/`host_room_dwell`. The matcher requires the expected UUID segments and date suffix; permanent daily-login streaks and task configuration are excluded. One bounded pass of 2,000 rows runs during daily maintenance.
 - OTP and room-seat cleanup are limited to 5 batches of 2,000 rows per run. Daily task-state cleanup is limited to 2,000 rows per pass and runs only from the scheduled maintenance task, never on a user-facing task request.
 - A PostgreSQL advisory lock prevents overlapping instances.
 - If an error occurs after one or more bounded batches have deleted rows, the result reports `partial` and includes the confirmed deleted counts; review logs before retrying.
