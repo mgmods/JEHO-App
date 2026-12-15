@@ -136,7 +136,7 @@ export class ContentModerationService implements OnModuleInit {
       if (this.schemaRetryTimer) clearInterval(this.schemaRetryTimer);
       this.schemaRetryTimer = null;
     } catch (err) {
-      this.log.warn(
+      this.log.log(
         `room_chat_penalties ensure deferred; retrying safely: ${
           err instanceof Error ? err.message : String(err)
         }`,
