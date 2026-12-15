@@ -108,3 +108,34 @@ If PostgreSQL cannot start because the Cumin S3 loader reports a malformed SQLit
 - Verify cleanup rejects database names not present in the exact allowlist; production diagnostics remain read-only by default.
 - Verify no reset/reset-preview endpoint remains.
 - Do not deploy to Ghaymah until the failed staging database has been recovered and reviewed.
+
+
+## Follow-up audit: media references, webhook payloads, and scheduled writers
+
+This audit is intentionally read-only; it does not change retention or delete existing data.
+
+### Media replacement and deletion
+
+- `MediaCleanupService.deleteUploadUrl()` only removes a local file under the server's `/uploads` directory. It does not delete Supabase Storage objects. Remote orphan cleanup is therefore not implemented by this service.
+- `replaceUpload()` is called for user avatars, profile covers, and room covers. User profile updates also delete removed album/profile-cover URLs.
+- The profile and room update paths currently invoke local-file cleanup before all corresponding database saves complete. If a later save fails, the old local file may already be gone while the old URL remains in the database.
+- A media URL may be referenced in more than one field (for example, an avatar and an album entry, or a room cover and an agency logo). The cleanup service does not perform a global reference check before unlinking a local file.
+- Therefore, do not add automatic remote-object deletion or broaden local deletion. A safe future implementation must first move cleanup after successful persistence and verify that no supported entity/field still references the exact object. Until that reference inventory exists, orphan detection should report candidates only.
+
+### Payment webhook and notification history
+
+- `payment_webhook_events` has a unique provider/event ID constraint, which prevents duplicate rows for the same provider event. It also stores the event payload as JSON and currently has no retention policy.
+- Keep webhook identity, processing state, and the data required for payment dispute/retry/audit workflows. Do not truncate payloads or delete processed events until provider-specific retry windows, financial audit requirements, and a durable archive/restore process are defined.
+- Notifications are durable inbox/history records. Their payload and text may include wallet, agency, VIP, or administrative information. No age-based deletion is authorized by this audit.
+
+### Scheduled payment reconciliation
+
+- Binance wallet deposit reconciliation is scheduled every 30 seconds. A process-local guard prevents overlap within one backend process, and completed provider transaction IDs are checked before crediting.
+- The process-local guard does not coordinate multiple backend replicas. Any future distributed scheduling/locking change must preserve the wallet's transaction-level idempotency and must not make Redis the source of truth for credits.
+- Monitor reconciliation duration, pending-order count, provider API failures, and completed credits. Do not increase the polling frequency or persist repeated poll snapshots.
+
+### Safe next actions
+
+1. Add read-only diagnostics for counts and byte estimates of webhook events, notifications, chat, gift history, and wallet/payment ledgers; show the largest JSON payloads only as sizes/IDs, never secrets or raw payloads.
+2. Add a read-only media reference inventory and orphan-candidate report across all known URL columns and the configured storage bucket.
+3. Only after reference checks and backup/restore validation, consider a separately approved retention/archive policy for non-financial data. Financial, identity, moderation, and user-visible history remain preserved by default.
