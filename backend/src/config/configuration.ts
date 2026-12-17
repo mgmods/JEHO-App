@@ -24,8 +24,25 @@ export default registerAs('app', () => {
     if (!databaseUrl && (!databasePassword || databasePassword.length < 16)) {
       throw new Error('Set DATABASE_URL or a DB_PASSWORD of at least 16 characters in production');
     }
-    if (databaseUrl && !['postgres://', 'postgresql://'].some((prefix) => databaseUrl.toLowerCase().startsWith(prefix))) {
-      throw new Error('DATABASE_URL must be a PostgreSQL connection URL');
+    if (databaseUrl) {
+      let parsed: URL;
+      try {
+        parsed = new URL(databaseUrl);
+      } catch {
+        throw new Error('DATABASE_URL must be a valid PostgreSQL connection URL');
+      }
+      let username = '';
+      try {
+        username = decodeURIComponent(parsed.username || '').trim();
+      } catch {
+        throw new Error('DATABASE_URL contains an invalid URL-encoded PostgreSQL username');
+      }
+      if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
+        throw new Error('DATABASE_URL must use postgres:// or postgresql://');
+      }
+      if (!username) {
+        throw new Error('DATABASE_URL is missing the PostgreSQL username. Set a URL with username@host or provide complete DB_HOST/DB_PORT/DB_USERNAME/DB_PASSWORD/DB_DATABASE settings.');
+      }
     }
     if (process.env.JWT_SECRET === process.env.JWT_REFRESH_SECRET) {
       throw new Error('JWT_SECRET and JWT_REFRESH_SECRET must be different');
