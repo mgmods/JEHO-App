@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { DataSource } from 'typeorm';
+import { DataSource, Table } from 'typeorm';
 import {
   JEHO_SCHEMA_LOCK_ID,
   JEHO_SCHEMA_LOCK_NAMESPACE,
@@ -330,8 +330,47 @@ const entityList = Object.values(entities).filter(
               console.log(`[JEHO-OWN DB STEP] adopted legacy table ${tableName} into jeho_own`);
             }
             console.log(
-              `[JEHO-OWN DB STEP] legacy adoption summary: moved=${adoptedTables}, alreadyInJeho=${alreadyPresent}, missingInBoth=${missingInBothSchemas} [${missingTableNames.join(', ')}], conflictsLeftUntouched=${conflictingTables}; no rows copied or deleted`,
+              `[JEHO-OWN DB STEP] legacy adoption summary: moved=${adoptedTables}, alreadyInJeho=${alreadyPresent}, missingInBoth=${missingTableNames.join(', ')} [${missingTableNames.join(', ')}], conflictsLeftUntouched=${conflictingTables}; no rows copied or deleted`,
             );
+
+            // Repair partially provisioned JEHO schemas by creating ONLY entity tables
+            // that are absent from both schemas. Existing tables are never synchronized,
+            // altered, truncated, or replaced. Create all missing tables first without FKs,
+            // then attach their metadata-defined FKs after every parent table exists.
+            console.log('[JEHO-OWN DB STEP] missing entity-table repair: start');
+            try {
+              const missingEntityTables = [];
+              for (const metadata of appDataSource.entityMetadatas) {
+                if (metadata.tableType === 'view' || metadata.tableType === 'materialized-view') continue;
+                const tableName = String(metadata.tableName || '');
+                if (!tableName) continue;
+                const [state] = await schemaLockRunner.query(
+                  `SELECT EXISTS (
+                     SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                     WHERE n.nspname='jeho_own' AND c.relname=$1 AND c.relkind IN ('r','p')
+                   ) AS present`,
+                  [tableName],
+                );
+                if (!state.present) missingEntityTables.push(metadata);
+              }
+
+              const createdEntityTables = [];
+              for (const metadata of missingEntityTables) {
+                const table = Table.create(metadata, appDataSource.driver);
+                await schemaLockRunner.createTable(table, true, false, true);
+                createdEntityTables.push({ metadata, table });
+                console.warn('[JEHO-OWN DB] Created missing entity table without touching existing data:', metadata.tableName);
+              }
+              for (const { metadata, table } of createdEntityTables) {
+                if (table.foreignKeys?.length) {
+                  await schemaLockRunner.createForeignKeys(metadata.tablePath, table.foreignKeys);
+                }
+              }
+              console.log('[JEHO-OWN DB STEP] missing entity-table repair: complete; created=' + createdEntityTables.length);
+            } catch (error) {
+              schemaMaintenanceHadFailure = true;
+              console.error('[JEHO-OWN DB] Missing entity-table repair failed; existing tables and rows were preserved.', error instanceof Error ? error.message : String(error));
+            }
 
             // Global voice-room advertisements: additive, idempotent schema bootstrap.
             // This runs under the shared JEHO schema advisory lock and never synchronizes existing tables.
