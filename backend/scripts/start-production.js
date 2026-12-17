@@ -277,12 +277,33 @@ async function databaseIsReady() {
     if (schemaState.markerExists && schemaState.status == null && schemaState.hasUsersTable) {
       console.warn('[JEHO-OWN startup] Ignoring an orphaned empty provision marker: established JEHO schema detected; no seed or data changes will run.');
     }
+    // A users table alone is not proof that the production schema is ready.
+    // Older partial deployments may have users while core tables are missing;
+    // starting Nest in that state floods PostgreSQL with relation-does-not-exist.
+    // Never auto-run synchronize/seed against a non-empty production schema.
+    const requiredCoreTables = [
+      'users',
+      'rooms',
+      'app_settings',
+      'contests',
+      'user_cosmetics',
+    ];
     const result = await client.query(
-      "select exists (select 1 from information_schema.tables where table_schema='jeho_own' and table_name='users') as ready",
+      `SELECT table_name
+       FROM information_schema.tables
+       WHERE table_schema = 'jeho_own'
+         AND table_type = 'BASE TABLE'
+         AND table_name = ANY($1::text[])`,
+      [requiredCoreTables],
     );
-    const ready = Boolean(result.rows[0]?.ready);
-    console.log(`[JEHO-OWN startup] Database readiness check: ${ready ? 'ready; skipping seed' : 'schema not initialized; seed required'}.`);
-    return ready;
+    const present = new Set(result.rows.map((row) => row.table_name));
+    const missing = requiredCoreTables.filter((table) => !present.has(table));
+    if (missing.length) {
+      console.error('[JEHO-OWN startup] Production schema is incomplete; API startup is blocked to prevent repeated SQL errors. Missing core tables:', missing.join(', '));
+      return false;
+    }
+    console.log('[JEHO-OWN startup] Core schema readiness check: all required tables exist; skipping seed.');
+    return true;
   } catch (error) {
     console.error('[JEHO-OWN startup] Database readiness check failed:', JSON.stringify({
       name: error?.name,
