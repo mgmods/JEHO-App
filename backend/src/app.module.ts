@@ -260,51 +260,67 @@ const entityList = Object.values(entities).filter(
               return;
             }
             try {
-            // Adopt known JEHO tables left in public by older deployments, including
-            // partially migrated installations. ALTER TABLE ... SET SCHEMA preserves
-            // table OIDs, rows, indexes, constraints and foreign-key relationships.
-            // Only run when the complete legacy core signature exists in public; this
-            // prevents moving unrelated public tables into the application schema.
+            // Adopt each known JEHO entity table independently. The former all-or-nothing
+            // core-signature check skipped EVERY table when even one legacy core table was
+            // absent, leaving valid public.users / public.rooms / public.app_settings stranded.
+            // Moving a table preserves its OID, rows, indexes and FK references; if both
+            // schemas already contain a table, keep jeho_own authoritative and never merge/delete.
             console.log('[JEHO-OWN DB STEP] legacy public-schema adoption: inspect');
-            const [{ legacy_core_tables: legacyCoreTables }] = await schemaLockRunner.query(
-              `SELECT (
-                 to_regclass('public.users') IS NOT NULL AND
-                 to_regclass('public.rooms') IS NOT NULL AND
-                 to_regclass('public.app_settings') IS NOT NULL
-               ) AS legacy_core_tables`,
-            );
-            if (legacyCoreTables === true) {
-              let adoptedTables = 0;
-              let alreadyPresent = 0;
-              for (const metadata of appDataSource.entityMetadatas) {
-                const tableName = String(metadata.tableName || '').replace(/"/g, '""');
-                if (!tableName) continue;
-                const [{ targetExists, legacyExists }] = await schemaLockRunner.query(
-                  `SELECT
-                     to_regclass($1) IS NOT NULL AS "targetExists",
-                     to_regclass($2) IS NOT NULL AS "legacyExists"`,
-                  [`jeho_own."${tableName}"`, `public."${tableName}"`],
-                );
-                if (targetExists) {
-                  alreadyPresent += 1;
-                  continue;
-                }
-                if (!legacyExists) continue;
-                await schemaLockRunner.query(
-                  `ALTER TABLE "public"."${tableName}" SET SCHEMA "jeho_own"`,
-                );
-                adoptedTables += 1;
-                console.log(`[JEHO-OWN DB STEP] adopted legacy table ${tableName} into jeho_own`);
+            let adoptedTables = 0;
+            let alreadyPresent = 0;
+            let missingInBothSchemas = 0;
+            let conflictingTables = 0;
+            for (const metadata of appDataSource.entityMetadatas) {
+              const tableName = String(metadata.tableName || '').replace(/"/g, '""');
+              if (!tableName) continue;
+              const [state] = await schemaLockRunner.query(
+                `SELECT
+                   EXISTS (
+                     SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                     WHERE n.nspname='jeho_own' AND c.relname=$1 AND c.relkind IN ('r','p')
+                   ) AS "targetExists",
+                   EXISTS (
+                     SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                     WHERE n.nspname='public' AND c.relname=$1 AND c.relkind IN ('r','p')
+                   ) AS "legacyExists"`,
+                [tableName],
+              );
+              if (state.targetExists && state.legacyExists) {
+                conflictingTables += 1;
+                console.warn(`[JEHO-OWN DB] Both public and jeho_own contain ${tableName}; keeping jeho_own and leaving public untouched.`);
+                continue;
               }
-              console.log(`[JEHO-OWN DB STEP] legacy public-schema adoption: moved ${adoptedTables} missing tables; kept ${alreadyPresent} existing target tables; no rows copied or deleted`);
-            } else {
-              console.log('[JEHO-OWN DB STEP] legacy public-schema adoption: skipped (legacy core signature not found)');
+              if (state.targetExists) {
+                alreadyPresent += 1;
+                continue;
+              }
+              if (!state.legacyExists) {
+                missingInBothSchemas += 1;
+                continue;
+              }
+              await schemaLockRunner.query(
+                `ALTER TABLE "public"."${tableName}" SET SCHEMA "jeho_own"`,
+              );
+              adoptedTables += 1;
+              console.log(`[JEHO-OWN DB STEP] adopted legacy table ${tableName} into jeho_own`);
             }
+            console.log(
+              `[JEHO-OWN DB STEP] legacy adoption summary: moved=${adoptedTables}, alreadyInJeho=${alreadyPresent}, missingInBoth=${missingInBothSchemas}, conflictsLeftUntouched=${conflictingTables}; no rows copied or deleted`,
+            );
 
             // Global voice-room advertisements: additive, idempotent schema bootstrap.
             // This runs under the shared JEHO schema advisory lock and never synchronizes existing tables.
             console.log('[JEHO-OWN DB STEP] room_advertisements: start');
             try {
+              const [adDependencies] = await schemaLockRunner.query(`
+                SELECT
+                  to_regclass('"jeho_own"."users"') IS NOT NULL AS "usersExists",
+                  to_regclass('"jeho_own"."app_settings"') IS NOT NULL AS "appSettingsExists"
+              `);
+              if (!adDependencies.usersExists) {
+                schemaMaintenanceHadFailure = true;
+                console.warn('[AdvertisementsBootstrap] Deferred: jeho_own.users is missing in both known schemas; refusing to create a table with a broken user foreign key.');
+              } else {
               await schemaLockRunner.query(`
                 CREATE TABLE IF NOT EXISTS "jeho_own"."room_advertisements" (
                   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -331,6 +347,66 @@ const entityList = Object.values(entities).filter(
               await schemaLockRunner.query('CREATE INDEX IF NOT EXISTS "idx_room_ads_queue" ON "jeho_own"."room_advertisements" ("status","queueOrder","createdAt")');
               await schemaLockRunner.query('CREATE INDEX IF NOT EXISTS "idx_room_ads_sender_day" ON "jeho_own"."room_advertisements" ("senderId","createdAt")');
               await schemaLockRunner.query('CREATE UNIQUE INDEX IF NOT EXISTS "uq_room_ads_idempotency" ON "jeho_own"."room_advertisements" ("idempotencyKey") WHERE "idempotencyKey" IS NOT NULL');
+
+              if (adDependencies.appSettingsExists) {
+                // Older installs can contain duplicate keys from repeated manual seeds.
+                // Keep the newest row active; preserve every older row and its value under
+                // a stable archival key instead of deleting or silently discarding data.
+                const [indexState] = await schemaLockRunner.query(`
+                  SELECT i.indisvalid AS valid
+                  FROM pg_class idx
+                  JOIN pg_namespace ns ON ns.oid=idx.relnamespace
+                  JOIN pg_index i ON i.indexrelid=idx.oid
+                  WHERE ns.nspname='jeho_own' AND idx.relname='IDX_975c2db59c65c05fd9c6b63a2a'
+                  LIMIT 1
+                `);
+                if (indexState && indexState.valid !== true) {
+                  await schemaLockRunner.query('DROP INDEX CONCURRENTLY IF EXISTS "jeho_own"."IDX_975c2db59c65c05fd9c6b63a2a"');
+                }
+                const [keyColumn] = await schemaLockRunner.query(`
+                  SELECT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema='jeho_own' AND table_name='app_settings' AND column_name='key'
+                  ) AS exists
+                `);
+                if (keyColumn.exists) {
+                  const duplicateRows = await schemaLockRunner.query(`
+                    WITH ranked AS (
+                      SELECT id, key,
+                        row_number() OVER (
+                          PARTITION BY key
+                          ORDER BY "updatedAt" DESC NULLS LAST, "createdAt" DESC NULLS LAST, id ASC
+                        ) AS position
+                      FROM "jeho_own"."app_settings"
+                    )
+                    UPDATE "jeho_own"."app_settings" settings
+                    SET key='__legacy_dup_' || replace(settings.id::text, '-', ''),
+                        description=left(
+                          concat_ws(' ', nullif(settings.description, ''),
+                            '[preserved duplicate key: ' || ranked.key || ']'),
+                          255
+                        )
+                    FROM ranked
+                    WHERE ranked.id=settings.id AND ranked.position > 1
+                    RETURNING settings.id
+                  `);
+                  if (duplicateRows.length) {
+                    console.warn(`[JEHO-OWN DB] Preserved ${duplicateRows.length} duplicate app_settings rows under stable legacy keys; newest value per original key remains active.`);
+                  }
+                  await schemaLockRunner.query(`
+                    CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "IDX_975c2db59c65c05fd9c6b63a2a"
+                    ON "jeho_own"."app_settings" ("key")
+                  `);
+                } else {
+                  schemaMaintenanceHadFailure = true;
+                  console.error('[JEHO-OWN DB] app_settings exists but its key column is missing; unique-key repair was not attempted.');
+                }
+              } else {
+                schemaMaintenanceHadFailure = true;
+                console.warn('[AdvertisementsBootstrap] app_settings is missing in both known schemas; advertisement defaults were not inserted.');
+              }
+
+              if (adDependencies.appSettingsExists) {
               await schemaLockRunner.query(`
                 INSERT INTO "jeho_own"."app_settings" ("id","key","value","description","createdAt","updatedAt")
                 SELECT gen_random_uuid(),'voice_room_ads_config',
@@ -344,7 +420,9 @@ const entityList = Object.values(entities).filter(
                   'Voice room advertising banned words, comma-separated',NOW(),NOW()
                 WHERE NOT EXISTS (SELECT 1 FROM "jeho_own"."app_settings" WHERE "key"='voice_room_ads_banned_words')
               `);
+              }
               console.log('[JEHO-OWN DB STEP] room_advertisements: complete');
+              }
             } catch (error) {
               schemaMaintenanceHadFailure = true;
               console.error('[AdvertisementsBootstrap] Could not initialize advertisement tables/settings.', error instanceof Error ? error.message : String(error));
