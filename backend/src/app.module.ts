@@ -393,10 +393,22 @@ const entityList = Object.values(entities).filter(
                   if (duplicateRows.length) {
                     console.warn(`[JEHO-OWN DB] Preserved ${duplicateRows.length} duplicate app_settings rows under stable legacy keys; newest value per original key remains active.`);
                   }
-                  await schemaLockRunner.query(`
-                    CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "IDX_975c2db59c65c05fd9c6b63a2a"
-                    ON "jeho_own"."app_settings" ("key")
+                  const [uniqueKeyIndex] = await schemaLockRunner.query(`
+                    SELECT EXISTS (
+                      SELECT 1
+                      FROM pg_index i
+                      JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
+                      WHERE i.indrelid='jeho_own.app_settings'::regclass
+                        AND i.indisunique AND i.indisvalid AND i.indpred IS NULL
+                        AND i.indnkeyatts=1 AND a.attname='key'
+                    ) AS exists
                   `);
+                  if (!uniqueKeyIndex.exists) {
+                    await schemaLockRunner.query(`
+                      CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "IDX_975c2db59c65c05fd9c6b63a2a"
+                      ON "jeho_own"."app_settings" ("key")
+                    `);
+                  }
                 } else {
                   schemaMaintenanceHadFailure = true;
                   console.error('[JEHO-OWN DB] app_settings exists but its key column is missing; unique-key repair was not attempted.');
