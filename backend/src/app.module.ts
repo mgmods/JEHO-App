@@ -269,6 +269,7 @@ const entityList = Object.values(entities).filter(
             let adoptedTables = 0;
             let alreadyPresent = 0;
             let missingInBothSchemas = 0;
+            const missingTableNames: string[] = [];
             let conflictingTables = 0;
             for (const metadata of appDataSource.entityMetadatas) {
               const tableName = String(metadata.tableName || '').replace(/"/g, '""');
@@ -296,6 +297,7 @@ const entityList = Object.values(entities).filter(
               }
               if (!state.legacyExists) {
                 missingInBothSchemas += 1;
+                missingTableNames.push(tableName);
                 continue;
               }
               await schemaLockRunner.query(
@@ -305,7 +307,7 @@ const entityList = Object.values(entities).filter(
               console.log(`[JEHO-OWN DB STEP] adopted legacy table ${tableName} into jeho_own`);
             }
             console.log(
-              `[JEHO-OWN DB STEP] legacy adoption summary: moved=${adoptedTables}, alreadyInJeho=${alreadyPresent}, missingInBoth=${missingInBothSchemas}, conflictsLeftUntouched=${conflictingTables}; no rows copied or deleted`,
+              `[JEHO-OWN DB STEP] legacy adoption summary: moved=${adoptedTables}, alreadyInJeho=${alreadyPresent}, missingInBoth=${missingInBothSchemas} [${missingTableNames.join(', ')}], conflictsLeftUntouched=${conflictingTables}; no rows copied or deleted`,
             );
 
             // Global voice-room advertisements: additive, idempotent schema bootstrap.
@@ -317,37 +319,6 @@ const entityList = Object.values(entities).filter(
                   to_regclass('"jeho_own"."users"') IS NOT NULL AS "usersExists",
                   to_regclass('"jeho_own"."app_settings"') IS NOT NULL AS "appSettingsExists"
               `);
-              if (!adDependencies.usersExists) {
-                schemaMaintenanceHadFailure = true;
-                console.warn('[AdvertisementsBootstrap] Deferred: jeho_own.users is missing in both known schemas; refusing to create a table with a broken user foreign key.');
-              } else {
-              await schemaLockRunner.query(`
-                CREATE TABLE IF NOT EXISTS "jeho_own"."room_advertisements" (
-                  "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-                  "senderId" uuid NOT NULL REFERENCES "jeho_own"."users"("id") ON DELETE CASCADE,
-                  "senderName" varchar(128) NOT NULL,
-                  "senderImageUrl" varchar(512),
-                  "text" varchar(500) NOT NULL,
-                  "status" varchar(16) NOT NULL DEFAULT 'queued',
-                  "queueOrder" bigint NOT NULL DEFAULT 0,
-                  "startedAt" timestamptz,
-                  "completedAt" timestamptz,
-                  "nextEligibleAt" timestamptz,
-                  "rejectionCode" varchar(64),
-                  "rejectionReason" varchar(255),
-                  "idempotencyKey" varchar(128),
-                  "displayTemplateId" varchar(64),
-                  "displayDurationMs" integer NOT NULL DEFAULT 9000,
-                  "createdAt" timestamptz NOT NULL DEFAULT now(),
-                  "updatedAt" timestamptz NOT NULL DEFAULT now()
-                )
-              `);
-              // Keep the bootstrap aligned with Advertisement entity on both old and new installs.
-              await schemaLockRunner.query('ALTER TABLE "jeho_own"."room_advertisements" ADD COLUMN IF NOT EXISTS "displayConfig" jsonb');
-              await schemaLockRunner.query('CREATE INDEX IF NOT EXISTS "idx_room_ads_queue" ON "jeho_own"."room_advertisements" ("status","queueOrder","createdAt")');
-              await schemaLockRunner.query('CREATE INDEX IF NOT EXISTS "idx_room_ads_sender_day" ON "jeho_own"."room_advertisements" ("senderId","createdAt")');
-              await schemaLockRunner.query('CREATE UNIQUE INDEX IF NOT EXISTS "uq_room_ads_idempotency" ON "jeho_own"."room_advertisements" ("idempotencyKey") WHERE "idempotencyKey" IS NOT NULL');
-
               if (adDependencies.appSettingsExists) {
                 // Older installs can contain duplicate keys from repeated manual seeds.
                 // Keep the newest row active; preserve every older row and its value under
@@ -417,6 +388,37 @@ const entityList = Object.values(entities).filter(
                 schemaMaintenanceHadFailure = true;
                 console.warn('[AdvertisementsBootstrap] app_settings is missing in both known schemas; advertisement defaults were not inserted.');
               }
+
+              if (!adDependencies.usersExists) {
+                schemaMaintenanceHadFailure = true;
+                console.warn('[AdvertisementsBootstrap] Deferred: jeho_own.users is missing in both known schemas; refusing to create a table with a broken user foreign key.');
+              } else {
+              await schemaLockRunner.query(`
+                CREATE TABLE IF NOT EXISTS "jeho_own"."room_advertisements" (
+                  "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+                  "senderId" uuid NOT NULL REFERENCES "jeho_own"."users"("id") ON DELETE CASCADE,
+                  "senderName" varchar(128) NOT NULL,
+                  "senderImageUrl" varchar(512),
+                  "text" varchar(500) NOT NULL,
+                  "status" varchar(16) NOT NULL DEFAULT 'queued',
+                  "queueOrder" bigint NOT NULL DEFAULT 0,
+                  "startedAt" timestamptz,
+                  "completedAt" timestamptz,
+                  "nextEligibleAt" timestamptz,
+                  "rejectionCode" varchar(64),
+                  "rejectionReason" varchar(255),
+                  "idempotencyKey" varchar(128),
+                  "displayTemplateId" varchar(64),
+                  "displayDurationMs" integer NOT NULL DEFAULT 9000,
+                  "createdAt" timestamptz NOT NULL DEFAULT now(),
+                  "updatedAt" timestamptz NOT NULL DEFAULT now()
+                )
+              `);
+              // Keep the bootstrap aligned with Advertisement entity on both old and new installs.
+              await schemaLockRunner.query('ALTER TABLE "jeho_own"."room_advertisements" ADD COLUMN IF NOT EXISTS "displayConfig" jsonb');
+              await schemaLockRunner.query('CREATE INDEX IF NOT EXISTS "idx_room_ads_queue" ON "jeho_own"."room_advertisements" ("status","queueOrder","createdAt")');
+              await schemaLockRunner.query('CREATE INDEX IF NOT EXISTS "idx_room_ads_sender_day" ON "jeho_own"."room_advertisements" ("senderId","createdAt")');
+              await schemaLockRunner.query('CREATE UNIQUE INDEX IF NOT EXISTS "uq_room_ads_idempotency" ON "jeho_own"."room_advertisements" ("idempotencyKey") WHERE "idempotencyKey" IS NOT NULL');
 
               if (adDependencies.appSettingsExists) {
               await schemaLockRunner.query(`
