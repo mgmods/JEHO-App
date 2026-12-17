@@ -104,6 +104,7 @@ async function seed() {
     entities: [],
     synchronize: false,
   });
+  let allowSchemaProvisioning = false;
   await bootstrap.initialize();
   try {
     // TypeORM's PostgreSQL UUID columns use uuid_generate_v4() by default.
@@ -112,6 +113,37 @@ async function seed() {
     // and does not touch any application tables outside JEHO-OWN.
     await bootstrap.query('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"');
     await bootstrap.query('CREATE SCHEMA IF NOT EXISTS "jeho_own"');
+    const [schemaState] = await bootstrap.query(`
+      SELECT
+        EXISTS (
+          SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='jeho_own' AND c.relname='__jeho_provision_state' AND c.relkind='r'
+        ) AS "markerExists",
+        (SELECT status FROM "jeho_own"."__jeho_provision_state" WHERE id=1) AS "markerStatus",
+        (
+          SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='jeho_own' AND c.relkind IN ('r','p','v','m','S','f','c')
+            AND c.relname <> '__jeho_provision_state'
+        ) AS "applicationRelations",
+        (
+          SELECT count(*)::int FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
+          WHERE n.nspname='jeho_own' AND t.typtype IN ('e','d','r')
+        ) AS "customTypes",
+        (SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace) AS "routines"
+    `);
+    const explicitlyResumingFirstInstall =
+      schemaState.markerExists === true && schemaState.markerStatus === 'running';
+    const verifiedEmptySchema =
+      schemaState.markerExists !== true &&
+      Number(schemaState.applicationRelations || 0) === 0 &&
+      Number(schemaState.customTypes || 0) === 0 &&
+      Number(schemaState.routines || 0) === 0;
+    allowSchemaProvisioning = explicitlyResumingFirstInstall || verifiedEmptySchema;
+    if (!allowSchemaProvisioning) {
+      console.log('[JEHO-OWN seed] Existing/non-empty schema detected; TypeORM synchronization is disabled. Seeding will only use the reviewed existing schema.');
+    } else {
+      console.log('[JEHO-OWN seed] Schema synchronization allowed only for a verified empty schema or explicitly marked first-install resume.');
+    }
   } finally {
     await bootstrap.destroy();
   }
@@ -121,9 +153,9 @@ async function seed() {
     schema: 'jeho_own',
     extra: { options: '-c search_path=jeho_own,extensions,public' },
     entities: entityList,
-    // Seed data only. Production schema changes must use reviewed migrations/bootstraps.
-    // Never let a seed command create indexes against legacy duplicate rows.
-    synchronize: false,
+    // Synchronize only during a verified empty first install (or its explicit marked resume).
+    // Existing/partially migrated production schemas are never auto-synchronized by seed.
+    synchronize: allowSchemaProvisioning,
   });
 
   await ds.initialize();
