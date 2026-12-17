@@ -33,9 +33,10 @@ async function adoptLegacyPublicEntityTables(client) {
     SELECT legacy.relname
     FROM pg_class legacy
     JOIN pg_namespace legacy_ns ON legacy_ns.oid=legacy.relnamespace
+    LEFT JOIN pg_namespace target_ns ON target_ns.nspname='jeho_own'
     LEFT JOIN pg_class target ON target.relname=legacy.relname
-    LEFT JOIN pg_namespace target_ns ON target_ns.oid=target.relnamespace
-      AND target_ns.nspname='jeho_own'
+      AND target.relnamespace=target_ns.oid
+      AND target.relkind IN ('r','p')
     WHERE legacy_ns.nspname='public'
       AND legacy.relkind IN ('r','p')
       AND legacy.relname = ANY($1::text[])
