@@ -60,6 +60,7 @@ import { ensureBadgeTables } from './database/badges-bootstrap';
 import { ensureVanityIdStyleColumns } from './database/vanity-id-style-bootstrap';
 import { ensureMomentsTables } from './database/moments-bootstrap';
 import { ensureUserProfileColumns } from './database/user-profile-bootstrap';
+import { ensureAppSettingsUniqueKeyIndex } from './database/app-settings-schema-bootstrap';
 import { PostgresLockMonitorService } from './database/postgres-lock-monitor.service';
 import { StagingDatabaseCleanupTask } from './database/staging-database-cleanup.task';
 import { markInitialJehoSchemaMaintenanceFinished } from './database/schema-maintenance-coordinator';
@@ -382,7 +383,6 @@ const entityList = Object.values(entities).filter(
                   to_regclass('"jeho_own"."app_settings"') IS NOT NULL AS "appSettingsExists"
               `);
               if (adDependencies.appSettingsExists) {
-                const { ensureAppSettingsUniqueKeyIndex } = require('./database/app-settings-schema-bootstrap');
                 const settingsIndexState = await ensureAppSettingsUniqueKeyIndex(schemaLockRunner);
                 if (!settingsIndexState.ready) {
                   schemaMaintenanceHadFailure = true;
