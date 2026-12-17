@@ -1,3 +1,4 @@
+require('reflect-metadata');
 const { Client } = require('pg');
 const { spawn } = require('child_process');
 const { inspectJehoSchemaForProvisioning } = require('./jeho-empty-schema-guard');
