@@ -35,41 +35,66 @@ async function seed() {
   if (!adminEmail || !adminPassword || adminPassword.length < 16 || !adminUsername) {
     throw new Error('Set ADMIN_EMAIL, ADMIN_USERNAME, and a unique ADMIN_PASSWORD of at least 16 characters in backend/.env before seeding.');
   }
-  const databaseUrl = process.env.DATABASE_URL?.trim();
+  // Keep seed, startup readiness and NestJS on the exact same database.
+  // Ghaymah can retain an obsolete DATABASE_URL while the live DB is supplied
+  // through DB_* variables; complete explicit DB_* settings must win.
+  const useExplicitDbFields = Boolean(
+    process.env.DB_HOST?.trim() &&
+    process.env.DB_USERNAME?.trim() &&
+    process.env.DB_PASSWORD &&
+    process.env.DB_DATABASE?.trim(),
+  );
+  const databaseUrl = useExplicitDbFields ? '' : process.env.DATABASE_URL?.trim();
   let parsedDatabaseUrl: URL | undefined;
   if (databaseUrl) {
     try {
       parsedDatabaseUrl = new URL(databaseUrl);
+      if (!['postgres:', 'postgresql:'].includes(parsedDatabaseUrl.protocol)) {
+        throw new Error('unsupported protocol');
+      }
     } catch {
       throw new Error('DATABASE_URL must be a valid PostgreSQL connection URL.');
     }
   }
-  const dbHost = parsedDatabaseUrl?.hostname || process.env.DB_HOST?.trim();
+  const dbHost = useExplicitDbFields
+    ? process.env.DB_HOST!.trim()
+    : parsedDatabaseUrl?.hostname || process.env.DB_HOST?.trim();
   const dbUsername =
+    (useExplicitDbFields ? process.env.DB_USERNAME?.trim() : '') ||
     (parsedDatabaseUrl ? decodeURIComponent(parsedDatabaseUrl.username) : '') ||
     process.env.DB_USERNAME?.trim();
   const dbPassword =
+    (useExplicitDbFields ? process.env.DB_PASSWORD : undefined) ||
     (parsedDatabaseUrl ? decodeURIComponent(parsedDatabaseUrl.password) : '') ||
     process.env.DB_PASSWORD;
   const dbDatabase =
+    (useExplicitDbFields ? process.env.DB_DATABASE?.trim() : '') ||
     (parsedDatabaseUrl ? decodeURIComponent(parsedDatabaseUrl.pathname.replace(/^\//, '')) : '') ||
     process.env.DB_DATABASE?.trim();
-  const dbPort = Number(parsedDatabaseUrl?.port || process.env.DB_PORT || 5432);
+  const dbPort = Number(useExplicitDbFields ? process.env.DB_PORT || 5432 : parsedDatabaseUrl?.port || process.env.DB_PORT || 5432);
   if (!dbHost || !dbUsername || !dbPassword || !dbDatabase) {
-    throw new Error('Set DATABASE_URL or DB_HOST, DB_USERNAME, DB_PASSWORD, and DB_DATABASE before seeding.');
+    throw new Error('Set DATABASE_URL or complete DB_HOST, DB_USERNAME, DB_PASSWORD, and DB_DATABASE settings before seeding.');
   }
 
   const connectionOptions = {
     type: 'postgres' as const,
-    ...(databaseUrl
-      ? { url: databaseUrl }
-      : {
+    ...(useExplicitDbFields
+      ? {
           host: dbHost,
           port: dbPort,
           username: dbUsername,
           password: dbPassword,
           database: dbDatabase,
-        }),
+        }
+      : databaseUrl
+        ? { url: databaseUrl }
+        : {
+            host: dbHost,
+            port: dbPort,
+            username: dbUsername,
+            password: dbPassword,
+            database: dbDatabase,
+          }),
     ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
   };
 
