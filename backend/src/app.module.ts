@@ -260,15 +260,12 @@ const entityList = Object.values(entities).filter(
               return;
             }
             try {
-            // Adopt the legacy JEHO public schema only when the isolated schema is truly empty.
-            // ALTER TABLE ... SET SCHEMA preserves rows, constraints, indexes and table OIDs; it
-            // does not copy data or run destructive synchronization. Never merge partial schemas.
+            // Adopt known JEHO tables left in public by older deployments, including
+            // partially migrated installations. ALTER TABLE ... SET SCHEMA preserves
+            // table OIDs, rows, indexes, constraints and foreign-key relationships.
+            // Only run when the complete legacy core signature exists in public; this
+            // prevents moving unrelated public tables into the application schema.
             console.log('[JEHO-OWN DB STEP] legacy public-schema adoption: inspect');
-            const [{ target_table_count: targetTableCount }] = await schemaLockRunner.query(
-              `SELECT COUNT(*)::int AS target_table_count
-               FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-               WHERE n.nspname = 'jeho_own' AND c.relkind IN ('r','p')`,
-            );
             const [{ legacy_core_tables: legacyCoreTables }] = await schemaLockRunner.query(
               `SELECT (
                  to_regclass('public.users') IS NOT NULL AND
@@ -276,24 +273,32 @@ const entityList = Object.values(entities).filter(
                  to_regclass('public.app_settings') IS NOT NULL
                ) AS legacy_core_tables`,
             );
-            if (Number(targetTableCount) === 0 && legacyCoreTables === true) {
+            if (legacyCoreTables === true) {
               let adoptedTables = 0;
+              let alreadyPresent = 0;
               for (const metadata of appDataSource.entityMetadatas) {
                 const tableName = String(metadata.tableName || '').replace(/"/g, '""');
                 if (!tableName) continue;
-                const [{ exists }] = await schemaLockRunner.query(
-                  'SELECT to_regclass($1) IS NOT NULL AS exists',
-                  [`public."${tableName}"`],
+                const [{ targetExists, legacyExists }] = await schemaLockRunner.query(
+                  `SELECT
+                     to_regclass($1) IS NOT NULL AS "targetExists",
+                     to_regclass($2) IS NOT NULL AS "legacyExists"`,
+                  [`jeho_own."${tableName}"`, `public."${tableName}"`],
                 );
-                if (!exists) continue;
+                if (targetExists) {
+                  alreadyPresent += 1;
+                  continue;
+                }
+                if (!legacyExists) continue;
                 await schemaLockRunner.query(
                   `ALTER TABLE "public"."${tableName}" SET SCHEMA "jeho_own"`,
                 );
                 adoptedTables += 1;
+                console.log(`[JEHO-OWN DB STEP] adopted legacy table ${tableName} into jeho_own`);
               }
-              console.log(`[JEHO-OWN DB STEP] legacy public-schema adoption: moved ${adoptedTables} existing JEHO tables without copying or deleting rows`);
+              console.log(`[JEHO-OWN DB STEP] legacy public-schema adoption: moved ${adoptedTables} missing tables; kept ${alreadyPresent} existing target tables; no rows copied or deleted`);
             } else {
-              console.log(`[JEHO-OWN DB STEP] legacy public-schema adoption: skipped (targetTables=${targetTableCount}; legacyCoreTables=${legacyCoreTables})`);
+              console.log('[JEHO-OWN DB STEP] legacy public-schema adoption: skipped (legacy core signature not found)');
             }
 
             // Global voice-room advertisements: additive, idempotent schema bootstrap.
