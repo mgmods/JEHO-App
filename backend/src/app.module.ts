@@ -382,75 +382,17 @@ const entityList = Object.values(entities).filter(
                   to_regclass('"jeho_own"."app_settings"') IS NOT NULL AS "appSettingsExists"
               `);
               if (adDependencies.appSettingsExists) {
-                // Older installs can contain duplicate keys from repeated manual seeds.
-                // Keep the newest row active; preserve every older row and its value under
-                // a stable archival key instead of deleting or silently discarding data.
-                const [indexState] = await schemaLockRunner.query(`
-                  SELECT i.indisvalid AS valid
-                  FROM pg_class idx
-                  JOIN pg_namespace ns ON ns.oid=idx.relnamespace
-                  JOIN pg_index i ON i.indexrelid=idx.oid
-                  WHERE ns.nspname='jeho_own' AND idx.relname='IDX_975c2db59c65c05fd9c6b63a2a'
-                  LIMIT 1
-                `);
-                if (indexState && indexState.valid !== true) {
-                  await schemaLockRunner.query('DROP INDEX CONCURRENTLY IF EXISTS "jeho_own"."IDX_975c2db59c65c05fd9c6b63a2a"');
-                }
-                const [keyColumn] = await schemaLockRunner.query(`
-                  SELECT EXISTS (
-                    SELECT 1 FROM information_schema.columns
-                    WHERE table_schema='jeho_own' AND table_name='app_settings' AND column_name='key'
-                  ) AS exists
-                `);
-                if (keyColumn.exists) {
-                  const duplicateRows = await schemaLockRunner.query(`
-                    WITH ranked AS (
-                      SELECT id, key,
-                        row_number() OVER (
-                          PARTITION BY key
-                          ORDER BY "updatedAt" DESC NULLS LAST, "createdAt" DESC NULLS LAST, id ASC
-                        ) AS position
-                      FROM "jeho_own"."app_settings"
-                    )
-                    UPDATE "jeho_own"."app_settings" settings
-                    SET key='__legacy_dup_' || replace(settings.id::text, '-', ''),
-                        description=left(
-                          concat_ws(' ', nullif(settings.description, ''),
-                            '[preserved duplicate key: ' || ranked.key || ']'),
-                          255
-                        )
-                    FROM ranked
-                    WHERE ranked.id=settings.id AND ranked.position > 1
-                    RETURNING settings.id
-                  `);
-                  if (duplicateRows.length) {
-                    console.warn(`[JEHO-OWN DB] Preserved ${duplicateRows.length} duplicate app_settings rows under stable legacy keys; newest value per original key remains active.`);
-                  }
-                  const [uniqueKeyIndex] = await schemaLockRunner.query(`
-                    SELECT EXISTS (
-                      SELECT 1
-                      FROM pg_index i
-                      JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
-                      WHERE i.indrelid='jeho_own.app_settings'::regclass
-                        AND i.indisunique AND i.indisvalid AND i.indpred IS NULL
-                        AND i.indnkeyatts=1 AND a.attname='key'
-                    ) AS exists
-                  `);
-                  if (!uniqueKeyIndex.exists) {
-                    await schemaLockRunner.query(`
-                      CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "IDX_975c2db59c65c05fd9c6b63a2a"
-                      ON "jeho_own"."app_settings" ("key")
-                    `);
-                  }
-                } else {
+                const { ensureAppSettingsUniqueKeyIndex } = require('./database/app-settings-schema-bootstrap');
+                const settingsIndexState = await ensureAppSettingsUniqueKeyIndex(schemaLockRunner);
+                if (!settingsIndexState.ready) {
                   schemaMaintenanceHadFailure = true;
-                  console.error('[JEHO-OWN DB] app_settings exists but its key column is missing; unique-key repair was not attempted.');
+                  console.error('[JEHO-OWN DB] app_settings unique-key repair deferred:', JSON.stringify(settingsIndexState));
+                } else if (settingsIndexState.renamed) {
+                  console.warn(`[JEHO-OWN DB] Preserved ${settingsIndexState.renamed} duplicate app_settings rows under stable legacy keys; newest value per original key remains active.`);
                 }
-              } else {
-                schemaMaintenanceHadFailure = true;
-                console.warn('[AdvertisementsBootstrap] app_settings is missing in both known schemas; advertisement defaults were not inserted.');
               }
 
+              
               if (!adDependencies.usersExists) {
                 schemaMaintenanceHadFailure = true;
                 console.warn('[AdvertisementsBootstrap] Deferred: jeho_own.users is missing in both known schemas; refusing to create a table with a broken user foreign key.');
