@@ -609,7 +609,8 @@ async function main() {
     try {
       await adoptionClient.connect();
       const adoption = await adoptLegacyPublicEntityTables(adoptionClient);
-      console.log('[JEHO-OWN startup] Pre-readiness legacy adoption completed:', JSON.stringify(adoption));
+      const settingsRecovery = await archiveAndResolveDuplicateAppSettings(adoptionClient);
+      console.log('[JEHO-OWN startup] Pre-readiness legacy adoption completed:', JSON.stringify({ adoption, settingsRecovery }));
     } finally {
       await adoptionClient.end().catch(() => undefined);
     }
@@ -650,8 +651,9 @@ async function main() {
         try {
           await retryClient.connect();
           const adoption = await adoptLegacyPublicEntityTables(retryClient);
-          if (adoption.moved.length || adoption.conflicts.length || adoption.deferred) {
-            console.log('[JEHO-OWN startup] Retried pre-readiness legacy adoption:', JSON.stringify(adoption));
+          const settingsRecovery = await archiveAndResolveDuplicateAppSettings(retryClient);
+          if (adoption.moved.length || adoption.conflicts.length || adoption.deferred || settingsRecovery.archived || !settingsRecovery.resolved) {
+            console.log('[JEHO-OWN startup] Retried pre-readiness schema recovery:', JSON.stringify({ adoption, settingsRecovery }));
           }
         } finally {
           await retryClient.end().catch(() => undefined);
