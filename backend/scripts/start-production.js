@@ -220,6 +220,104 @@ async function archiveAndResolveDuplicateAppSettings(client) {
   }
 }
 
+
+/**
+ * Repair a partially-created JEHO schema before readiness checks.
+ * Only absent entity tables are created; existing tables and rows are never
+ * synchronized, altered, truncated, or replaced. Foreign keys are attached
+ * after all missing parent tables exist.
+ */
+async function createMissingJehoEntityTables(client) {
+  const lock = await client.query('SELECT pg_try_advisory_lock($1, $2) AS locked', [741902611, 99]);
+  if (lock.rows[0]?.locked !== true) return { created: [], deferred: true };
+
+  const { DataSource, Table } = require('typeorm');
+  const dataSource = new DataSource({
+    type: 'postgres',
+    ...getDatabaseConnection(),
+    schema: 'jeho_own',
+    entities: Object.values(jehoEntities).filter((value) => typeof value === 'function'),
+    synchronize: false,
+    extra: { options: '-c search_path=jeho_own,extensions,public -c lock_timeout=3s -c statement_timeout=90s', max: 1 },
+  });
+  let initialized = false;
+  let runner;
+  try {
+    await client.query('CREATE SCHEMA IF NOT EXISTS "jeho_own"');
+    await client.query('CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA public');
+    await dataSource.initialize();
+    initialized = true;
+    runner = dataSource.createQueryRunner();
+    await runner.connect();
+
+    const missing = [];
+    for (const metadata of dataSource.entityMetadatas) {
+      if (metadata.tableType === 'view' || metadata.tableType === 'materialized-view') continue;
+      const tableName = String(metadata.tableName || '').trim();
+      if (!tableName) continue;
+      const state = await client.query(
+        `SELECT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='jeho_own' AND c.relname=$1 AND c.relkind IN ('r','p')) AS present`,
+        [tableName],
+      );
+      if (!state.rows[0]?.present) missing.push(metadata);
+    }
+
+    const created = [];
+    for (const metadata of missing) {
+      const table = Table.create(metadata, dataSource.driver);
+      await runner.createTable(table, true, false, true);
+      created.push({ metadata, table });
+      console.warn('[JEHO-OWN startup] Created missing entity table without changing existing data:', metadata.tableName);
+    }
+    for (const item of created) {
+      if (item.table.foreignKeys?.length) {
+        await runner.createForeignKeys(item.metadata.tablePath, item.table.foreignKeys);
+      }
+    }
+
+    // room_advertisements is a feature-owned table, not a TypeORM entity.
+    const users = await client.query(`SELECT to_regclass('"jeho_own"."users"') IS NOT NULL AS present`);
+    if (users.rows[0]?.present) {
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS "jeho_own"."room_advertisements" (
+          "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          "senderId" uuid NOT NULL REFERENCES "jeho_own"."users"("id") ON DELETE CASCADE,
+          "senderName" varchar(128) NOT NULL,
+          "senderImageUrl" varchar(512),
+          "text" varchar(500) NOT NULL,
+          "status" varchar(16) NOT NULL DEFAULT 'queued',
+          "queueOrder" bigint NOT NULL DEFAULT 0,
+          "startedAt" timestamptz,
+          "completedAt" timestamptz,
+          "nextEligibleAt" timestamptz,
+          "rejectionCode" varchar(64),
+          "rejectionReason" varchar(255),
+          "idempotencyKey" varchar(128),
+          "displayTemplateId" varchar(64),
+          "displayDurationMs" integer NOT NULL DEFAULT 9000,
+          "displayConfig" jsonb,
+          "createdAt" timestamptz NOT NULL DEFAULT now(),
+          "updatedAt" timestamptz NOT NULL DEFAULT now()
+        )
+      `);
+      await client.query('CREATE INDEX IF NOT EXISTS "idx_room_ads_queue" ON "jeho_own"."room_advertisements" ("status","queueOrder","createdAt")');
+      await client.query('CREATE INDEX IF NOT EXISTS "idx_room_ads_sender_day" ON "jeho_own"."room_advertisements" ("senderId","createdAt")');
+      await client.query('CREATE UNIQUE INDEX IF NOT EXISTS "uq_room_ads_idempotency" ON "jeho_own"."room_advertisements" ("idempotencyKey") WHERE "idempotencyKey" IS NOT NULL');
+    }
+
+    console.log('[JEHO-OWN startup] Missing-table repair complete:', JSON.stringify({
+      created: created.map((item) => item.metadata.tableName),
+      roomAdvertisementsReady: Boolean(users.rows[0]?.present),
+    }));
+    return { created: created.map((item) => item.metadata.tableName), deferred: false };
+  } finally {
+    if (runner) await runner.release().catch(() => undefined);
+    if (initialized) await dataSource.destroy().catch(() => undefined);
+    await client.query('SELECT pg_advisory_unlock($1, $2)', [741902611, 99]).catch(() => undefined);
+  }
+}
+
 function getDatabaseConnection() {
   const databaseUrl = process.env.DATABASE_URL?.trim();
   const dbHost = process.env.DB_HOST?.trim();
@@ -624,8 +722,9 @@ async function main() {
     try {
       await adoptionClient.connect();
       const adoption = await adoptLegacyPublicEntityTables(adoptionClient);
+      const tableRepair = await createMissingJehoEntityTables(adoptionClient);
       const settingsRecovery = await archiveAndResolveDuplicateAppSettings(adoptionClient);
-      console.log('[JEHO-OWN startup] Pre-readiness legacy adoption completed:', JSON.stringify({ adoption, settingsRecovery }));
+      console.log('[JEHO-OWN startup] Pre-readiness schema recovery completed:', JSON.stringify({ adoption, tableRepair, settingsRecovery }));
     } finally {
       await adoptionClient.end().catch(() => undefined);
     }
@@ -666,9 +765,10 @@ async function main() {
         try {
           await retryClient.connect();
           const adoption = await adoptLegacyPublicEntityTables(retryClient);
+          const tableRepair = await createMissingJehoEntityTables(retryClient);
           const settingsRecovery = await archiveAndResolveDuplicateAppSettings(retryClient);
-          if (adoption.moved.length || adoption.conflicts.length || adoption.deferred || settingsRecovery.archived || !settingsRecovery.resolved) {
-            console.log('[JEHO-OWN startup] Retried pre-readiness schema recovery:', JSON.stringify({ adoption, settingsRecovery }));
+          if (adoption.moved.length || adoption.conflicts.length || adoption.deferred || tableRepair.created.length || tableRepair.deferred || settingsRecovery.archived || !settingsRecovery.resolved) {
+            console.log('[JEHO-OWN startup] Retried pre-readiness schema recovery:', JSON.stringify({ adoption, tableRepair, settingsRecovery }));
           }
         } finally {
           await retryClient.end().catch(() => undefined);
