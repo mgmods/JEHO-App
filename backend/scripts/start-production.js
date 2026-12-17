@@ -2,6 +2,129 @@ const { Client } = require('pg');
 const { spawn } = require('child_process');
 const { inspectJehoSchemaForProvisioning } = require('./jeho-empty-schema-guard');
 const { startDashboardProxy } = require('./start-dashboard-proxy');
+const { getMetadataArgsStorage } = require('typeorm');
+const jeitoEntities = require('../dist/database/entities');
+
+function getJehoEntityTableNames() {
+  const targets = new Set(Object.values(jeitoEntities).filter((value) => typeof value === 'function'));
+  return [...new Set(
+    getMetadataArgsStorage().tables
+      .filter((table) => targets.has(table.target))
+      .map((table) => String(table.name || table.target?.name || '').trim())
+      .filter(Boolean),
+  )];
+}
+
+/**
+ * Recover tables stranded in public by older JEHO deployments before the
+ * production readiness gate runs. The API cannot perform its own adoption
+ * because start-production intentionally refuses to launch Nest while core
+ * jeho_own tables are missing. This only moves tables whose names belong to
+ * compiled JEHO entities; rows, OIDs, indexes and FK references are preserved.
+ */
+async function adoptLegacyPublicEntityTables(client) {
+  const tableNames = getJehoEntityTableNames();
+  if (!tableNames.length) {
+    throw new Error('JEHO entity metadata was not available for safe legacy-schema adoption.');
+  }
+
+  await client.query('CREATE SCHEMA IF NOT EXISTS "jeho_own"');
+  const candidates = await client.query(`
+    SELECT legacy.relname
+    FROM pg_class legacy
+    JOIN pg_namespace legacy_ns ON legacy_ns.oid=legacy.relnamespace
+    LEFT JOIN pg_class target ON target.relname=legacy.relname
+    LEFT JOIN pg_namespace target_ns ON target_ns.oid=target.relnamespace
+      AND target_ns.nspname='jeho_own'
+    WHERE legacy_ns.nspname='public'
+      AND legacy.relkind IN ('r','p')
+      AND legacy.relname = ANY($1::text[])
+      AND target.oid IS NULL
+  `, [tableNames]);
+  if (!candidates.rows.length) return { moved: [], conflicts: [], deferred: false };
+
+  const lock = await client.query(
+    'SELECT pg_try_advisory_lock($1, $2) AS locked',
+    [741902611, 99],
+  );
+  if (lock.rows[0]?.locked !== true) {
+    console.warn('[JEHO-OWN startup] Legacy table adoption deferred: shared schema migration lock is busy.');
+    return { moved: [], conflicts: [], deferred: true };
+  }
+
+  const moved = [];
+  const conflicts = [];
+  try {
+    await client.query("SET lock_timeout = '250ms'");
+    await client.query("SET statement_timeout = '15s'");
+    for (const row of candidates.rows) {
+      const tableName = String(row.relname);
+      const safeName = tableName.replace(/"/g, '""');
+      const [state] = (await client.query(`
+        SELECT
+          EXISTS (
+            SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname='jeho_own' AND c.relname=$1 AND c.relkind IN ('r','p')
+          ) AS target_exists,
+          EXISTS (
+            SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname='public' AND c.relname=$1 AND c.relkind IN ('r','p')
+          ) AS legacy_exists
+      `, [tableName])).rows;
+
+      if (state.target_exists || !state.legacy_exists) continue;
+
+      // If this table's FK still points at a public parent that already has a
+      // separate jego_own copy, leave it untouched rather than creating a
+      // cross-schema split between the live entity and its legacy parent.
+      const blockers = await client.query(`
+        SELECT parent.relname
+        FROM pg_constraint fk
+        JOIN pg_class child ON child.oid=fk.conrelid
+        JOIN pg_namespace child_ns ON child_ns.oid=child.relnamespace
+        JOIN pg_class parent ON parent.oid=fk.confrelid
+        JOIN pg_namespace parent_ns ON parent_ns.oid=parent.relnamespace
+        WHERE fk.contype='f'
+          AND child_ns.nspname='public' AND child.relname=$1
+          AND parent_ns.nspname='public'
+          AND EXISTS (
+            SELECT 1 FROM pg_class target_parent
+            JOIN pg_namespace target_ns ON target_ns.oid=target_parent.relnamespace
+            WHERE target_ns.nspname='jeho_own'
+              AND target_parent.relname=parent.relname
+              AND target_parent.relkind IN ('r','p')
+          )
+      `, [tableName]);
+      if (blockers.rows.length) {
+        conflicts.push(tableName);
+        console.warn('[JEHO-OWN startup] Left legacy table in public because its FK references a separate jeho_own parent:', tableName);
+        continue;
+      }
+
+      try {
+        await client.query(`ALTER TABLE "public"."${safeName}" SET SCHEMA "jeho_own"`);
+        moved.push(tableName);
+        console.log('[JEHO-OWN startup] Adopted legacy public table into jeho_own:', tableName);
+      } catch (error) {
+        conflicts.push(tableName);
+        console.warn('[JEHO-OWN startup] Could not safely adopt legacy table; will retry readiness later:', JSON.stringify({
+          table: tableName,
+          code: error?.code || null,
+          message: error?.message || String(error),
+        }));
+      }
+    }
+  } finally {
+    await client.query('RESET lock_timeout').catch(() => undefined);
+    await client.query('RESET statement_timeout').catch(() => undefined);
+    await client.query('SELECT pg_advisory_unlock($1, $2)', [741902611, 99]).catch(() => undefined);
+  }
+
+  if (moved.length || conflicts.length) {
+    console.log('[JEHO-OWN startup] Legacy adoption summary:', JSON.stringify({ moved, conflicts }));
+  }
+  return { moved, conflicts, deferred: false };
+}
 
 function getDatabaseConnection() {
   const databaseUrl = process.env.DATABASE_URL?.trim();
@@ -113,6 +236,10 @@ async function provisionEmptyProductionSchemaIfRequested() {
     }
 
     await client.query('CREATE SCHEMA IF NOT EXISTS "jeho_own"');
+    // Recover old JEHO tables from public before checking core readiness.
+    // Without this preflight the guard would wait forever and Nest's own
+    // background migration could never run to perform the same adoption.
+    await adoptLegacyPublicEntityTables(client);
     const schemaState = await inspectJehoSchemaForProvisioning(client);
 
     if (!schemaState.markerExists) {
