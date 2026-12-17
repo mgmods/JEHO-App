@@ -121,7 +121,9 @@ async function seed() {
     schema: 'jeho_own',
     extra: { options: '-c search_path=jeho_own,extensions,public' },
     entities: entityList,
-    synchronize: true,
+    // Seed data only. Production schema changes must use reviewed migrations/bootstraps.
+    // Never let a seed command create indexes against legacy duplicate rows.
+    synchronize: false,
   });
 
   await ds.initialize();
