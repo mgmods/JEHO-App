@@ -135,8 +135,16 @@ async function adoptLegacyPublicEntityTables(client) {
  * newest value, so no setting row is silently discarded.
  */
 async function archiveAndResolveDuplicateAppSettings(client) {
-  const { ensureAppSettingsUniqueKeyIndex } = require('../dist/database/app-settings-schema-bootstrap');
-  return ensureAppSettingsUniqueKeyIndex(client);
+  const lock = await client.query('SELECT pg_try_advisory_lock($1, $2) AS locked', [741902611, 99]);
+  if (lock.rows[0]?.locked !== true) {
+    return { ready: false, reason: 'migration-lock-busy', renamed: 0 };
+  }
+  try {
+    const { ensureAppSettingsUniqueKeyIndex } = require('../dist/database/app-settings-schema-bootstrap');
+    return await ensureAppSettingsUniqueKeyIndex(client);
+  } finally {
+    await client.query('SELECT pg_advisory_unlock($1, $2)', [741902611, 99]).catch(() => undefined);
+  }
 }
 
 /**
