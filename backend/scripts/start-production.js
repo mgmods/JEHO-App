@@ -264,6 +264,24 @@ function getDatabaseConnection() {
     };
   }
   if (databaseUrl) {
+    let parsed;
+    try {
+      parsed = new URL(databaseUrl);
+    } catch {
+      throw new Error('JEHO startup rejected DATABASE_URL: invalid PostgreSQL URL.');
+    }
+    let decodedUsername = '';
+    try {
+      decodedUsername = decodeURIComponent(parsed.username || '').trim();
+    } catch {
+      throw new Error('JEHO startup rejected DATABASE_URL: username is not valid URL-encoding.');
+    }
+    if (!decodedUsername) {
+      throw new Error('JEHO startup rejected DATABASE_URL: PostgreSQL username is missing. Set a DATABASE_URL containing username@host or provide complete DB_HOST/DB_PORT/DB_USERNAME/DB_PASSWORD/DB_DATABASE settings.');
+    }
+    if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
+      throw new Error('JEHO startup rejected DATABASE_URL: expected postgres:// or postgresql://.');
+    }
     return {
       connectionString: databaseUrl,
       ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
