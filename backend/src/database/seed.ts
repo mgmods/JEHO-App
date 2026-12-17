@@ -113,13 +113,18 @@ async function seed() {
     // and does not touch any application tables outside JEHO-OWN.
     await bootstrap.query('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"');
     await bootstrap.query('CREATE SCHEMA IF NOT EXISTS "jeho_own"');
-    const [schemaState] = await bootstrap.query(`
+    const [marker] = await bootstrap.query(
+      `SELECT to_regclass('"jeho_own"."__jeho_provision_state"') IS NOT NULL AS "markerExists"`,
+    );
+    let markerStatus: string | null = null;
+    if (marker.markerExists) {
+      const [markerRow] = await bootstrap.query(
+        'SELECT status FROM "jeho_own"."__jeho_provision_state" WHERE id=1',
+      );
+      markerStatus = markerRow?.status || null;
+    }
+    const [schemaObjects] = await bootstrap.query(`
       SELECT
-        EXISTS (
-          SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname='jeho_own' AND c.relname='__jeho_provision_state' AND c.relkind='r'
-        ) AS "markerExists",
-        (SELECT status FROM "jeho_own"."__jeho_provision_state" WHERE id=1) AS "markerStatus",
         (
           SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
           WHERE n.nspname='jeho_own' AND c.relkind IN ('r','p','v','m','S','f','c')
@@ -132,12 +137,12 @@ async function seed() {
         (SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace) AS "routines"
     `);
     const explicitlyResumingFirstInstall =
-      schemaState.markerExists === true && schemaState.markerStatus === 'running';
+      marker.markerExists === true && markerStatus === 'running';
     const verifiedEmptySchema =
-      schemaState.markerExists !== true &&
-      Number(schemaState.applicationRelations || 0) === 0 &&
-      Number(schemaState.customTypes || 0) === 0 &&
-      Number(schemaState.routines || 0) === 0;
+      marker.markerExists !== true &&
+      Number(schemaObjects.applicationRelations || 0) === 0 &&
+      Number(schemaObjects.customTypes || 0) === 0 &&
+      Number(schemaObjects.routines || 0) === 0;
     allowSchemaProvisioning = explicitlyResumingFirstInstall || verifiedEmptySchema;
     if (!allowSchemaProvisioning) {
       console.log('[JEHO-OWN seed] Existing/non-empty schema detected; TypeORM synchronization is disabled. Seeding will only use the reviewed existing schema.');
