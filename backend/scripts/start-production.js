@@ -128,6 +128,98 @@ async function adoptLegacyPublicEntityTables(client) {
   return { moved, conflicts, deferred: false };
 }
 
+
+/**
+ * Resolve legacy app_settings duplicate keys before TypeORM creates its unique
+ * index. Every displaced row is archived transactionally before retaining the
+ * newest value, so no setting row is silently discarded.
+ */
+async function archiveAndResolveDuplicateAppSettings(client) {
+  const exists = await client.query(`
+    SELECT EXISTS (
+      SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname='jeho_own' AND c.relname='app_settings'
+        AND c.relkind IN ('r','p')
+    ) AS present
+  `);
+  if (exists.rows[0]?.present !== true) return { archived: 0, resolved: false, reason: 'table-missing' };
+
+  const lock = await client.query('SELECT pg_try_advisory_lock($1, $2) AS locked', [741902611, 99]);
+  if (lock.rows[0]?.locked !== true) return { archived: 0, resolved: false, reason: 'migration-lock-busy' };
+
+  let inTransaction = false;
+  try {
+    await client.query('BEGIN');
+    inTransaction = true;
+    const duplicateCount = await client.query(`
+      SELECT count(*)::int AS count FROM (
+        SELECT "key" FROM "jeho_own"."app_settings"
+        GROUP BY "key" HAVING count(*) > 1
+      ) duplicates
+    `);
+    const count = Number(duplicateCount.rows[0]?.count || 0);
+    if (!count) {
+      await client.query('COMMIT');
+      inTransaction = false;
+      return { archived: 0, resolved: true, reason: 'no-duplicates' };
+    }
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS "jeho_own"."app_settings_duplicate_archive" AS
+      SELECT s."id", s."key", s."value", s."description",
+             s."createdAt", s."updatedAt",
+             now()::timestamptz AS archived_at,
+             'duplicate-key-preserved-before-unique-index'::text AS archive_reason
+      FROM "jeho_own"."app_settings" s WHERE false
+    `);
+    const archived = await client.query(`
+      WITH ranked AS (
+        SELECT s."id", s."key", s."value", s."description",
+               s."createdAt", s."updatedAt",
+               row_number() OVER (
+                 PARTITION BY s."key"
+                 ORDER BY s."updatedAt" DESC NULLS LAST,
+                          s."createdAt" DESC NULLS LAST, s."id" DESC
+               ) AS duplicate_rank
+        FROM "jeho_own"."app_settings" s
+      )
+      INSERT INTO "jeho_own"."app_settings_duplicate_archive"
+        ("id","key","value","description","createdAt","updatedAt","archived_at","archive_reason")
+      SELECT "id","key","value","description","createdAt","updatedAt",
+             now(), 'duplicate-key-preserved-before-unique-index'
+      FROM ranked WHERE duplicate_rank > 1
+      RETURNING "id"
+    `);
+    await client.query(`
+      WITH ranked AS (
+        SELECT ctid,
+               row_number() OVER (
+                 PARTITION BY "key"
+                 ORDER BY "updatedAt" DESC NULLS LAST,
+                          "createdAt" DESC NULLS LAST, "id" DESC
+               ) AS duplicate_rank
+        FROM "jeho_own"."app_settings"
+      )
+      DELETE FROM "jeho_own"."app_settings" settings
+      USING ranked
+      WHERE settings.ctid=ranked.ctid AND ranked.duplicate_rank > 1
+    `);
+    await client.query('COMMIT');
+    inTransaction = false;
+    console.warn('[JEHO-OWN startup] Duplicate app_settings rows archived before unique-index creation:', JSON.stringify({
+      duplicateKeys: count, archivedRows: archived.rowCount || 0,
+      archiveTable: 'jeho_own.app_settings_duplicate_archive',
+      retained: 'most recently updated row per key',
+    }));
+    return { archived: archived.rowCount || 0, resolved: true, reason: 'duplicates-archived' };
+  } catch (error) {
+    if (inTransaction) await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    await client.query('SELECT pg_advisory_unlock($1, $2)', [741902611, 99]).catch(() => undefined);
+  }
+}
+
 function getDatabaseConnection() {
   const databaseUrl = process.env.DATABASE_URL?.trim();
   const dbHost = process.env.DB_HOST?.trim();
