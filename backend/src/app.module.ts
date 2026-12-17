@@ -326,6 +326,8 @@ const entityList = Object.values(entities).filter(
                   "updatedAt" timestamptz NOT NULL DEFAULT now()
                 )
               `);
+              // Keep the bootstrap aligned with Advertisement entity on both old and new installs.
+              await schemaLockRunner.query('ALTER TABLE "jeho_own"."room_advertisements" ADD COLUMN IF NOT EXISTS "displayConfig" jsonb');
               await schemaLockRunner.query('CREATE INDEX IF NOT EXISTS "idx_room_ads_queue" ON "jeho_own"."room_advertisements" ("status","queueOrder","createdAt")');
               await schemaLockRunner.query('CREATE INDEX IF NOT EXISTS "idx_room_ads_sender_day" ON "jeho_own"."room_advertisements" ("senderId","createdAt")');
               await schemaLockRunner.query('CREATE UNIQUE INDEX IF NOT EXISTS "uq_room_ads_idempotency" ON "jeho_own"."room_advertisements" ("idempotencyKey") WHERE "idempotencyKey" IS NOT NULL');
