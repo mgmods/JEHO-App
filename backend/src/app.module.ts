@@ -300,6 +300,29 @@ const entityList = Object.values(entities).filter(
                 missingTableNames.push(tableName);
                 continue;
               }
+              const legacyForeignKeyBlockers = await schemaLockRunner.query(`
+                SELECT parent.relname
+                FROM pg_constraint fk
+                JOIN pg_class child ON child.oid=fk.conrelid
+                JOIN pg_namespace child_ns ON child_ns.oid=child.relnamespace
+                JOIN pg_class parent ON parent.oid=fk.confrelid
+                JOIN pg_namespace parent_ns ON parent_ns.oid=parent.relnamespace
+                WHERE fk.contype='f'
+                  AND child_ns.nspname='public' AND child.relname=$1
+                  AND parent_ns.nspname='public'
+                  AND EXISTS (
+                    SELECT 1 FROM pg_class target_parent
+                    JOIN pg_namespace target_ns ON target_ns.oid=target_parent.relnamespace
+                    WHERE target_ns.nspname='jeho_own'
+                      AND target_parent.relname=parent.relname
+                      AND target_parent.relkind IN ('r','p')
+                  )
+              `, [tableName]);
+              if (legacyForeignKeyBlockers.length) {
+                conflictingTables += 1;
+                console.warn(`[JEHO-OWN DB] Left legacy table ${tableName} in public because its foreign key points to a separate jeho_own parent.`);
+                continue;
+              }
               await schemaLockRunner.query(
                 `ALTER TABLE "public"."${tableName}" SET SCHEMA "jeho_own"`,
               );
