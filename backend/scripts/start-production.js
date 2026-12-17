@@ -510,6 +510,17 @@ async function main() {
       message: error?.message,
     }));
   }
+  // Recover legacy JEHO tables before readiness checks. Without this preflight,
+  // databaseIsReady blocks NestJS before the app-level migration can adopt them.
+  const adoptionClient = new Client({ ...getDatabaseConnection(), connectionTimeoutMillis: 8000, query_timeout: 20000 });
+  try {
+    await adoptionClient.connect();
+    const adoption = await adoptLegacyPublicEntityTables(adoptionClient);
+    console.log('[JEHO-OWN startup] Pre-readiness legacy adoption completed:', JSON.stringify(adoption));
+  } finally {
+    await adoptionClient.end().catch(() => undefined);
+  }
+
   await provisionEmptyProductionSchemaIfRequested();
   const resetWasRequested = await resetSchemaOnceIfRequested();
   if (resetWasRequested) {
