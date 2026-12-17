@@ -551,6 +551,26 @@ async function main() {
         ? '[JEHO-OWN startup] Database is unavailable; dashboard stays online while API startup retries.'
         : '[JEHO-OWN startup] Production schema is not ready; refusing automatic seed and retrying safely.');
       await new Promise((resolve) => setTimeout(resolve, 15000));
+      // Retry legacy adoption on every readiness pass: the shared advisory lock
+      // may have been held by another migration during the initial preflight.
+      try {
+        const retryClient = new Client({ ...getDatabaseConnection(), connectionTimeoutMillis: 8000, query_timeout: 20000 });
+        try {
+          await retryClient.connect();
+          const adoption = await adoptLegacyPublicEntityTables(retryClient);
+          if (adoption.moved.length || adoption.conflicts.length || adoption.deferred) {
+            console.log('[JEHO-OWN startup] Retried pre-readiness legacy adoption:', JSON.stringify(adoption));
+          }
+        } finally {
+          await retryClient.end().catch(() => undefined);
+        }
+      } catch (error) {
+        console.warn('[JEHO-OWN startup] Legacy adoption retry unavailable; will retry with database readiness:', JSON.stringify({
+          name: error?.name,
+          code: error?.code,
+          message: error?.message,
+        }));
+      }
       ready = await databaseIsReady();
     }
     if (ready) {
