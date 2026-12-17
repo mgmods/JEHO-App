@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { DataSource, Table } from 'typeorm';
+import { DataSource, EntityMetadata, Table } from 'typeorm';
 import {
   JEHO_SCHEMA_LOCK_ID,
   JEHO_SCHEMA_LOCK_NAMESPACE,
@@ -339,9 +339,9 @@ const entityList = Object.values(entities).filter(
             // then attach their metadata-defined FKs after every parent table exists.
             console.log('[JEHO-OWN DB STEP] missing entity-table repair: start');
             try {
-              const missingEntityTables = [];
+              const missingEntityTables: EntityMetadata[] = [];
               for (const metadata of appDataSource.entityMetadatas) {
-                if (metadata.tableType === 'view' || metadata.tableType === 'materialized-view') continue;
+                if (metadata.tableType === 'view') continue;
                 const tableName = String(metadata.tableName || '');
                 if (!tableName) continue;
                 const [state] = await schemaLockRunner.query(
@@ -354,7 +354,7 @@ const entityList = Object.values(entities).filter(
                 if (!state.present) missingEntityTables.push(metadata);
               }
 
-              const createdEntityTables = [];
+              const createdEntityTables: Array<{ metadata: EntityMetadata; table: Table }> = [];
               for (const metadata of missingEntityTables) {
                 const table = Table.create(metadata, appDataSource.driver);
                 await schemaLockRunner.createTable(table, true, false, true);
