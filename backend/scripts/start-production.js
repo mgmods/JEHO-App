@@ -535,7 +535,22 @@ async function databaseIsReady() {
     const present = new Set(result.rows.map((row) => row.table_name));
     const missing = requiredCoreTables.filter((table) => !present.has(table));
     if (missing.length) {
-      console.error('[JEHO-OWN startup] Production schema is incomplete; API startup is blocked to prevent repeated SQL errors. Missing core tables:', missing.join(', '));
+      // A partially provisioned schema must reach Nest's guarded additive
+      // migration pass. Blocking here deadlocked recovery: the migrations that
+      // adopt/create missing tables live in AppModule and could never execute.
+      // Keep truly empty production databases blocked; never seed or synchronize
+      // an existing database from this readiness path.
+      const relationState = await client.query(
+        `SELECT count(*)::int AS count
+         FROM information_schema.tables
+         WHERE table_schema='jeho_own' AND table_type='BASE TABLE'`,
+      );
+      const existingRelationCount = Number(relationState.rows[0]?.count || 0);
+      if (existingRelationCount > 0) {
+        console.warn('[JEHO-OWN startup] Partial production schema detected; allowing Nest to run guarded additive migrations. Missing core tables:', missing.join(', '));
+        return true;
+      }
+      console.error('[JEHO-OWN startup] JEHO schema is empty; refusing automatic production seed. Missing core tables:', missing.join(', '));
       return false;
     }
     console.log('[JEHO-OWN startup] Core schema readiness check: all required tables exist; skipping seed.');
