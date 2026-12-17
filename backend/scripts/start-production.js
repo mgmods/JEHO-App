@@ -3,10 +3,10 @@ const { spawn } = require('child_process');
 const { inspectJehoSchemaForProvisioning } = require('./jeho-empty-schema-guard');
 const { startDashboardProxy } = require('./start-dashboard-proxy');
 const { getMetadataArgsStorage } = require('typeorm');
-const jeitoEntities = require('../dist/database/entities');
+const jehoEntities = require('../dist/database/entities');
 
 function getJehoEntityTableNames() {
-  const targets = new Set(Object.values(jeitoEntities).filter((value) => typeof value === 'function'));
+  const targets = new Set(Object.values(jehoEntities).filter((value) => typeof value === 'function'));
   return [...new Set(
     getMetadataArgsStorage().tables
       .filter((table) => targets.has(table.target))
@@ -76,7 +76,7 @@ async function adoptLegacyPublicEntityTables(client) {
       if (state.target_exists || !state.legacy_exists) continue;
 
       // If this table's FK still points at a public parent that already has a
-      // separate jego_own copy, leave it untouched rather than creating a
+      // separate jeho_own copy, leave it untouched rather than creating a
       // cross-schema split between the live entity and its legacy parent.
       const blockers = await client.query(`
         SELECT parent.relname
@@ -234,6 +234,21 @@ async function provisionEmptyProductionSchemaIfRequested() {
     lockAcquired = lock.rows[0]?.locked === true;
     if (!lockAcquired) {
       throw new Error('Another JEHO schema migration/provisioning task is active; first-install provisioning was not started.');
+    }
+
+    const knownTables = getJehoEntityTableNames();
+    const legacyTables = await client.query(`
+      SELECT c.relname
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname='public' AND c.relkind IN ('r','p')
+        AND c.relname = ANY($1::text[])
+      ORDER BY c.relname
+    `, [knownTables]);
+    if (legacyTables.rows.length) {
+      throw new Error(
+        `Refusing empty-schema provisioning because legacy JEHO entity tables already exist in public: ${legacyTables.rows.map((row) => row.relname).join(', ')}. Existing data must be adopted, not shadowed by a fresh schema.`,
+      );
     }
 
     await client.query('CREATE SCHEMA IF NOT EXISTS "jeho_own"');
