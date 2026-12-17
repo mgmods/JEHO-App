@@ -3,7 +3,7 @@
  * Duplicate rows are retained; only their key is changed to a deterministic
  * UUID-derived legacy key so the newest row keeps the original key.
  */
-type QueryExecutor = { query(sql: string, parameters?: unknown[]): Promise<unknown> };
+type QueryExecutor = { query(sql: string, parameters?: any[]): Promise<any> };
 type DbRow = Record<string, unknown>;
 
 function rowsOf(result: unknown): DbRow[] {
@@ -44,18 +44,51 @@ export async function ensureAppSettingsUniqueKeyIndex(executor: QueryExecutor) {
   ));
   let renamed = 0;
   if (duplicates.length) {
-    const changed = rowsOf(await executor.query(`
-      WITH ranked AS (
-        SELECT "id", row_number() OVER (PARTITION BY "key" ORDER BY ${order}) AS position
-        FROM "jeho_own"."app_settings"
-      )
-      UPDATE "jeho_own"."app_settings" AS settings
-      SET "key"='__legacy_dup_' || replace(settings."id"::text, '-', '')
-      FROM ranked
-      WHERE ranked."id"=settings."id" AND ranked.position > 1
-      RETURNING settings."id"
-    `));
-    renamed = changed.length;
+    // Archive complete original rows as JSON before changing any key. This
+    // remains compatible with older app_settings column layouts.
+    await executor.query('BEGIN');
+    try {
+      await executor.query(`
+        CREATE TABLE IF NOT EXISTS "jeho_own"."app_settings_duplicate_archive_v2" (
+          "id" uuid PRIMARY KEY,
+          "original_key" text NOT NULL,
+          "row_data" jsonb NOT NULL,
+          "archived_at" timestamptz NOT NULL DEFAULT now(),
+          "archive_reason" text NOT NULL
+        )
+      `);
+      await executor.query(`
+        WITH ranked AS (
+          SELECT "id", "key",
+            row_number() OVER (PARTITION BY "key" ORDER BY ${order}) AS position
+          FROM "jeho_own"."app_settings"
+        )
+        INSERT INTO "jeho_own"."app_settings_duplicate_archive_v2"
+          ("id","original_key","row_data","archive_reason")
+        SELECT settings."id", settings."key", to_jsonb(settings),
+          'duplicate-key-preserved-before-unique-index'
+        FROM ranked
+        JOIN "jeho_own"."app_settings" settings ON settings."id"=ranked."id"
+        WHERE ranked.position > 1
+        ON CONFLICT ("id") DO NOTHING
+      `);
+      const changed = rowsOf(await executor.query(`
+        WITH ranked AS (
+          SELECT "id", row_number() OVER (PARTITION BY "key" ORDER BY ${order}) AS position
+          FROM "jeho_own"."app_settings"
+        )
+        UPDATE "jeho_own"."app_settings" AS settings
+        SET "key"='__legacy_dup_' || replace(settings."id"::text, '-', '')
+        FROM ranked
+        WHERE ranked."id"=settings."id" AND ranked.position > 1
+        RETURNING settings."id"
+      `));
+      renamed = changed.length;
+      await executor.query('COMMIT');
+    } catch (error) {
+      await executor.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    }
   }
 
   const named = rowsOf(await executor.query(`
