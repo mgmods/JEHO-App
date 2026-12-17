@@ -512,13 +512,23 @@ async function main() {
   }
   // Recover legacy JEHO tables before readiness checks. Without this preflight,
   // databaseIsReady blocks NestJS before the app-level migration can adopt them.
-  const adoptionClient = new Client({ ...getDatabaseConnection(), connectionTimeoutMillis: 8000, query_timeout: 20000 });
   try {
-    await adoptionClient.connect();
-    const adoption = await adoptLegacyPublicEntityTables(adoptionClient);
-    console.log('[JEHO-OWN startup] Pre-readiness legacy adoption completed:', JSON.stringify(adoption));
-  } finally {
-    await adoptionClient.end().catch(() => undefined);
+    const adoptionClient = new Client({ ...getDatabaseConnection(), connectionTimeoutMillis: 8000, query_timeout: 20000 });
+    try {
+      await adoptionClient.connect();
+      const adoption = await adoptLegacyPublicEntityTables(adoptionClient);
+      console.log('[JEHO-OWN startup] Pre-readiness legacy adoption completed:', JSON.stringify(adoption));
+    } finally {
+      await adoptionClient.end().catch(() => undefined);
+    }
+  } catch (error) {
+    // Preserve the existing retry behavior for transient DB outages. The
+    // readiness loop below remains authoritative and will keep API offline.
+    console.warn('[JEHO-OWN startup] Pre-readiness legacy adoption unavailable; readiness will retry safely:', JSON.stringify({
+      name: error?.name,
+      code: error?.code,
+      message: error?.message,
+    }));
   }
 
   await provisionEmptyProductionSchemaIfRequested();
