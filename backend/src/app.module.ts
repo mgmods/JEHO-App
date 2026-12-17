@@ -260,6 +260,42 @@ const entityList = Object.values(entities).filter(
               return;
             }
             try {
+            // Adopt the legacy JEHO public schema only when the isolated schema is truly empty.
+            // ALTER TABLE ... SET SCHEMA preserves rows, constraints, indexes and table OIDs; it
+            // does not copy data or run destructive synchronization. Never merge partial schemas.
+            console.log('[JEHO-OWN DB STEP] legacy public-schema adoption: inspect');
+            const [{ target_table_count: targetTableCount }] = await schemaLockRunner.query(
+              `SELECT COUNT(*)::int AS target_table_count
+               FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+               WHERE n.nspname = 'jeho_own' AND c.relkind IN ('r','p')`,
+            );
+            const [{ legacy_core_tables: legacyCoreTables }] = await schemaLockRunner.query(
+              `SELECT (
+                 to_regclass('public.users') IS NOT NULL AND
+                 to_regclass('public.rooms') IS NOT NULL AND
+                 to_regclass('public.app_settings') IS NOT NULL
+               ) AS legacy_core_tables`,
+            );
+            if (Number(targetTableCount) === 0 && legacyCoreTables === true) {
+              let adoptedTables = 0;
+              for (const metadata of appDataSource.entityMetadatas) {
+                const tableName = String(metadata.tableName || '').replace(/"/g, '""');
+                if (!tableName) continue;
+                const [{ exists }] = await schemaLockRunner.query(
+                  'SELECT to_regclass($1) IS NOT NULL AS exists',
+                  [`public."${tableName}"`],
+                );
+                if (!exists) continue;
+                await schemaLockRunner.query(
+                  `ALTER TABLE "public"."${tableName}" SET SCHEMA "jeho_own"`,
+                );
+                adoptedTables += 1;
+              }
+              console.log(`[JEHO-OWN DB STEP] legacy public-schema adoption: moved ${adoptedTables} existing JEHO tables without copying or deleting rows`);
+            } else {
+              console.log(`[JEHO-OWN DB STEP] legacy public-schema adoption: skipped (targetTables=${targetTableCount}; legacyCoreTables=${legacyCoreTables})`);
+            }
+
             // Global voice-room advertisements: additive, idempotent schema bootstrap.
             // This runs under the shared JEHO schema advisory lock and never synchronizes existing tables.
             console.log('[JEHO-OWN DB STEP] room_advertisements: start');
