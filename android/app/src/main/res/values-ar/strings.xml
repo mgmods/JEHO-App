@@ -1181,7 +1181,7 @@
 <string name="notif_room_channel_desc">تحكم احترافي بالروم أثناء التصغير</string>
 <string name="notif_room_bubble_channel">فقاعة الغرفة الصوتية</string>
 <string name="notif_room_bubble_channel_desc">فقاعة اختيارية للرجوع السريع إلى الغرفة</string>
-<string name="notif_engage_channel">تذكيرات JEHO</string>
+<string name="notif_engage_channel">تذكيرات Kiwi</string>
 <string name="notif_engage_channel_desc">تذكيرات محلية لطيفة للمهام والرومات والفوز</string>
 <string name="notif_engage_badge_tasks">مهام يومية</string>
 <string name="notif_engage_tasks_title">مكافآتك بانتظارك</string>
@@ -1196,7 +1196,7 @@
 <string name="notif_engage_win_body">اللاعبون يحتفلون بفوز كبير — افتح التطبيق وجرب حظك.</string>
 <string name="notif_engage_badge_gift">هدايا</string>
 <string name="notif_engage_gift_title">هدية VIP نزلت للتو</string>
-<string name="notif_engage_gift_body">لا تفوت اللحظة — افتح JEHO وميّز نفسك في الروم.</string>
+<string name="notif_engage_gift_body">لا تفوت اللحظة — افتح Kiwi وميّز نفسك في الروم.</string>
 <string name="mini_mic_mute_desc">كتم المايك</string>
 <string name="mini_mic_unmute_desc">تشغيل المايك</string>
 <string name="mini_mic_enabled_toast">تم تشغيل المايك</string>
