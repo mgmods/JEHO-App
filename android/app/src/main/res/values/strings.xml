@@ -1200,7 +1200,7 @@
 <string name="notif_room_channel_desc">Professional room controls while minimized</string>
 <string name="notif_room_bubble_channel">Voice room bubble</string>
 <string name="notif_room_bubble_channel_desc">Optional bubble for quick return to the room</string>
-<string name="notif_engage_channel">JEHO reminders</string>
+<string name="notif_engage_channel">Kiwi reminders</string>
 <string name="notif_engage_channel_desc">Friendly local reminders for tasks, rooms, and wins</string>
 <string name="notif_engage_badge_tasks">DAILY TASKS</string>
 <string name="notif_engage_tasks_title">Your rewards are waiting</string>
@@ -1215,7 +1215,7 @@
 <string name="notif_engage_win_body">Players are celebrating huge wins — open the app and try your luck.</string>
 <string name="notif_engage_badge_gift">GIFTS</string>
 <string name="notif_engage_gift_title">A VIP gift just dropped</string>
-<string name="notif_engage_gift_body">Don’t miss the moment — open JEHO and shine in the room.</string>
+<string name="notif_engage_gift_body">Don’t miss the moment — open Kiwi and shine in the room.</string>
 <string name="mini_mic_mute_desc">Mute mic</string>
 <string name="mini_mic_unmute_desc">Turn on mic</string>
 <string name="mini_mic_enabled_toast">Mic turned on</string>
