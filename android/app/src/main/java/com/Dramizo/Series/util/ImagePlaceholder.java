@@ -13,7 +13,7 @@ public final class ImagePlaceholder {
 
     /** Default user avatar — Kiwi Chat branded watermark. */
     public static int avatar() {
-        return R.drawable.kiwi_placeholder;
+        return R.drawable.ic_default_avatar;
     }
 
     /** Room cover fallback — light placeholder. */
