@@ -11,9 +11,9 @@ public final class ImagePlaceholder {
         return R.drawable.jeho_logo;
     }
 
-    /** Default user avatar — JEHO CHAT branded watermark. */
+    /** Default user avatar — Kiwi Chat branded watermark. */
     public static int avatar() {
-        return R.drawable.ic_default_avatar;
+        return R.drawable.kiwi_placeholder;
     }
 
     /** Room cover fallback — light placeholder. */
