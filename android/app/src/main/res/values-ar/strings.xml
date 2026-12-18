@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JEHO CHAT</string>
+    <string name="app_name">Kiwi Chat</string>
 <string name="splash_tagline">صوت. تواصل. تألق.</string>
 <string name="splash_loading">جارٍ التجهيز…</string>
-<string name="login_title">مرحباً بك في JEHO</string>
+<string name="login_title">مرحباً بك في Kiwi Chat</string>
 <string name="login_subtitle">انضم للغرف الصوتية والحفلات مع أصدقائك</string>
 <string name="continue_with_google">المتابعة بحساب Google</string>
 <string name="login_google_only_hint">ضغطة واحدة · تسجيل آمن بـ Google</string>
@@ -164,7 +164,7 @@
 <string name="ranking_hosts_description">المضيفون · أرباح البث المباشر خلال الفترة</string>
 <string name="ranking_agencies_description">الوكالات · الترتيب حسب إجمالي الألماس</string>
 <string name="ranking_rooms_description">الغرف · الترتيب حسب المشاهدين النشطين</string>
-<string name="ranking_community_description">ترتيب مجتمع JEHO CHAT</string>
+<string name="ranking_community_description">ترتيب مجتمع Kiwi Chat</string>
 <string name="agency">الوكالة</string>
 <string name="become_agent">افتح وكالة</string>
 <string name="agency_join">انضم بالكود</string>
@@ -360,8 +360,8 @@
 <string name="microphone_on">الميكروفون مفتوح</string>
 <string name="microphone_muted">الميكروفون مكتوم</string>
 <string name="end">إنهاء</string>
-<string name="channel_name">JEHO CHAT</string>
-<string name="channel_description">إشعارات JEHO CHAT</string>
+<string name="channel_name">Kiwi Chat</string>
+<string name="channel_description">إشعارات Kiwi Chat</string>
 <string name="profile_username_hint">\@username</string>
 <string name="level">المستوى</string>
 <string name="country">الدولة</string>
@@ -908,8 +908,8 @@
 <string name="support_instagram">انستغرام</string>
 <string name="support_email">البريد</string>
 <string name="support_phone">رقم الهاتف</string>
-<string name="support_whatsapp_prefill">مرحباً، أحتاج مساعدة بخصوص JEHO CHAT</string>
-<string name="support_email_subject">دعم JEHO CHAT</string>
+<string name="support_whatsapp_prefill">مرحباً، أحتاج مساعدة بخصوص Kiwi Chat</string>
+<string name="support_email_subject">دعم Kiwi Chat</string>
 <string name="support_invalid_whatsapp">رقم واتساب غير صالح</string>
 <string name="support_open_failed">تعذر فتح هذه القناة</string>
 <string name="signature">توقيع شخصي</string>
@@ -917,7 +917,7 @@
 <string name="chats_title">الدردشات</string>
     <string name="msg_my_room_welcome">أهلاً بك - افتح غرفتك</string>
     <!-- Default room description under a room title (discover / side panel) -->
-    <string name="room_default_welcome">مرحباً بك في JEHO</string>
+    <string name="room_default_welcome">مرحباً بك في Kiwi Chat</string>
 <string name="msg_empty_chats">لا محادثات بعد\nابدأ من ملف صديق عبر زر المراسلة</string>
 <string name="press_to_record">اضغط للتسجيل</string>
 <string name="msg_input_hint">اكتب رسالة...</string>
@@ -1114,7 +1114,7 @@
 <string name="share_room_title">مشاركة الغرفة</string>
 <string name="share_room_subtitle">أرسل رابط الغرفة لأصدقائك</string>
 <string name="share_room_external">مشاركة خارج التطبيق</string>
-<string name="share_room_external_message">انضم لغرفة %1$s على JEHO CHAT:\n%2$s</string>
+<string name="share_room_external_message">انضم لغرفة %1$s على Kiwi Chat:\n%2$s</string>
 <string name="share_room_no_chats">لا توجد محادثات بعد</string>
 <string name="share_room_send">إرسال</string>
 <string name="share_room_sent">تم الإرسال إلى %d محادثة</string>
@@ -1135,14 +1135,14 @@
 <string name="settings_block_list_load_failed">تعذر تحميل قائمة الحظر</string>
 <string name="settings_unblocked">تم إلغاء الحظر</string>
 <string name="settings_unblock_failed">تعذر إلغاء الحظر</string>
-<string name="about_share_body">جرّب JEHO CHAT — غرف صوت وحفلات ✨</string>
+<string name="about_share_body">جرّب Kiwi Chat — غرف صوت وحفلات ✨</string>
 <string name="ranking_charm">جاذبية</string>
 <string name="all_countries">كل البلدان</string>
 <string name="load_rooms_failed">تعذر تحميل الغرف</string>
 <string name="create_room_failed">تعذر إنشاء الغرفة</string>
 <string name="account_email_label">البريد: %1$s</string>
 <string name="account_phone_label">الهاتف: %1$s</string>
-<string name="forgot_password_email_subject">نسيت كلمة المرور — JEHO CHAT</string>
+<string name="forgot_password_email_subject">نسيت كلمة المرور — Kiwi Chat</string>
 <string name="forgot_password_email_body">أريد استعادة كلمة المرور للحساب: %1$s</string>
 <string name="contact_support">تواصل مع الدعم</string>
 <string name="email_support_hint">راسل الدعم: %1$s</string>
