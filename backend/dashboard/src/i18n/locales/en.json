@@ -1,8 +1,8 @@
 {
   "app": {
-    "brand": "JEHO CHAT",
+    "brand": "Kiwi Chat",
     "name": "Name",
-    "adminConsole": "JEHO CHAT Admin",
+    "adminConsole": "Kiwi Chat Admin",
     "administrator": "General Manager",
     "loading": "Loading…",
     "save": "Save",
@@ -138,8 +138,8 @@
     "stories": "Stories"
   },
   "login": {
-    "title": "JEHO CHAT Admin",
-    "subtitle": "Sign in to manage JEHO CHAT",
+    "title": "Kiwi Chat Admin",
+    "subtitle": "Sign in to manage Kiwi Chat",
     "email": "Email",
     "password": "Password",
     "submit": "Sign in",
