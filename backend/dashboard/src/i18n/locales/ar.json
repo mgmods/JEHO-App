@@ -1,8 +1,8 @@
 {
   "app": {
-    "brand": "JEHO CHAT",
+    "brand": "Kiwi Chat",
     "name": "الاسم",
-    "adminConsole": "لوحة تحكم JEHO CHAT",
+    "adminConsole": "لوحة تحكم Kiwi Chat",
     "administrator": "المدير العام",
     "loading": "جارٍ التحميل…",
     "save": "حفظ",
@@ -138,8 +138,8 @@
     "stories": "إدارة الستوريات"
   },
   "login": {
-    "title": "JEHO CHAT Admin",
-    "subtitle": "سجّل الدخول لإدارة JEHO CHAT",
+    "title": "Kiwi Chat Admin",
+    "subtitle": "سجّل الدخول لإدارة Kiwi Chat",
     "email": "البريد الإلكتروني",
     "password": "كلمة المرور",
     "submit": "دخول",
