@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JEHO CHAT</string>
+    <string name="app_name">Kiwi Chat</string>
 <string name="splash_tagline">Voice. Connect. Shine.</string>
 <string name="splash_loading">Getting ready…</string>
-<string name="login_title">Welcome to JEHO</string>
+<string name="login_title">Welcome to Kiwi Chat</string>
 <string name="login_subtitle">Join voice rooms, parties, and friends around you</string>
 <string name="continue_with_google">Continue with Google</string>
 <string name="login_google_only_hint">Google or email and password</string>
@@ -213,7 +213,7 @@
 <string name="ranking_hosts_description">Hosts · room earnings this period</string>
 <string name="ranking_agencies_description">Agencies · ranked by total diamonds</string>
 <string name="ranking_rooms_description">Rooms · ranked by people currently inside</string>
-<string name="ranking_community_description">JEHO CHAT community ranking</string>
+<string name="ranking_community_description">Kiwi Chat community ranking</string>
 <string name="agency">Agency</string>
 <string name="become_agent">Open Agency</string>
 <string name="agency_join">Join with code</string>
@@ -409,8 +409,8 @@
 <string name="microphone_on">Microphone on</string>
 <string name="microphone_muted">Microphone muted</string>
 <string name="end">End</string>
-<string name="channel_name">JEHO CHAT</string>
-<string name="channel_description">JEHO CHAT notifications</string>
+<string name="channel_name">Kiwi Chat</string>
+<string name="channel_description">Kiwi Chat notifications</string>
 <string name="profile_username_hint">\@username</string>
 <string name="level">Level</string>
 <string name="country">Country</string>
@@ -918,15 +918,15 @@
 <string name="support_instagram">Instagram</string>
 <string name="support_email">Email</string>
 <string name="support_phone">Phone</string>
-<string name="support_whatsapp_prefill">Hello, I need help with JEHO CHAT</string>
-<string name="support_email_subject">JEHO CHAT Support</string>
+<string name="support_whatsapp_prefill">Hello, I need help with Kiwi Chat</string>
+<string name="support_email_subject">Kiwi Chat Support</string>
 <string name="support_invalid_whatsapp">Invalid WhatsApp number</string>
 <string name="support_open_failed">Could not open this channel</string>
 <string name="signature">Personal signature</string>
 <string name="birthday">Birthday</string>
 <string name="chats_title">Chats</string>
     <string name="msg_my_room_welcome">Welcome - open your room</string>
-    <string name="room_default_welcome">Welcome to JEHO</string>
+    <string name="room_default_welcome">Welcome to Kiwi Chat</string>
 <string name="msg_empty_chats">No chats yet\nMessage a friend from their profile</string>
 <string name="press_to_record">Tap to record</string>
 <string name="msg_input_hint">Type a message...</string>
@@ -1125,7 +1125,7 @@
 <string name="share_room_title">Share room</string>
 <string name="share_room_subtitle">Send the room link to your friends</string>
 <string name="share_room_external">Share outside the app</string>
-<string name="share_room_external_message">Join %1$s on JEHO CHAT:\n%2$s</string>
+<string name="share_room_external_message">Join %1$s on Kiwi Chat:\n%2$s</string>
 <string name="share_room_no_chats">No chats yet</string>
 <string name="share_room_send">Send</string>
 <string name="go_live">Go live</string>
@@ -1154,14 +1154,14 @@
 <string name="settings_block_list_load_failed">Could not load blocked list</string>
 <string name="settings_unblocked">User unblocked</string>
 <string name="settings_unblock_failed">Could not unblock user</string>
-<string name="about_share_body">Try JEHO CHAT — voice rooms &amp; parties ✨</string>
+<string name="about_share_body">Try Kiwi Chat — voice rooms &amp; parties ✨</string>
 <string name="ranking_charm">Charm</string>
 <string name="all_countries">All countries</string>
 <string name="load_rooms_failed">Could not load rooms</string>
 <string name="create_room_failed">Could not create room</string>
 <string name="account_email_label">Email: %1$s</string>
 <string name="account_phone_label">Phone: %1$s</string>
-<string name="forgot_password_email_subject">Forgot password — JEHO CHAT</string>
+<string name="forgot_password_email_subject">Forgot password — Kiwi Chat</string>
 <string name="forgot_password_email_body">I want to reset my password for account: %1$s</string>
 <string name="contact_support">Contact support</string>
 <string name="email_support_hint">Email support: %1$s</string>
