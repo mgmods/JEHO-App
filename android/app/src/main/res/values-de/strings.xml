@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JEHO CHAT</string>
+    <string name="app_name">Kiwi Chat</string>
 <string name="splash_tagline">Stimme. Verbinden. Glanz.</string>
 <string name="login_title">Willkommen zurück</string>
 <string name="login_subtitle">Melden Sie sich an, um mit dem Streaming fortzufahren</string>
@@ -85,8 +85,8 @@
 <string name="audience_mode">Publikum</string>
 <string name="room_title">Raumtitel</string>
 <string name="room_open">OFFEN</string>
-<string name="channel_name">JEHO CHAT</string>
-<string name="channel_description">JEHO CHAT-Benachrichtigungen</string>
+<string name="channel_name">Kiwi Chat</string>
+<string name="channel_description">Kiwi Chat-Benachrichtigungen</string>
 <string name="profile_username_hint">\@Benutzername</string>
 <string name="level">Ebene</string>
 <string name="country">Land</string>
@@ -224,7 +224,7 @@
 <string name="ranking_hosts_description">Hosts · Raumeinnahmen in diesem Zeitraum</string>
 <string name="ranking_agencies_description">Agenturen · Rangliste nach gesamten Diamanten</string>
 <string name="ranking_rooms_description">Räume · Rangliste nach aktiven Zuschauern</string>
-<string name="ranking_community_description">JEHO CHAT-Community-Rangliste</string>
+<string name="ranking_community_description">Kiwi Chat-Community-Rangliste</string>
 <string name="notification_generic">Benachrichtigung</string>
 <string name="notification_gift">Geschenk</string>
 <string name="notification_message">Nachricht</string>
@@ -703,8 +703,8 @@
 <string name="support_instagram">Instagram</string>
 <string name="support_email">E-Mail</string>
 <string name="support_phone">Telefon</string>
-<string name="support_whatsapp_prefill">Hallo, ich brauche Hilfe bei JEHO CHAT</string>
-<string name="support_email_subject">JEHO CHAT-Unterstützung</string>
+<string name="support_whatsapp_prefill">Hallo, ich brauche Hilfe bei Kiwi Chat</string>
+<string name="support_email_subject">Kiwi Chat-Unterstützung</string>
 <string name="support_invalid_whatsapp">Ungültige WhatsApp-Nummer</string>
 <string name="support_open_failed">Dieser Kanal konnte nicht geöffnet werden</string>
 <string name="level_number">Level %1$d</string>
@@ -768,7 +768,7 @@
 <string name="share_room_title">Zimmer teilen</string>
 <string name="share_room_subtitle">Senden Sie den Raumlink an Ihre Freunde</string>
 <string name="share_room_external">Außerhalb der App teilen</string>
-<string name="share_room_external_message">Treten Sie %1$s im JEHO CHAT bei:\n%2$s</string>
+<string name="share_room_external_message">Treten Sie %1$s im Kiwi Chat bei:\n%2$s</string>
 <string name="share_room_no_chats">Noch keine Chats</string>
 <string name="share_room_send">Schicken</string>
 <string name="go_live">Gehen Sie live</string>
@@ -785,14 +785,14 @@
 <string name="settings_block_list_load_failed">Blockierte Liste konnte nicht geladen werden</string>
 <string name="settings_unblocked">Benutzer entsperrt</string>
 <string name="settings_unblock_failed">Der Benutzer konnte nicht entsperrt werden</string>
-<string name="about_share_body">Probieren Sie JEHO CHAT aus – Sprachräume und Partys ✨</string>
+<string name="about_share_body">Probieren Sie Kiwi Chat aus – Sprachräume und Partys ✨</string>
 <string name="ranking_charm">Charme</string>
 <string name="all_countries">Alle Länder</string>
 <string name="load_rooms_failed">Räume konnten nicht geladen werden</string>
 <string name="create_room_failed">Es konnte kein Platz geschaffen werden</string>
 <string name="account_email_label">E-Mail: %1$s</string>
 <string name="account_phone_label">Telefon: %1$s</string>
-<string name="forgot_password_email_subject">Passwort vergessen – JEHO CHAT</string>
+<string name="forgot_password_email_subject">Passwort vergessen – Kiwi Chat</string>
 <string name="forgot_password_email_body">Ich möchte mein Passwort für Konto zurücksetzen: %1$s</string>
 <string name="contact_support">Kontaktieren Sie den Support</string>
 <string name="email_support_hint">E-Mail-Support: %1$s</string>
